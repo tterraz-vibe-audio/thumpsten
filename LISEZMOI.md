@@ -231,7 +231,8 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 - **Suite** : préréglages à l'oreille (kicks de référence de l'utilisateur, `tools/analyse_kick.py`),
   essai dans un vrai hôte (clics, PLAY et clavier à l'écran par `sendNote`, boîte d'enregistrement,
   redimensionnement et repli du clavier, automation en Live), programme autonome joué pour de vrai
-  sous Windows (son WASAPI, clavier MIDI), puis étape 3.
+  sous Windows (son WASAPI, clavier MIDI), installateur sur un vrai Windows, puis publication
+  (décision du 2026-12-02 : attendre ces essais).
 - Non essayé : un vrai hôte (seuls le validateur, `clap_host` et les captures sous Wine).
 - Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si
   gênant : fondu en cosinus, durée réglable. Écartés : une ADSR (n'agit pas à la relance), la
@@ -239,13 +240,13 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 - **PUNCH fait** (2026-12-02) : à écouter, réglages par défaut (2 kHz → 150 Hz, 6 ms, 40 ms) et
   place dans les préréglages à régler à l'oreille ; coût non mesuré (`BENCH=1`, préréglages sans
   punch). Punch en WAV importé (K-D2) ensuite.
-- **Étape 3** : reste le dépôt GitHub `tterraz-vibe-audio/thumpsten` (public, **pas sans accord**)
+- **Étape 3** : restent le passage public du dépôt GitHub (**pas sans accord**)
   et la release `v1.0.0` (procédure de Noise Padifier, `../noise_padifier_vst3/LISEZMOI.md` :
   `./build.sh` complet sur `master` propre, fichiers dans `build/release/` : installateur,
   archives Windows et Linux avec `COPYING`, `THIRD_PARTY_LICENSES.txt` et manuels, notes ;
   étiquette annotée poussée, puis `/usr/bin/gh release create`).
 - Gate rythmique de la queue : écartée (décision du 2026-12-02), ne plus la proposer.
-- Dépôt git local (`master`, sans distant).
+- Dépôt git `master`, distant **privé** `git@github.com:tterraz-vibe-audio/thumpsten.git` (`origin`, créé et poussé le 2026-12-02) ; à passer public à la release (`gh repo edit --visibility public --accept-visibility-change-consequences`), pas sans accord.
 
 ## Étape 3 (2026-12-02)
 - Version **1.0.0** (`getVersion`, installateur, manuels).
