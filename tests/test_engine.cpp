@@ -46,6 +46,7 @@
  *     level -30 dB half a Punch decay later (0.5 dB); Tone 500 Hz: -20 dB at least on a 5 kHz
  *     start; level at its minimum: the other punch settings change nothing (to the bit).  Pre,
  *     every preset: finite, peak <= 0 dBFS, rendered == live and head + live tail == live (bit).
+ * 17. Attack 200 ms (its maximum): -6 dB at 100 ms (raised cosine, 0.5 dB).
  */
 #include "KickEngine.hpp"
 
@@ -814,6 +815,21 @@ int main()
             }
             check(sameKick(hyb, full), fmt("punch pre, preset %g: head + live tail == live", pr));
         }
+    }
+
+    // 17. long attack: halfway (raised cosine) at half of it, full level at its end
+    {
+        clean(p);
+        p[kParamAttack] = 200.0f;
+        p[kParamHold] = 300.0f;
+        p[kParamLength] = 600.0f;
+        p[kParamPitchStart] = 100.0f;   // near the note: a steady sine to measure
+        std::vector<float> x;
+        renderKick(p, f1, 48000, x, true);
+        const long per = std::lround(48000 / f1);
+        const double half = rms(x, 4800 - per / 2, 4800 + per / 2), full = rms(x, 14400, 14400 + 3 * per);
+        check(std::fabs(20.0 * std::log10(half / full) + 6.02) < 0.5,
+              fmt("attack 200 ms: %g dB at 100 ms, want -6", 20.0 * std::log10(half / full)));
     }
 
     // 10. FPU mode restored

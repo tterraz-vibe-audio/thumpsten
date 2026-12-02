@@ -124,7 +124,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "pitch_start",  "Pitch start",  "Hz", 100.0f, 10000.0f,  2500.0f, false },
     { "pitch_time",   "Pitch time",   "ms",   1.0f,   200.0f,    20.0f, false },
     { "pitch_curve",  "Pitch curve",  "%",    0.0f,   100.0f,    60.0f, false },
-    { "attack",       "Attack",       "ms",   0.0f,    20.0f,     0.5f, false },
+    { "attack",       "Attack",       "ms",   0.0f,   200.0f,     0.5f, false },
     { "hold",         "Hold",         "ms",   0.0f,  1000.0f,   150.0f, false },
     { "decay",        "Decay",        "ms",  10.0f,  2000.0f,   300.0f, false },
     { "length",       "Length",       "ms",  50.0f,  2000.0f,   450.0f, false },

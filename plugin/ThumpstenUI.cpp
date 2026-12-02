@@ -232,7 +232,8 @@ static const KnobDef kKnobs[] = {
       "100 %: exponential in octaves (an even glide down)." },
     // 2 AMP
     { kParamAttack, 255.0f, kRow1a, 20.0f, "ATTACK",
-      "Rise of the level at the start (raised cosine). 0: instant." },
+      "Rise of the level at the start (raised cosine), up to 200 ms: a fade-in for a soft or swelling "
+      "kick. 0: instant." },
     { kParamHold, 335.0f, kRow1a, 20.0f, "HOLD",
       "Full level after the attack, before the decay: the body of the tail. With SUSTAIN (Live), the "
       "tail holds here while the key is down." },
@@ -880,6 +881,8 @@ private:
         const ThumpstenParamInfo& q = kThumpstenParams[p];
         if (logarithmic(p))
             return std::log(std::fmax(v, q.min) / q.min) / std::log(q.max / q.min);
+        if (p == kParamAttack)   // squared travel: the short attacks of a kick on most of it
+            return std::sqrt(std::fmax(0.0f, (v - q.min) / (q.max - q.min)));
         return (v - q.min) / (q.max - q.min);
     }
 
@@ -889,6 +892,8 @@ private:
         n = std::fmin(std::fmax(n, 0.0f), 1.0f);
         if (logarithmic(p))
             return q.min * std::pow(q.max / q.min, n);
+        if (p == kParamAttack)
+            n *= n;
         const float v = q.min + n * (q.max - q.min);
         return q.integer ? std::round(v) : v;
     }
