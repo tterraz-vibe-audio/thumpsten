@@ -68,7 +68,23 @@ enum ThumpstenParam {
     kParamCount
 };
 
+// the plugin adds one output parameter after them: the output level (dBFS, peak with a fall)
+enum { kParamLevel = kParamCount, kParamTotal };
+
 static const int kStageParamCount = kParamHighCut1 - kParamShape1 + 1;   // 7
+
+// states of the plugin, saved with the project, used by the interface only: the inactive A / B
+// set ("slot=<0|1>;other=<values>") and the note of the display, PLAY and EXPORT (MIDI number)
+enum { kStateAB = 0, kStateNote, kStateCount };
+static const char* const kStateKeys[kStateCount] = { "ab", "note" };
+
+// settings of the sound, part of the presets (factory and user) and of the A / B sets; the
+// others are the way of playing, kept when a preset is loaded
+static inline bool thumpstenIsPresetParam(const int i)
+{
+    return i >= 0 && i < kParamCount && i != kParamMode && i != kParamSustain && i != kParamLegato
+        && i != kParamPortamento && i != kParamBend;
+}
 
 enum ThumpstenShape { kShapeOff = 0, kShapeSoft, kShapeHard, kShapeFold, kShapeAsym, kShapeCount };
 

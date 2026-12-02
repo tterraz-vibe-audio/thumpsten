@@ -5,6 +5,7 @@
 NAME = thumpsten
 
 FILES_DSP = ThumpstenPlugin.cpp
+FILES_UI  = ThumpstenUI.cpp
 
 DPF_PATH       = ../dpf
 DPF_TARGET_DIR ?= ../bin
@@ -14,7 +15,7 @@ include ../dpf/Makefile.plugins.mk
 
 TARGETS += vst3 clap
 ifneq ($(MACOS_OR_WINDOWS),true)
-TARGETS += lv2_dsp
+TARGETS += lv2_sep
 endif
 
 all: $(TARGETS)

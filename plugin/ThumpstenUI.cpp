@@ -1,0 +1,2552 @@
+/*
+ * Thumpsten - user interface (DPF / NanoVG).
+ *
+ * Copyright (C) 2026 Thumpsten authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Everything is drawn in a logical 1240 x 840 space, scaled to the window size (resizable,
+ * aspect ratio kept).  Sections numbered in the order of the signal:
+ *   top:    1 PITCH (fall to the note) -> 2 AMP (envelope), 7 CLICK -> 8 OUTPUT, and PLAY (mode,
+ *           sustain, glide, legato, bend: the way of playing, not part of the presets);
+ *   middle: 3 STAGE 1 -> 4 SWEEP -> 5 STAGE 2 -> 6 STAGE 3 (distortion chain);
+ *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
+ *           60 ms while a setting moves), the spectrum of its tail, NOTE, PLAY (sends the note to
+ *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, mono).
+ * Knobs: drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click = default,
+ * right-click = type a value (Enter / Escape).  Every control has a tooltip.
+ * A / B: two sets of settings of the sound (header); the inactive one is saved with the project
+ * (state "ab").  NOTE is saved with the project too (state "note").
+ * Presets: drop-down list in the header (factory presets, then those saved by the user,
+ * ThumpstenUserPresets.hpp); they hold the sound, not the way of playing.
+ * Themes FORGE (dark, tungsten filament) and STEEL (light), a preference of the user
+ * (ThumpstenPrefs.hpp).  RANDOM draws every setting of the sound (Clipper kept).
+ */
+
+#include "DistrhoUI.hpp"
+#include "ThumpstenParams.hpp"
+#include "ThumpstenPrefs.hpp"
+#include "ThumpstenUserPresets.hpp"
+#include "KickEngine.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <locale>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+START_NAMESPACE_DISTRHO
+
+using DGL_NAMESPACE::Color;
+
+static const float kW = 1240.0f;
+static const float kH = 840.0f;
+static const float kPi = 3.14159265358979f;
+static const float kArcStart = 0.75f * kPi;
+static const float kArcSweep = 1.5f * kPi;
+
+// ------------------------------------------------------------------------------------------------
+// Themes.  Forge: charcoal steel, tungsten filament orange, the pitch in a cold blue.  Steel:
+// light brushed grey, burnt orange accents.
+
+struct Theme {
+    Color bg0, bg1, bgGlow, header0, header1, headerLine, panel0, panel1, panelEdge, panelShadow, divider;
+    Color text, dim, faint, onAccent;
+    Color hot, gold, deep, arrow, brandGlow;
+    Color btnOn0, btnOn1, btnOff0, btnOff1, btnOnEdge, ledGlow, ledGlowEnd, ledOn, ledOff;
+    Color well, plot, deepWell, hoverEdge, sel0, sel1;
+    Color knobShadow, knob0, knob1, knobIn0, knobIn1, knobEdge, arcGlow, arcGlowActive, pointerGlow, pointer;
+    Color grid, gridZero, waveFill, waveLine, pitch, meterEdge;
+    Color tipBg, tipEdge;
+};
+
+static Color transparent(const Color& c)
+{
+    Color t(c);
+    t.alpha = 0.0f;
+    return t;
+}
+
+static const Theme kThemes[ThumpstenPrefs::kThemeCount] = {
+    {   // Forge
+        Color(12, 12, 14), Color(28, 29, 33), Color(255, 120, 40, 0.10f), Color(34, 35, 40), Color(17, 17, 20),
+        Color(255, 140, 60, 0.35f),
+        Color(32, 33, 38), Color(23, 24, 28), Color(64, 66, 74), Color(0, 0, 0, 0.55f), Color(64, 66, 74, 0.7f),
+        Color(232, 230, 226), Color(150, 148, 145), Color(98, 98, 102), Color(255, 250, 244),
+        Color(255, 138, 48), Color(255, 204, 120), Color(122, 52, 18), Color(255, 138, 48, 0.7f),
+        Color(255, 138, 48, 0.6f),
+        Color(214, 104, 34), Color(140, 60, 18), Color(44, 45, 51), Color(30, 31, 35), Color(255, 150, 70, 0.8f),
+        Color(255, 170, 90, 0.8f), Color(255, 170, 90, 0.0f), Color(255, 236, 210), Color(60, 60, 66),
+        Color(17, 17, 20), Color(13, 13, 15), Color(9, 9, 11), Color(255, 138, 48, 0.6f),
+        Color(200, 96, 32), Color(130, 56, 18),
+        Color(0, 0, 0, 0.7f), Color(96, 98, 106), Color(34, 35, 40), Color(84, 86, 94), Color(30, 31, 36),
+        Color(0, 0, 0, 0.6f), Color(255, 138, 48, 0.18f), Color(255, 138, 48, 0.32f), Color(255, 138, 48, 0.35f),
+        Color(240, 236, 230),
+        Color(80, 82, 90, 0.6f), Color(130, 130, 138, 0.8f), Color(255, 138, 48, 0.30f), Color(255, 170, 100),
+        Color(120, 190, 255), Color(58, 60, 66),
+        Color(10, 10, 12, 0.95f), Color(255, 138, 48, 0.6f),
+    },
+    {   // Steel
+        Color(206, 208, 212), Color(232, 233, 236), Color(230, 120, 50, 0.12f), Color(248, 248, 250),
+        Color(230, 231, 235), Color(200, 90, 30, 0.45f),
+        Color(250, 250, 252), Color(238, 239, 242), Color(192, 194, 200), Color(40, 40, 60, 0.15f),
+        Color(192, 194, 200, 0.8f),
+        Color(34, 35, 40), Color(98, 100, 108), Color(150, 152, 160), Color(255, 252, 248),
+        Color(214, 96, 24), Color(176, 70, 10), Color(90, 40, 12), Color(214, 96, 24, 0.75f),
+        Color(230, 120, 50, 0.3f),
+        Color(226, 112, 40), Color(184, 80, 20), Color(252, 252, 253), Color(236, 237, 240), Color(214, 96, 24, 0.9f),
+        Color(240, 140, 60, 0.55f), Color(240, 140, 60, 0.0f), Color(255, 120, 30), Color(200, 200, 206),
+        Color(236, 237, 240), Color(246, 246, 248), Color(226, 227, 231), Color(214, 96, 24, 0.7f),
+        Color(226, 112, 40), Color(184, 80, 20),
+        Color(40, 40, 60, 0.25f), Color(255, 255, 255), Color(214, 216, 222), Color(250, 250, 252),
+        Color(222, 224, 230),
+        Color(120, 122, 132, 0.45f), Color(214, 96, 24, 0.12f), Color(214, 96, 24, 0.22f), Color(214, 96, 24, 0.18f),
+        Color(60, 62, 70),
+        Color(150, 152, 162, 0.35f), Color(120, 122, 130, 0.7f), Color(214, 96, 24, 0.28f), Color(190, 80, 16),
+        Color(40, 100, 190), Color(196, 198, 204),
+        Color(254, 254, 255, 0.97f), Color(214, 96, 24, 0.6f),
+    },
+};
+
+static const char* const kThemeNames[ThumpstenPrefs::kThemeCount] = { "FORGE", "STEEL" };
+
+// ------------------------------------------------------------------------------------------------
+// Layout
+
+struct Rect {
+    float x, y, w, h;
+    bool contains(const float px, const float py) const
+    {
+        return px >= x && px <= x + w && py >= y && py <= y + h;
+    }
+};
+
+// sections
+static const Rect kSecPitch  = { 20, 68, 180, 262 };    // 1 PITCH
+static const Rect kSecAmp    = { 210, 68, 250, 262 };   // 2 AMP
+static const Rect kSecClick  = { 470, 68, 170, 262 };   // 7 CLICK
+static const Rect kSecOut    = { 650, 68, 180, 262 };   // 8 OUTPUT
+static const Rect kSecPlay   = { 840, 68, 380, 262 };   // PLAY
+static const Rect kSecStage[3] = { { 20, 340, 280, 272 }, { 650, 340, 280, 272 }, { 940, 340, 280, 272 } };
+static const Rect kSecSweep  = { 310, 340, 330, 272 };  // 4 SWEEP
+static const Rect kBottom    = { 20, 622, 1200, 206 };
+static const Rect kWave      = { 76, 640, 684, 156 };    // the kick: waveform and pitch
+static const Rect kSpec      = { 832, 640, 226, 112 };   // spectrum of the tail
+static const Rect kNoteBox   = { 1084, 642, 124, 26 };
+static const Rect kAudition  = { 1084, 682, 124, 30 };   // PLAY (the note while held)
+static const Rect kExport    = { 1084, 722, 124, 30 };   // EXPORT WAV
+
+static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
+static const float kRow2a = 452.0f, kRow2b = 550.0f;     // middle sections
+
+// segmented selector of the shape of a stage, under its title
+static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStage[s].w - 28, 24 }; }
+
+static const Rect kMode    = { 856, 104, 170, 26 };      // RENDERED | LIVE
+static const Rect kSustain = { 1034, 104, 84, 26 };
+static const Rect kLegato  = { 1126, 104, 80, 26 };
+static const Rect kClipper = { 670, 236, 140, 24 };
+static const float kMeterX = 670.0f, kMeterY = 292.0f, kMeterW = 108.0f, kMeterH = 9.0f;
+
+static const Rect kPreset  = { 520, 16, 230, 26 };     // drop-down box; the list opens below it
+static const Rect kAB      = { 758, 17, 50, 24 };      // A | B
+static const Rect kCopy    = { 812, 17, 34, 24 };      // copy the current set to the other
+static const Rect kTheme   = { 856, 17, 100, 24 };
+static const Rect kRandom  = { 964, 17, 64, 24 };
+static const float kMenuItemH = 22.0f;
+static const float kMenuHeaderH = 20.0f;
+static const float kMenuDividerH = 9.0f;
+
+enum { kRowHeader = 0, kRowFactory, kRowUser, kRowNone, kRowDivider, kRowSave };
+
+struct MenuRow {
+    int kind;
+    int index;
+    float y, h;
+};
+
+// ------------------------------------------------------------------------------------------------
+// Knobs
+
+struct KnobDef {
+    int param;
+    float cx, cy, r;
+    const char* label;
+    const char* help;
+};
+
+static const char* const kHelpDrive =
+    "Gain into the shaper of the stage: more drive, more distortion and more harmonics.";
+static const char* const kHelpLowCut =
+    "High-pass after the shaper (12 dB/octave); minimum: off. Cutting the lows before the next stage "
+    "changes its grain (less mud, more crunch).";
+static const char* const kHelpHighCut =
+    "Low-pass after the shaper (12 dB/octave); maximum: off. Tames the fizz of the stage.";
+static const char* const kHelpPeakFreq = "Centre of the bell after the shaper (PEAK GAIN sets its level).";
+static const char* const kHelpPeakGain =
+    "Boost or cut of the bell, dB; 0: off. A boost before the next stage makes it distort more there.";
+static const char* const kHelpPeakQ = "Width of the bell: high values, narrow and resonant.";
+
+#define STAGE_KNOBS(n, x)                                                                            \
+    { kParamDrive##n,    (x) + 50.0f,  kRow2a, 22.0f, "DRIVE", kHelpDrive },                         \
+    { kParamLowCut##n,   (x) + 140.0f, kRow2a, 20.0f, "LOW CUT", kHelpLowCut },                      \
+    { kParamHighCut##n,  (x) + 230.0f, kRow2a, 20.0f, "HIGH CUT", kHelpHighCut },                    \
+    { kParamPeakFreq##n, (x) + 50.0f,  kRow2b, 20.0f, "PEAK FREQ", kHelpPeakFreq },                  \
+    { kParamPeakGain##n, (x) + 140.0f, kRow2b, 20.0f, "PEAK GAIN", kHelpPeakGain },                  \
+    { kParamPeakQ##n,    (x) + 230.0f, kRow2b, 20.0f, "PEAK Q", kHelpPeakQ }
+
+static const KnobDef kKnobs[] = {
+    // 1 PITCH
+    { kParamTune, 65.0f, kRow1a, 20.0f, "TUNE",
+      "Tuning of the tail from the MIDI note, semitones. The display, PLAY and EXPORT use NOTE (bottom "
+      "right)." },
+    { kParamPitchStart, 155.0f, kRow1a, 20.0f, "START",
+      "Frequency at the start of the kick: the fall from it to the note makes the punch (the tok). "
+      "Higher: a sharper, clickier attack." },
+    { kParamPitchTime, 65.0f, kRow1b, 20.0f, "TIME",
+      "Time constant of the fall to the note: short, a tight punch; long, a laser-like zap." },
+    { kParamPitchCurve, 155.0f, kRow1b, 20.0f, "CURVE",
+      "Shape of the fall. 0 %: exponential in hertz (drops fast, then lingers above the note); "
+      "100 %: exponential in octaves (an even glide down)." },
+    // 2 AMP
+    { kParamAttack, 255.0f, kRow1a, 20.0f, "ATTACK",
+      "Rise of the level at the start (raised cosine). 0: instant." },
+    { kParamHold, 335.0f, kRow1a, 20.0f, "HOLD",
+      "Full level after the attack, before the decay: the body of the tail. With SUSTAIN (Live), the "
+      "tail holds here while the key is down." },
+    { kParamDecay, 415.0f, kRow1a, 20.0f, "DECAY",
+      "Fall from full level to -60 dB after HOLD (exponential)." },
+    { kParamLength, 295.0f, kRow1b, 20.0f, "LENGTH",
+      "Length of the kick: it ends there, after FADE. Hardstyle: about a beat (400 ms at 150 BPM)." },
+    { kParamFade, 375.0f, kRow1b, 20.0f, "FADE",
+      "Fade-out at the end of LENGTH (raised cosine): no click when the tail is cut." },
+    // 7 CLICK
+    { kParamClickLevel, 515.0f, kRow1a, 20.0f, "LEVEL",
+      "Peak level of the click, a short noise burst added after the distortion; minimum: off." },
+    { kParamClickDecay, 595.0f, kRow1a, 20.0f, "DECAY",
+      "Decay time constant of the click: short, a tick; long, a burst of noise." },
+    { kParamClickTone, 555.0f, kRow1b, 20.0f, "TONE",
+      "Centre of the band-pass of the click: low, a thud; high, a tick." },
+    // 8 OUTPUT
+    { kParamOutLowCut, 695.0f, kRow1a, 20.0f, "LOW CUT",
+      "High-pass at the output (12 dB/octave): removes the sub rumble and the DC of the asymmetric "
+      "shaper." },
+    { kParamOutput, 785.0f, kRow1a, 20.0f, "OUTPUT",
+      "Gain before the clipper. With CLIPPER on, the peaks above -3 dBFS are rounded to 0 dBFS." },
+    // PLAY
+    { kParamGlide, 885.0f, 214.0f, 20.0f, "GLIDE",
+      "Live mode with SUSTAIN: the held tail glides by this many semitones, from the start of the tail, "
+      "in GLIDE TIME; it stops at the note-off and keeps its pitch in the decay. No effect otherwise." },
+    { kParamGlideTime, 975.0f, 214.0f, 20.0f, "GLIDE TIME",
+      "Time of the glide of the held tail (linear in semitones)." },
+    { kParamPortamento, 1075.0f, 214.0f, 20.0f, "PORTAMENTO",
+      "Live mode with LEGATO: time of the move of the tail to a new note (linear in semitones; 0: a "
+      "jump)." },
+    { kParamBend, 1170.0f, 214.0f, 20.0f, "BEND",
+      "Live mode: bends the tail, in semitones (smoothed in 5 ms), for automation. The pre-rendered head "
+      "is not bent; a bend left on bends every new tail." },
+    // 3 STAGE 1, 5 STAGE 2, 6 STAGE 3
+    STAGE_KNOBS(1, 20.0f),
+    STAGE_KNOBS(2, 650.0f),
+    STAGE_KNOBS(3, 940.0f),
+    // 4 SWEEP
+    { kParamSweepGain, 365.0f, kRow2a, 20.0f, "GAIN",
+      "A resonant peak between stage 1 and stage 2, whose frequency falls from START to END: the "
+      "screech of raw kicks, distorted by the next stages. 0: off." },
+    { kParamSweepStart, 475.0f, kRow2a, 20.0f, "START", "Frequency of the peak at the start of the kick." },
+    { kParamSweepEnd, 585.0f, kRow2a, 20.0f, "END", "Frequency the peak falls to." },
+    { kParamSweepTime, 420.0f, kRow2b, 20.0f, "TIME",
+      "Time constant of the fall of the peak from START to END." },
+    { kParamSweepQ, 530.0f, kRow2b, 20.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
+};
+
+#undef STAGE_KNOBS
+
+static const int kNumKnobs = sizeof(kKnobs) / sizeof(kKnobs[0]);
+
+// ------------------------------------------------------------------------------------------------
+// Hover zones with a tooltip (knobs apart)
+
+enum {
+    kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
+    kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
+    kZoneCopy, kZoneTheme, kZoneRandom, kNumZones
+};
+
+struct Zone {
+    Rect r;
+    const char* title;
+    const char* help;
+};
+
+static const char* const kHelpShape =
+    "Shaper of the stage. OFF: the stage is bypassed. SOFT: tanh, round. HARD: clipping, square and "
+    "loud. FOLD: wave folder, metallic. ASYM: biased tanh, even harmonics (and a DC, removed). Each "
+    "stage distorts the output of the one before.";
+
+static const Zone kZones[kNumZones] = {
+    { shapeRect(0), "SHAPE 1", kHelpShape },
+    { shapeRect(1), "SHAPE 2", kHelpShape },
+    { shapeRect(2), "SHAPE 3", kHelpShape },
+    { kMode, "MODE",
+      "RENDERED: each kick is computed in advance and replayed (note-off ignored, almost no CPU). "
+      "LIVE: the head is replayed, the tail is computed while it plays (about 5 % of a core), so "
+      "SUSTAIN, GLIDE, LEGATO, BEND and the automation of the drives, filters and output follow it." },
+    { kSustain, "SUSTAIN",
+      "Live mode: past HOLD the tail stays at full level while the key is down; the decay starts at the "
+      "note-off. Released within HOLD: the usual kick." },
+    { kLegato, "LEGATO",
+      "Live mode: a note played while another key is held moves the tail to its pitch (in PORTAMENTO) "
+      "instead of starting a new kick; releasing it goes back to the note still held." },
+    { kClipper, "CLIPPER",
+      "Soft clipper at the output: linear to -3 dBFS, then a rounded shoulder to 0 dBFS. Off: the "
+      "level may go over 0 dBFS." },
+    { { kMeterX - 6, kMeterY - 16, 150, 26 }, "LEVEL", "Peak level at the output of the plugin, dBFS." },
+    { kWave, "KICK",
+      "The kick at NOTE, at the sample rate of the host: waveform and pitch of the oscillator (right "
+      "scale, Hz). Dashed line: where the live tail starts (Live mode); dotted: end of HOLD." },
+    { kSpec, "SPECTRUM OF THE TAIL",
+      "Spectrum of the first 200 ms of the tail: the harmonics made by the distortion stages. dB below "
+      "the highest point." },
+    { kNoteBox, "NOTE",
+      "Note of the display, of PLAY and of EXPORT. In the host, the MIDI note played sets the pitch. "
+      "Click the left or right half, or the wheel: down or up a semitone." },
+    { kAudition, "PLAY",
+      "Plays NOTE while the button is held: the note goes to the plugin as MIDI (velocity 127)." },
+    { kExport, "EXPORT WAV",
+      "Writes the kick at NOTE to a WAV file (32-bit float, mono, sample rate of the host, latency "
+      "removed): to drop it into a sampler or the arrangement." },
+    { kPreset, "PRESETS",
+      "Click to choose a preset: factory presets, then yours (saved for all projects on this "
+      "computer). Wheel: next / previous. A * means a setting was changed since it was loaded. "
+      "Presets hold the sound; MODE, SUSTAIN, LEGATO, PORTAMENTO and BEND are kept." },
+    { kAB, "A / B", "Two sets of settings of the sound to compare: click A or B to switch. Both are saved with the project." },
+    { kCopy, "COPY", "Copies the current settings into the other set (A > B or B > A)." },
+    { kTheme, "THEME",
+      "FORGE: dark. STEEL: light. Kept for all instances and projects (a setting of this computer, not "
+      "of the project)." },
+    { kRandom, "RANDOM",
+      "Draws every setting of the sound at random over the travel of its knob (shapes: one of them); "
+      "CLIPPER and the way of playing are kept. To come back, copy to the other set (A>B) first." },
+};
+
+static const int kHoverZoneBase = 100;
+
+static const char* const kShapeLabels[kShapeCount] = { "OFF", "SOFT", "HARD", "FOLD", "ASYM" };
+static const int kShapeParam[3] = { kParamShape1, kParamShape2, kParamShape3 };
+
+// ------------------------------------------------------------------------------------------------
+
+class ThumpstenUI : public UI
+{
+public:
+    ThumpstenUI()
+        : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT, true)
+    {
+        for (int i = 0; i < kParamCount; ++i)
+            fValues[i] = kThumpstenParams[i].def;
+        fValues[kParamLevel] = -60.0f;
+        thumpstenApplyPreset(0, fPresetValues);
+        loadSharedResources();
+        fFont = findFont(NANOVG_DEJAVU_SANS_TTF);
+#ifdef THUMPSTEN_UI_DEMO_THEME
+        fTheme = THUMPSTEN_UI_DEMO_THEME;   // screenshots: forced, never saved
+#else
+        fTheme = ThumpstenPrefs::loadTheme();
+#endif
+        fT = &kThemes[fTheme];
+        fLastPaint = fLastRender = std::chrono::steady_clock::now();
+#ifdef THUMPSTEN_UI_DEMO
+        fHover = THUMPSTEN_UI_DEMO;   // screenshots: a tooltip and a level, since there is no audio
+        fValues[kParamLevel] = -0.4f;
+#endif
+    }
+
+protected:
+    // ------------------------------------------------------------------ host -> UI
+
+    void parameterChanged(const uint32_t index, const float value) override
+    {
+        if (index >= static_cast<uint32_t>(kParamTotal) || fValues[index] == value)
+            return;
+#ifdef THUMPSTEN_UI_DEMO
+        if (index == static_cast<uint32_t>(kParamLevel))
+            return;   // keep the level of the screenshot
+#endif
+        fValues[index] = value;
+        if (index == static_cast<uint32_t>(kParamLevel))
+            fMeterChanged = true;
+        else
+        {
+            fKickDirty = true;
+            repaint();
+        }
+    }
+
+    void stateChanged(const char* const key, const char* const value) override
+    {
+        if (std::strcmp(key, kStateKeys[kStateAB]) == 0)
+            readABState(value);
+        else if (std::strcmp(key, kStateKeys[kStateNote]) == 0 && value[0] != '\0')
+        {
+            const int n = std::atoi(value);
+            if (n >= 0 && n <= 127 && n != fNote)
+            {
+                fNote = n;
+                fKickDirty = true;
+                repaint();
+            }
+        }
+    }
+
+    void programLoaded(const uint32_t index) override
+    {
+        if (index >= static_cast<uint32_t>(kThumpstenPresetCount))
+            return;
+        fPreset = static_cast<int>(index);
+        fPresetUser = false;
+        fPresetName = kThumpstenPresets[index].name;
+        float p[kParamCount];
+        thumpstenApplyPreset(fPreset, p);
+        for (int i = 0; i < kParamCount; ++i)
+            if (thumpstenIsPresetParam(i))
+                fValues[i] = fPresetValues[i] = p[i];
+        fKickDirty = true;
+        repaint();
+    }
+
+    // EXPORT WAV: the file chosen (nullptr: cancelled)
+    void uiFileBrowserSelected(const char* const filename) override
+    {
+        if (filename == nullptr)
+            return;
+        exportWav(filename);
+    }
+
+    void uiIdle() override
+    {
+#ifdef THUMPSTEN_UI_DEMO_PRESET
+        if (!fDemoPresetDone)
+        {
+            fDemoPresetDone = true;
+            applyPreset(THUMPSTEN_UI_DEMO_PRESET);
+        }
+#endif
+#ifdef THUMPSTEN_UI_DEMO_EXPORT
+        // test of EXPORT WAV without a click: the file given (a string), once
+        if (!fDemoExportDone)
+        {
+            fDemoExportDone = true;
+            exportWav(THUMPSTEN_UI_DEMO_EXPORT);
+        }
+#endif
+#ifdef THUMPSTEN_UI_DEMO_LIVE
+        if (!fDemoLiveDone)
+        {
+            fDemoLiveDone = true;
+            setOnce(kParamMode, 1.0f);
+            setOnce(kParamSustain, 1.0f);
+        }
+#endif
+        const auto now = std::chrono::steady_clock::now();
+        // the kick: rendered again at most every 60 ms while a setting moves
+        if (fKickDirty && now - fLastRender >= std::chrono::milliseconds(60))
+        {
+            renderKick();
+            fLastRender = now;
+            repaint();
+        }
+        if (!fStatus.empty() && now - fStatusTime > std::chrono::seconds(6))
+        {
+            fStatus.clear();
+            repaint();
+        }
+        // meter: at most 30 repaints per second
+        if (!fMeterChanged || now - fLastPaint < std::chrono::milliseconds(33))
+            return;
+        fMeterChanged = false;
+        fLastPaint = now;
+        repaint();
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    void onNanoDisplay() override
+    {
+        if (!fKickValid)
+            renderKick();
+        const float s = scaleFactor();
+        save();
+        scale(s, s);
+
+        drawBackground();
+        drawHeader();
+        drawTopSections();
+        drawPlaySection();
+        drawChain();
+        drawBottom();
+        if (fMenuOpen)
+            drawPresetMenu();
+        else if (fNaming)
+            drawNamingHint();
+        else if (fHover >= 0 && fDrag < 0 && fEdit < 0)
+            drawTooltip(fHover);
+
+        restore();
+    }
+
+    // ------------------------------------------------------------------ mouse
+
+    bool onMouse(const MouseEvent& ev) override
+    {
+        const float s = scaleFactor();
+        const float x = static_cast<float>(ev.pos.getX()) / s;
+        const float y = static_cast<float>(ev.pos.getY()) / s;
+
+        if (!ev.press)
+        {
+            if (ev.button == kMouseButtonLeft && fAuditionNote >= 0)
+            {
+                sendNote(0, static_cast<uint8_t>(fAuditionNote), 0);
+                fAuditionNote = -1;
+                repaint();
+                return true;
+            }
+            if (ev.button == kMouseButtonLeft && fDrag >= 0)
+            {
+                editParameter(kKnobs[fDrag].param, false);
+                fDrag = -1;
+                repaint();
+                return true;
+            }
+            return false;
+        }
+
+        if (fEdit >= 0)
+            commitEdit(true);
+        if (fNaming)
+            cancelNaming();
+
+        if (fMenuOpen)
+        {
+            menuClick(x, y, ev.button == kMouseButtonLeft);
+            return true;
+        }
+
+        const int k = knobAt(x, y);
+
+        if (ev.button == kMouseButtonRight)
+        {
+            if (k < 0)
+                return false;
+            fEdit = k;
+            formatNumber(kKnobs[k].param, fEditText, sizeof(fEditText));
+            fEditFresh = true;
+            repaint();
+            return true;
+        }
+
+        if (ev.button != kMouseButtonLeft)
+            return false;
+
+        if (kPreset.contains(x, y)) { openMenu(); return true; }
+        if (kAB.contains(x, y)) { switchSlot(static_cast<int>(segmentAt(kAB, x, 2))); return true; }
+        if (kCopy.contains(x, y)) { copySlot(); return true; }
+        if (kRandom.contains(x, y)) { randomize(); return true; }
+        if (kTheme.contains(x, y)) { setTheme(static_cast<int>(segmentAt(kTheme, x, ThumpstenPrefs::kThemeCount))); return true; }
+        for (int st = 0; st < 3; ++st)
+            if (shapeRect(st).contains(x, y))
+            {
+                setOnce(kShapeParam[st], segmentAt(shapeRect(st), x, kShapeCount));
+                return true;
+            }
+        if (kMode.contains(x, y)) { setOnce(kParamMode, segmentAt(kMode, x, 2)); return true; }
+        if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
+        if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
+        if (kClipper.contains(x, y)) { toggle(kParamClipper); return true; }
+        if (kNoteBox.contains(x, y)) { setNote(fNote + (x < kNoteBox.x + kNoteBox.w * 0.5f ? -1 : 1)); return true; }
+        if (kAudition.contains(x, y))
+        {
+            fAuditionNote = fNote;
+            sendNote(0, static_cast<uint8_t>(fNote), 127);
+            repaint();
+            return true;
+        }
+        if (kExport.contains(x, y)) { browseExport(); return true; }
+
+        if (k < 0)
+            return false;
+
+        const int p = kKnobs[k].param;
+        const bool doubleClick = k == fLastClickTarget && ev.time - fLastClickTime < 350;
+        fLastClickTarget = k;
+        fLastClickTime = ev.time;
+
+        if (doubleClick || (ev.mod & kModifierControl))
+        {
+            setOnce(p, kThumpstenParams[p].def);
+            fLastClickTarget = -1;
+            return true;
+        }
+
+        fDrag = k;
+        fLastY = y;
+        editParameter(p, true);
+        repaint();
+        return true;
+    }
+
+    bool onMotion(const MotionEvent& ev) override
+    {
+        const float s = scaleFactor();
+        const float x = static_cast<float>(ev.pos.getX()) / s;
+        const float y = static_cast<float>(ev.pos.getY()) / s;
+
+        if (fMenuOpen)
+        {
+            int row = rowAt(x, y);
+            if (row >= 0 && fRows[row].kind != kRowFactory && fRows[row].kind != kRowUser && fRows[row].kind != kRowSave)
+                row = -1;
+            const bool onCross = row >= 0 && fRows[row].kind == kRowUser && crossRect(rowRect(row)).contains(x, y);
+            if (row != fMenuHover || onCross != fMenuOnCross)
+            {
+                if (row != fMenuHover)
+                    fDeleteArmed = -1;
+                fMenuHover = row;
+                fMenuOnCross = onCross;
+                repaint();
+            }
+            return true;
+        }
+
+        if (fDrag >= 0)
+        {
+            const int p = kKnobs[fDrag].param;
+            const float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
+            const float norm = toNorm(p, fValues[p]) + (fLastY - y) / pixels;
+            fLastY = y;
+            changeValue(p, fromNorm(p, norm));
+            return true;
+        }
+
+        int h = knobAt(x, y);
+        if (h < 0)
+            for (int z = 0; z < kNumZones; ++z)
+                if (kZones[z].r.contains(x, y))
+                {
+                    h = kHoverZoneBase + z;
+                    break;
+                }
+        if (h != fHover)
+        {
+            fHover = h;
+            repaint();
+        }
+        return false;
+    }
+
+    bool onScroll(const ScrollEvent& ev) override
+    {
+        const float s = scaleFactor();
+        const float x = static_cast<float>(ev.pos.getX()) / s, y = static_cast<float>(ev.pos.getY()) / s;
+        const float d = static_cast<float>(ev.delta.getY());
+        if (fMenuOpen)
+        {
+            const float most = fMenuContentH - menuVisibleH();
+            if (most > 0.0f && d != 0.0f)
+            {
+                fMenuScroll = std::fmin(std::fmax(fMenuScroll - d * kMenuItemH, 0.0f), most);
+                fMenuHover = fDeleteArmed = -1;
+                repaint();
+            }
+            return true;
+        }
+        if (kPreset.contains(x, y) && !fNaming)
+        {
+            if (d != 0.0f)
+                stepPreset(d > 0.0f ? -1 : 1);
+            return true;
+        }
+        if (kNoteBox.contains(x, y))
+        {
+            if (d != 0.0f)
+                setNote(fNote + (d > 0.0f ? 1 : -1));
+            return true;
+        }
+        for (int st = 0; st < 3; ++st)
+            if (shapeRect(st).contains(x, y))
+            {
+                if (d != 0.0f)
+                    setOnce(kShapeParam[st], clampValue(kShapeParam[st], std::round(fValues[kShapeParam[st]]) + (d > 0.0f ? -1.0f : 1.0f)));
+                return true;
+            }
+        const int k = knobAt(x, y);
+        if (k < 0)
+            return false;
+        const int p = kKnobs[k].param;
+        const float step = (ev.mod & kModifierShift) ? 0.005f : 0.025f;
+        setOnce(p, fromNorm(p, toNorm(p, fValues[p]) + d * step));
+        return true;
+    }
+
+    // ------------------------------------------------------------------ keyboard (value entry)
+
+    bool onKeyboard(const KeyboardEvent& ev) override
+    {
+        if (fMenuOpen && ev.press && ev.key == kKeyEscape)
+        {
+            closeMenu();
+            return true;
+        }
+        if (fNaming)
+        {
+            if (!ev.press)
+                return true;
+            if (ev.key == kKeyEnter)
+                commitNaming();
+            else if (ev.key == kKeyEscape)
+                cancelNaming();
+            else if ((ev.key == kKeyBackspace || ev.key == kKeyDelete) && !fNameText.empty())
+            {
+                fNameText.pop_back();
+                fNameError = false;
+                repaint();
+            }
+            return true;
+        }
+        if (fEdit < 0 || !ev.press)
+            return fEdit >= 0;
+        if (ev.key == kKeyEnter)
+            commitEdit(true);
+        else if (ev.key == kKeyEscape)
+            commitEdit(false);
+        else if (ev.key == kKeyBackspace || ev.key == kKeyDelete)
+        {
+            const size_t n = std::strlen(fEditText);
+            if (fEditFresh)
+                fEditText[0] = '\0';
+            else if (n > 0)
+                fEditText[n - 1] = '\0';
+            fEditFresh = false;
+            repaint();
+        }
+        return true;
+    }
+
+    bool onCharacterInput(const CharacterInputEvent& ev) override
+    {
+        if (fNaming)
+        {
+            const uint32_t c = ev.character;
+            if (c >= 32 && c <= 126 && std::strchr("<>:\"/\\|?*", static_cast<int>(c)) == nullptr
+                && fNameText.size() < ThumpstenUserPresets::kMaxNameLength)
+            {
+                fNameText.push_back(static_cast<char>(c));
+                fNameError = false;
+                repaint();
+            }
+            return true;
+        }
+        if (fEdit < 0)
+            return false;
+        char c = static_cast<char>(ev.character);
+        if (c == ',')
+            c = '.';
+        if ((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+')
+        {
+            if (fEditFresh)
+                fEditText[0] = '\0';
+            fEditFresh = false;
+            const size_t n = std::strlen(fEditText);
+            if (n + 1 < sizeof(fEditText))
+            {
+                fEditText[n] = c;
+                fEditText[n + 1] = '\0';
+            }
+            repaint();
+        }
+        return true;
+    }
+
+private:
+    // ------------------------------------------------------------------ helpers
+
+    float scaleFactor() const { return static_cast<float>(getWidth()) / kW; }
+
+    double sampleRate() const { return getSampleRate() > 0.0 ? getSampleRate() : 48000.0; }
+
+    // same rule as the plugin (hints): ratio >= 20 with a positive minimum
+    static bool logarithmic(const int p)
+    {
+        const ThumpstenParamInfo& q = kThumpstenParams[p];
+        return !q.integer && q.min > 0.0f && q.max / q.min >= 20.0f;
+    }
+
+    static float toNorm(const int p, const float v)
+    {
+        const ThumpstenParamInfo& q = kThumpstenParams[p];
+        if (logarithmic(p))
+            return std::log(std::fmax(v, q.min) / q.min) / std::log(q.max / q.min);
+        return (v - q.min) / (q.max - q.min);
+    }
+
+    static float fromNorm(const int p, float n)
+    {
+        const ThumpstenParamInfo& q = kThumpstenParams[p];
+        n = std::fmin(std::fmax(n, 0.0f), 1.0f);
+        if (logarithmic(p))
+            return q.min * std::pow(q.max / q.min, n);
+        const float v = q.min + n * (q.max - q.min);
+        return q.integer ? std::round(v) : v;
+    }
+
+    static float clampValue(const int p, const float v)
+    {
+        const ThumpstenParamInfo& q = kThumpstenParams[p];
+        return std::fmin(std::fmax(v, q.min), q.max);
+    }
+
+    static float segmentAt(const Rect& r, const float x, const int count)
+    {
+        const int i = static_cast<int>((x - r.x) / (r.w / count));
+        return static_cast<float>(i < 0 ? 0 : i >= count ? count - 1 : i);
+    }
+
+    void changeValue(const int p, const float v)
+    {
+        if (fValues[p] == v)
+            return;
+        fValues[p] = v;
+        setParameterValue(p, v);
+        fKickDirty = true;
+        repaint();
+    }
+
+    void setOnce(const int p, const float v)
+    {
+        editParameter(p, true);
+        changeValue(p, v);
+        editParameter(p, false);
+    }
+
+    void toggle(const int p) { setOnce(p, fValues[p] > 0.5f ? 0.0f : 1.0f); }
+
+    void setTheme(const int theme)
+    {
+        if (theme == fTheme)
+            return;
+        fTheme = theme;
+        fT = &kThemes[theme];
+#ifndef THUMPSTEN_UI_DEMO_THEME
+        ThumpstenPrefs::saveTheme(theme);
+#endif
+        repaint();
+    }
+
+    void setNote(const int note)
+    {
+        const int n = std::min(127, std::max(0, note));
+        if (n == fNote)
+            return;
+        fNote = n;
+        setState(kStateKeys[kStateNote], std::to_string(n).c_str());
+        fKickDirty = true;
+        repaint();
+    }
+
+    static void noteName(const int n, char* buf, const size_t size)
+    {
+        static const char* const names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        std::snprintf(buf, size, "%s%d", names[n % 12], n / 12 - 1);
+    }
+
+    // ---- A / B: the active set is the live parameters, the other one is kept here
+
+    void storeSlot(const int slot)
+    {
+        Slot& s = fSlots[slot];
+        for (int i = 0; i < kParamCount; ++i)
+        {
+            s.values[i] = fValues[i];
+            s.presetValues[i] = fPresetValues[i];
+        }
+        s.preset = fPreset;
+        s.user = fPresetUser;
+        s.name = fPresetName;
+        s.set = true;
+    }
+
+    void switchSlot(const int slot)
+    {
+        if (slot == fSlot)
+            return;
+        storeSlot(fSlot);
+        fSlot = slot;
+        if (!fSlots[slot].set)
+            storeSlot(slot);
+        const Slot s = fSlots[slot];
+        loadValues(s.values);
+        for (int i = 0; i < kParamCount; ++i)
+            fPresetValues[i] = s.presetValues[i];
+        fPreset = s.preset;
+        fPresetUser = s.user;
+        fPresetName = s.name;
+        writeABState();
+        repaint();
+    }
+
+    void copySlot()
+    {
+        storeSlot(1 - fSlot);
+        writeABState();
+        repaint();
+    }
+
+    void writeABState()
+    {
+        const Slot& other = fSlots[1 - fSlot];
+        std::string text = "slot=" + std::to_string(fSlot) + ";other=";
+        bool first = true;
+        for (int i = 0; i < kParamCount; ++i)
+        {
+            if (!thumpstenIsPresetParam(i))
+                continue;
+            text += std::string(first ? "" : ",") + kThumpstenParams[i].symbol + ":"
+                  + ThumpstenUserPresets::number(other.set ? other.values[i] : fValues[i]);
+            first = false;
+        }
+        setState(kStateKeys[kStateAB], text.c_str());
+    }
+
+    // "slot=<0|1>;other=<symbol>:<value>,..." (symbols: the set survives parameters added later)
+    void readABState(const char* const value)
+    {
+        const char* const slot = std::strstr(value, "slot=");
+        const char* const other = std::strstr(value, "other=");
+        if (slot == nullptr || other == nullptr || (slot[5] != '0' && slot[5] != '1'))
+            return;
+        float values[kParamCount];
+        for (int i = 0; i < kParamCount; ++i)
+            values[i] = kThumpstenParams[i].def;
+        std::string item;
+        std::istringstream list(other + 6);
+        while (std::getline(list, item, ','))
+        {
+            const size_t colon = item.find(':');
+            if (colon == std::string::npos)
+                continue;
+            const int i = thumpstenFindParam(item.substr(0, colon).c_str());
+            if (i < 0 || !thumpstenIsPresetParam(i))
+                continue;
+            std::istringstream in(item.substr(colon + 1));
+            in.imbue(std::locale::classic());
+            float v;
+            if (in >> v && std::isfinite(v))
+                values[i] = clampValue(i, v);
+        }
+        fSlot = slot[5] - '0';
+        Slot& s = fSlots[1 - fSlot];
+        for (int i = 0; i < kParamCount; ++i)
+            s.values[i] = s.presetValues[i] = values[i];
+        s.preset = -1;
+        s.user = false;
+        s.name = fSlot == 0 ? "Set B" : "Set A";
+        s.set = true;
+        repaint();
+    }
+
+    // loads the settings of the sound: one edit gesture each, remembered to show the "*"
+    void loadValues(const float values[kParamCount])
+    {
+        for (int i = 0; i < kParamCount; ++i)
+        {
+            if (!thumpstenIsPresetParam(i))
+                continue;
+            setOnce(i, values[i]);
+            fPresetValues[i] = values[i];
+        }
+        repaint();
+    }
+
+    void randomize()
+    {
+        float values[kParamCount];
+        for (int i = 0; i < kParamCount; ++i)
+        {
+            const ThumpstenParamInfo& q = kThumpstenParams[i];
+            if (!thumpstenIsPresetParam(i) || i == kParamClipper)
+                values[i] = fValues[i];
+            else if (q.integer)
+            {
+                std::uniform_int_distribution<int> pick(static_cast<int>(q.min), static_cast<int>(q.max));
+                values[i] = static_cast<float>(pick(fRandom));
+            }
+            else
+            {
+                std::uniform_real_distribution<float> draw(0.0f, 1.0f);
+                values[i] = clampValue(i, fromNorm(i, draw(fRandom)));
+            }
+        }
+        loadValues(values);
+        fPreset = -1;
+        fPresetUser = false;
+        fPresetName = "Random";
+    }
+
+    void applyPreset(const int index)
+    {
+        float p[kParamCount];
+        thumpstenApplyPreset(index, p);
+        loadValues(p);
+        fPreset = index;
+        fPresetUser = false;
+        fPresetName = kThumpstenPresets[index].name;
+    }
+
+    void applyUserPreset(const std::string& name)
+    {
+        float values[kParamCount];
+        if (!ThumpstenUserPresets::load(name, values))
+            return;
+        loadValues(values);
+        fPreset = -1;
+        fPresetUser = true;
+        fPresetName = name;
+    }
+
+    void stepPreset(const int step)
+    {
+        fUserNames = ThumpstenUserPresets::list();
+        const int n = kThumpstenPresetCount + static_cast<int>(fUserNames.size());
+        int pos = fPreset;
+        if (fPresetUser)
+        {
+            pos = kThumpstenPresetCount - 1;
+            for (size_t j = 0; j < fUserNames.size(); ++j)
+                if (ThumpstenUserPresets::sameName(fUserNames[j], fPresetName))
+                    pos = kThumpstenPresetCount + static_cast<int>(j);
+        }
+        pos = (pos + step + n) % n;
+        if (pos < kThumpstenPresetCount)
+            applyPreset(pos);
+        else
+            applyUserPreset(fUserNames[pos - kThumpstenPresetCount]);
+    }
+
+    bool isCurrentRow(const MenuRow& m) const
+    {
+        if (m.kind == kRowFactory)
+            return !fPresetUser && fPreset == m.index;
+        return m.kind == kRowUser && fPresetUser && ThumpstenUserPresets::sameName(fUserNames[m.index], fPresetName);
+    }
+
+    // ---- preset list
+
+    void buildRows()
+    {
+        fUserNames = ThumpstenUserPresets::list();
+        fRows.clear();
+        float y = 4.0f;
+        const auto add = [&](const int kind, const int index, const float h) {
+            fRows.push_back({ kind, index, y, h });
+            y += h;
+        };
+        add(kRowHeader, 0, kMenuHeaderH);
+        for (int i = 0; i < kThumpstenPresetCount; ++i)
+            add(kRowFactory, i, kMenuItemH);
+        add(kRowHeader, 1, kMenuHeaderH + 10.0f);
+        if (fUserNames.empty())
+            add(kRowNone, 0, kMenuItemH);
+        for (size_t j = 0; j < fUserNames.size(); ++j)
+            add(kRowUser, static_cast<int>(j), kMenuItemH);
+        add(kRowDivider, 0, kMenuDividerH);
+        add(kRowSave, 0, kMenuItemH);
+        fMenuContentH = y + 4.0f;
+        fMenuScroll = std::fmin(fMenuScroll, std::fmax(fMenuContentH - menuVisibleH(), 0.0f));
+    }
+
+    static float menuTop() { return kPreset.y + kPreset.h + 4.0f; }
+
+    float menuVisibleH() const { return std::fmin(fMenuContentH, kH - menuTop() - 8.0f); }
+
+    Rect rowRect(const int i) const
+    {
+        return { kPreset.x, menuTop() + fRows[i].y - fMenuScroll, kPreset.w, fRows[i].h };
+    }
+
+    static Rect crossRect(const Rect& r) { return { r.x + r.w - 26.0f, r.y, 26.0f, r.h }; }
+
+    int rowAt(const float x, const float y) const
+    {
+        const Rect list = { kPreset.x, menuTop(), kPreset.w, menuVisibleH() };
+        if (!list.contains(x, y))
+            return -1;
+        for (int i = 0; i < static_cast<int>(fRows.size()); ++i)
+            if (rowRect(i).contains(x, y))
+                return i;
+        return -1;
+    }
+
+    void openMenu()
+    {
+        fMenuScroll = 0.0f;
+        buildRows();
+        fMenuOpen = true;
+        fMenuHover = fDeleteArmed = -1;
+        fMenuOnCross = false;
+        repaint();
+    }
+
+    void closeMenu()
+    {
+        fMenuOpen = false;
+        fMenuHover = fDeleteArmed = -1;
+        repaint();
+    }
+
+    void menuClick(const float x, const float y, const bool left)
+    {
+        const int row = rowAt(x, y);
+        if (row < 0)
+        {
+            closeMenu();
+            return;
+        }
+        if (!left)
+            return;
+        const MenuRow m = fRows[row];
+        if (m.kind == kRowUser && crossRect(rowRect(row)).contains(x, y))
+        {
+            if (fDeleteArmed == row)
+            {
+                ThumpstenUserPresets::erase(fUserNames[m.index]);
+                buildRows();
+                fDeleteArmed = fMenuHover = -1;
+            }
+            else
+                fDeleteArmed = row;
+            repaint();
+            return;
+        }
+        if (m.kind == kRowFactory)
+        {
+            closeMenu();
+            applyPreset(m.index);
+        }
+        else if (m.kind == kRowUser)
+        {
+            const std::string name = fUserNames[m.index];
+            closeMenu();
+            applyUserPreset(name);
+        }
+        else if (m.kind == kRowSave)
+        {
+            closeMenu();
+            startNaming();
+        }
+    }
+
+    // ---- saving: the name is typed in the preset box
+
+    void startNaming()
+    {
+        fUserNames = ThumpstenUserPresets::list();
+        fNaming = true;
+        fNameText = fPresetUser ? fPresetName : std::string();
+        fNameError = false;
+        repaint();
+    }
+
+    void cancelNaming()
+    {
+        fNaming = false;
+        repaint();
+    }
+
+    static std::string trimmed(const std::string& s)
+    {
+        const size_t a = s.find_first_not_of(' ');
+        if (a == std::string::npos)
+            return std::string();
+        return s.substr(a, s.find_last_not_of(' ') - a + 1);
+    }
+
+    void commitNaming()
+    {
+        const std::string name = trimmed(fNameText);
+        if (!ThumpstenUserPresets::validName(name) || ThumpstenUserPresets::isFactoryName(name))
+            return;
+        float values[kParamCount];
+        for (int i = 0; i < kParamCount; ++i)
+            values[i] = fValues[i];
+        if (!ThumpstenUserPresets::save(name, values))
+        {
+            fNameError = true;
+            repaint();
+            return;
+        }
+        for (int i = 0; i < kParamCount; ++i)
+            fPresetValues[i] = values[i];
+        fNaming = false;
+        fPreset = -1;
+        fPresetUser = true;
+        fPresetName = name;
+        repaint();
+    }
+
+    const char* namingHint(bool& error) const
+    {
+        const std::string name = trimmed(fNameText);
+        error = true;
+        if (fNameError)
+            return "Could not write the preset file (folder not writable).";
+        if (!name.empty() && ThumpstenUserPresets::isFactoryName(name))
+            return "This is the name of a factory preset: choose another one.";
+        if (!name.empty() && !ThumpstenUserPresets::validName(name))
+            return "Invalid name: no dot at the end, not CON, PRN, AUX, NUL, COM1 or LPT1.";
+        error = false;
+        if (name.empty())
+            return "Type a name. Enter: save. Esc: cancel.";
+        for (const std::string& other : fUserNames)
+            if (ThumpstenUserPresets::sameName(other, name))
+                return "Enter: replace your preset of this name. Esc: cancel.";
+        return "Enter: save (kept for all projects on this computer). Esc: cancel.";
+    }
+
+    bool presetModified() const
+    {
+        for (int i = 0; i < kParamCount; ++i)
+            if (thumpstenIsPresetParam(i) && std::fabs(fValues[i] - fPresetValues[i]) > 1e-4f)
+                return true;
+        return false;
+    }
+
+    void commitEdit(const bool apply)
+    {
+        if (fEdit < 0)
+            return;
+        if (apply && fEditText[0] != '\0')
+        {
+            char* end = nullptr;
+            const float v = std::strtof(fEditText, &end);
+            if (end != fEditText && std::isfinite(v))
+                setOnce(kKnobs[fEdit].param, clampValue(kKnobs[fEdit].param, v));
+        }
+        fEdit = -1;
+        repaint();
+    }
+
+    int knobAt(const float x, const float y) const
+    {
+        for (int i = 0; i < kNumKnobs; ++i)
+        {
+            const KnobDef& k = kKnobs[i];
+            const float dx = x - k.cx, dy = y - k.cy, r = k.r + 8.0f;
+            if (dx * dx + dy * dy <= r * r)
+                return i;
+        }
+        return -1;
+    }
+
+    // value typed with the keyboard: the number in the unit of the parameter
+    void formatNumber(const int p, char* buf, const size_t size) const
+    {
+        const float v = fValues[p];
+        const char* const unit = kThumpstenParams[p].unit;
+        const char* fmt = "%.2f";
+        if (std::strcmp(unit, "Hz") == 0 || std::strcmp(unit, "%") == 0)
+            fmt = "%.0f";
+        else if (std::strcmp(unit, "ms") == 0)
+            fmt = v < 10.0f ? "%.2f" : "%.0f";
+        else if (std::strcmp(unit, "dB") == 0 || std::strcmp(unit, "st") == 0)
+            fmt = "%.1f";
+        std::snprintf(buf, size, fmt, v);
+    }
+
+    static void frequencyText(const double hz, char* buf, const size_t size)
+    {
+        if (hz >= 1000.0)
+            std::snprintf(buf, size, "%.1f kHz", hz / 1000.0);
+        else
+            std::snprintf(buf, size, "%.0f Hz", hz);
+    }
+
+    static void msText(const double ms, char* buf, const size_t size)
+    {
+        if (ms < 10.0)
+            std::snprintf(buf, size, "%.1f ms", ms);
+        else if (ms < 1000.0)
+            std::snprintf(buf, size, "%.0f ms", ms);
+        else
+            std::snprintf(buf, size, "%.2f s", ms / 1000.0);
+    }
+
+    // the setting does nothing at this value
+    bool isOff(const int p) const
+    {
+        const float v = fValues[p];
+        switch (p)
+        {
+        case kParamClickLevel: return v <= kThumpstenParams[p].min + 1e-3f;
+        case kParamLowCut1: case kParamLowCut2: case kParamLowCut3:
+            return v <= kThumpstenParams[p].min + 1e-3f;
+        case kParamHighCut1: case kParamHighCut2: case kParamHighCut3:
+            return v >= kThumpstenParams[p].max - 1e-3f;
+        case kParamPeakGain1: case kParamPeakGain2: case kParamPeakGain3: return std::fabs(v) <= 1e-3f;
+        case kParamSweepGain: return v <= 1e-3f;
+        default: return false;
+        }
+    }
+
+    // short text under a knob; detail: the longer form of the tooltip title
+    void valueText(const int p, char* buf, const size_t size, const bool detail) const
+    {
+        const float v = fValues[p];
+        const char* const unit = kThumpstenParams[p].unit;
+        if (isOff(p))
+        {
+            std::snprintf(buf, size, "off");
+            return;
+        }
+        if (p == kParamTune)
+        {
+            if (detail)
+            {
+                char n[16];
+                noteName(fNote, n, sizeof(n));
+                std::snprintf(buf, size, "%+.1f st (%s: %.2f Hz)", v, n, thumpsten::midiToHz(fNote) * std::pow(2.0, v / 12.0));
+            }
+            else
+                std::snprintf(buf, size, "%+.1f st", v);
+            return;
+        }
+        if (p == kParamPitchCurve && detail)
+        {
+            std::snprintf(buf, size, "%.0f %% (%s)", v, v < 33.0f ? "fast in Hz" : v > 67.0f ? "even in octaves" : "between");
+            return;
+        }
+        if (p == kParamDrive1 || p == kParamDrive2 || p == kParamDrive3)
+        {
+            std::snprintf(buf, size, "%.1f dB", v);
+            return;
+        }
+        if (std::strcmp(unit, "Hz") == 0)
+            frequencyText(v, buf, size);
+        else if (std::strcmp(unit, "ms") == 0)
+            msText(v, buf, size);
+        else if (std::strcmp(unit, "dB") == 0)
+            std::snprintf(buf, size, "%+.1f dB", v);
+        else if (std::strcmp(unit, "st") == 0)
+            std::snprintf(buf, size, detail ? "%+.2f semitones" : "%+.1f st", v);
+        else if (std::strcmp(unit, "%") == 0)
+            std::snprintf(buf, size, "%.0f %%", v);
+        else
+            std::snprintf(buf, size, "%.2f", v);
+    }
+
+    bool liveMode() const { return fValues[kParamMode] > 0.5f; }
+
+    // knobs without effect with the other settings: drawn faint
+    bool knobActive(const int k) const
+    {
+        const int p = kKnobs[k].param;
+        const bool live = liveMode();
+        const bool sustain = live && fValues[kParamSustain] > 0.5f;
+        for (int st = 0; st < 3; ++st)
+        {
+            const int shape = kShapeParam[st];   // then drive, low cut, peak freq, gain, Q, high cut
+            if (p <= shape || p >= shape + kStageParamCount)
+                continue;
+            if (fValues[shape] < 0.5f)
+                return false;   // stage off
+            if (p == shape + 3 || p == shape + 5)
+                return !isOff(shape + 4);   // peak freq and Q: only with a peak gain
+            return true;
+        }
+        switch (p)
+        {
+        case kParamClickDecay:
+        case kParamClickTone: return !isOff(kParamClickLevel);
+        case kParamSweepStart:
+        case kParamSweepEnd:
+        case kParamSweepTime:
+        case kParamSweepQ: return !isOff(kParamSweepGain);
+        case kParamGlide: return sustain;
+        case kParamGlideTime: return sustain && fValues[kParamGlide] != 0.0f;
+        case kParamPortamento: return live && fValues[kParamLegato] > 0.5f;
+        case kParamBend: return live;
+        default: return true;
+        }
+    }
+
+    void label(const float x, const float y, const float size, const Color& c, const int align,
+               const char* str, const float spacing = 0.0f)
+    {
+        fontFaceId(fFont);
+        fontSize(size);
+        textLetterSpacing(spacing);
+        fillColor(c);
+        textAlign(align);
+        text(x, y, str, nullptr);
+    }
+
+    void panel(const Rect& r)
+    {
+        beginPath();
+        rect(r.x - 10, r.y - 10, r.w + 20, r.h + 24);
+        roundedRect(r.x, r.y, r.w, r.h, 8);
+        pathWinding(CW);
+        fillPaint(boxGradient(r.x, r.y + 3, r.w, r.h, 10, 14, fT->panelShadow, transparent(fT->panelShadow)));
+        fill();
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 8);
+        fillPaint(linearGradient(r.x, r.y, r.x, r.y + r.h, fT->panel0, fT->panel1));
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->panelEdge);
+        stroke();
+    }
+
+    void sectionTitle(const Rect& r, const char* number, const char* title, const char* subtitle)
+    {
+        const float cx = r.x + 18, cy = r.y + 17;
+        beginPath();
+        circle(cx, cy, 8.5f);
+        fillPaint(linearGradient(0, cy - 8, 0, cy + 8, fT->hot, fT->deep));
+        fill();
+        label(cx, cy + 0.5f, 10, fT->onAccent, ALIGN_CENTER | ALIGN_MIDDLE, number);
+        label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, title, 2);
+        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, subtitle, 0.5f);
+    }
+
+    void divider(const float x0, const float x1, const float y)
+    {
+        beginPath();
+        moveTo(x0, y + 0.5f);
+        lineTo(x1, y + 0.5f);
+        strokeWidth(1.0f);
+        strokeColor(fT->divider);
+        stroke();
+    }
+
+    // arrow in the gap between two sections: the signal goes from left to right
+    void flowArrow(const float x, const float y)
+    {
+        beginPath();
+        moveTo(x - 3, y - 7);
+        lineTo(x + 4, y);
+        lineTo(x - 3, y + 7);
+        closePath();
+        fillColor(fT->arrow);
+        fill();
+    }
+
+    int hoverOf(const Rect& r) const
+    {
+        for (int z = 0; z < kNumZones; ++z)
+            if (kZones[z].r.x == r.x && kZones[z].r.y == r.y)
+                return kHoverZoneBase + z;
+        return -2;
+    }
+
+    void button(const Rect& r, const bool on, const char* str, const float size = 11.0f)
+    {
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 5);
+        fillPaint(linearGradient(r.x, r.y, r.x, r.y + r.h, on ? fT->btnOn0 : fT->btnOff0, on ? fT->btnOn1 : fT->btnOff1));
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(on ? fT->btnOnEdge : fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        if (str)
+            label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, size, on ? fT->onAccent : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, str, 1);
+    }
+
+    // a toggle: LED on the left
+    void toggleButton(const Rect& r, const bool on, const char* str, const float size = 10.0f)
+    {
+        button(r, false, nullptr);
+        led(r.x + 13, r.y + r.h * 0.5f, on);
+        label(r.x + r.w * 0.5f + 8, r.y + r.h * 0.5f, size, on ? fT->text : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, str, 1);
+    }
+
+    void led(const float x, const float y, const bool on)
+    {
+        if (on)
+        {
+            beginPath();
+            circle(x, y, 9);
+            fillPaint(radialGradient(x, y, 2, 9, fT->ledGlow, fT->ledGlowEnd));
+            fill();
+        }
+        beginPath();
+        circle(x, y, 3.5f);
+        fillColor(on ? fT->ledOn : fT->ledOff);
+        fill();
+    }
+
+    void segmented(const Rect& r, const char* const* labels, const int count, const int selected, const float size)
+    {
+        const float sw = r.w / count;
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        for (int i = 0; i < count; ++i)
+        {
+            if (i == selected)
+            {
+                beginPath();
+                roundedRect(r.x + i * sw + 1.5f, r.y + 1.5f, sw - 3.0f, r.h - 3.0f, 4);
+                fillPaint(linearGradient(0, r.y, 0, r.y + r.h, fT->sel0, fT->sel1));
+                fill();
+            }
+            label(r.x + (i + 0.5f) * sw, r.y + r.h * 0.5f, size, i == selected ? fT->onAccent : fT->dim,
+                  ALIGN_CENTER | ALIGN_MIDDLE, labels[i], 0.5f);
+        }
+    }
+
+    // ------------------------------------------------------------------ parts
+
+    void drawBackground()
+    {
+        beginPath();
+        rect(0, 0, kW, kH);
+        fillPaint(linearGradient(0, 0, 0, kH, fT->bg1, fT->bg0));
+        fill();
+        beginPath();
+        rect(0, 0, kW, kH);
+        fillPaint(radialGradient(kW * 0.5f, kH + 80, 40, 600, fT->bgGlow, transparent(fT->bgGlow)));
+        fill();
+
+        const Rect* const top[5] = { &kSecPitch, &kSecAmp, &kSecClick, &kSecOut, &kSecPlay };
+        for (const Rect* r : top)
+            panel(*r);
+        const Rect* const chain[4] = { &kSecStage[0], &kSecSweep, &kSecStage[1], &kSecStage[2] };
+        for (int i = 0; i < 4; ++i)
+        {
+            panel(*chain[i]);
+            if (i < 3)
+                flowArrow(chain[i]->x + chain[i]->w + 5, chain[i]->y + chain[i]->h * 0.5f);
+        }
+        flowArrow(kSecPitch.x + kSecPitch.w + 5, kSecPitch.y + kSecPitch.h * 0.5f);   // 1 -> 2
+        flowArrow(kSecClick.x + kSecClick.w + 5, kSecClick.y + kSecClick.h * 0.5f);   // 7 -> 8
+        panel(kBottom);
+    }
+
+    void drawHeader()
+    {
+        beginPath();
+        rect(0, 0, kW, 56);
+        fillPaint(linearGradient(0, 0, 0, 56, fT->header0, fT->header1));
+        fill();
+        beginPath();
+        moveTo(0, 56.5f);
+        lineTo(kW, 56.5f);
+        strokeColor(fT->headerLine);
+        strokeWidth(1.0f);
+        stroke();
+
+        fontFaceId(fFont);
+        fontSize(30);
+        textLetterSpacing(5);
+        textAlign(ALIGN_LEFT | ALIGN_MIDDLE);
+        fontBlur(10);
+        fillColor(fT->brandGlow);
+        text(26, 29, "THUMPSTEN", nullptr);
+        fontBlur(0);
+        fillPaint(linearGradient(0, 14, 0, 44, fT->ledOn, fT->hot));
+        text(26, 29, "THUMPSTEN", nullptr);
+        label(262, 31, 10, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "KICK GENERATOR", 3);
+
+        // preset drop-down box
+        beginPath();
+        roundedRect(kPreset.x, kPreset.y, kPreset.w, kPreset.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fMenuOpen || fNaming ? fT->gold : fHover == hoverOf(kPreset) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        char name[64];
+        if (fNaming)
+        {
+            std::snprintf(name, sizeof(name), "%s_", fNameText.c_str());
+            label(kPreset.x + 12, kPreset.y + kPreset.h * 0.5f, 12, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, name, 0.5f);
+        }
+        else
+        {
+            std::snprintf(name, sizeof(name), "%s%s", fPresetName.c_str(), presetModified() ? " *" : "");
+            label(kPreset.x + 12, kPreset.y + kPreset.h * 0.5f, 12, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, name, 0.5f);
+        }
+        const float ax = kPreset.x + kPreset.w - 14, ay = kPreset.y + kPreset.h * 0.5f, d = fMenuOpen ? -1.0f : 1.0f;
+        beginPath();
+        moveTo(ax - 5, ay - 2.5f * d);
+        lineTo(ax + 5, ay - 2.5f * d);
+        lineTo(ax, ay + 3.5f * d);
+        closePath();
+        fillColor(fMenuOpen ? fT->gold : fT->dim);
+        fill();
+
+        const char* const ab[2] = { "A", "B" };
+        segmented(kAB, ab, 2, fSlot, 11);
+        button(kCopy, false, fSlot == 0 ? "A>B" : "B>A", 9);
+        segmented(kTheme, kThemeNames, ThumpstenPrefs::kThemeCount, fTheme, 9);
+        button(kRandom, false, "RANDOM", 9);
+    }
+
+    void drawKnobs(const int param0, const int param1)
+    {
+        for (int k = 0; k < kNumKnobs; ++k)
+            if (kKnobs[k].param >= param0 && kKnobs[k].param <= param1)
+                drawKnob(k);
+    }
+
+    void drawTopSections()
+    {
+        sectionTitle(kSecPitch, "1", "PITCH", "fall to the note");
+        drawKnobs(kParamTune, kParamPitchCurve);
+        sectionTitle(kSecAmp, "2", "AMP", "envelope");
+        drawKnobs(kParamAttack, kParamFade);
+        sectionTitle(kSecClick, "7", "CLICK", "noise burst");
+        drawKnobs(kParamClickLevel, kParamClickTone);
+        sectionTitle(kSecOut, "8", "OUTPUT", "");
+        drawKnobs(kParamOutLowCut, kParamOutput);
+        toggleButton(kClipper, fValues[kParamClipper] > 0.5f, "CLIPPER");
+        drawMeter();
+    }
+
+    void drawMeter()
+    {
+        const float db = fValues[kParamLevel];
+        const float y = kMeterY - kMeterH * 0.5f;
+        label(kMeterX, kMeterY - 12, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "LEVEL", 1.5f);
+        beginPath();
+        roundedRect(kMeterX, y, kMeterW, kMeterH, 2);
+        fillColor(fT->deepWell);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->meterEdge);
+        stroke();
+        const float f = std::fmin(std::fmax((db + 60.0f) / 66.0f, 0.0f), 1.0f);
+        if (f > 0.002f)
+        {
+            beginPath();
+            roundedRect(kMeterX + 1.5f, y + 1.5f, (kMeterW - 3.0f) * f, kMeterH - 3.0f, 1.5f);
+            fillPaint(linearGradient(kMeterX, 0, kMeterX + kMeterW, 0, fT->deep, db > 0.0f ? fT->ledOn : fT->hot));
+            fill();
+        }
+        const float x0 = kMeterX + 1.5f + (kMeterW - 3.0f) * (60.0f / 66.0f);
+        beginPath();
+        moveTo(x0 + 0.5f, y - 2);
+        lineTo(x0 + 0.5f, y + kMeterH + 2);
+        strokeColor(fT->gridZero);
+        stroke();
+        char b[16];
+        std::snprintf(b, sizeof(b), db <= -59.9f ? "-inf" : "%.1f", db);
+        label(kMeterX + kMeterW + 6, kMeterY, 9.5f, db > 0.0f ? fT->gold : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
+    }
+
+    void drawPlaySection()
+    {
+        const Rect& r = kSecPlay;
+        const float cx = r.x + 17, cy = r.y + 17;
+        beginPath();   // a "play" triangle instead of a number: not part of the signal
+        circle(cx, cy, 8.5f);
+        fillPaint(linearGradient(0, cy - 8, 0, cy + 8, fT->hot, fT->deep));
+        fill();
+        beginPath();
+        moveTo(cx - 2.5f, cy - 4.5f);
+        lineTo(cx + 4.5f, cy);
+        lineTo(cx - 2.5f, cy + 4.5f);
+        closePath();
+        fillColor(fT->onAccent);
+        fill();
+        label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "PLAY", 2);
+        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "not in the presets", 0.5f);
+
+        static const char* const modes[2] = { "RENDERED", "LIVE" };
+        const bool live = liveMode();
+        segmented(kMode, modes, 2, live ? 1 : 0, 10);
+        if (!live)
+            globalAlpha(0.35f);
+        toggleButton(kSustain, fValues[kParamSustain] > 0.5f, "SUSTAIN", 9.5f);
+        toggleButton(kLegato, fValues[kParamLegato] > 0.5f, "LEGATO", 9.5f);
+        if (!live)
+            globalAlpha(1.0f);
+        drawKnobs(kParamGlide, kParamBend);
+
+        char b[160];
+        if (!live)
+            std::snprintf(b, sizeof(b), "each kick replayed from a buffer computed in advance");
+        else
+        {
+            char t[24];
+            msText(1000.0 * fTailStart / sampleRate(), t, sizeof(t));
+            std::snprintf(b, sizeof(b), "head replayed, tail live from %s (at %s)", t, noteText().c_str());
+        }
+        label(r.x + r.w * 0.5f, r.y + r.h - 16, 9.5f, fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, b, 0.3f);
+    }
+
+    std::string noteText() const
+    {
+        char n[16];
+        noteName(fNote, n, sizeof(n));
+        return n;
+    }
+
+    void drawChain()
+    {
+        static const char* const numbers[3] = { "3", "5", "6" };
+        static const char* const titles[3] = { "STAGE 1", "STAGE 2", "STAGE 3" };
+        static const char* const subs[3] = { "shaper, filters", "after the sweep", "last stage" };
+        static const int first[3] = { kParamDrive1, kParamDrive2, kParamDrive3 };
+        for (int s = 0; s < 3; ++s)
+        {
+            sectionTitle(kSecStage[s], numbers[s], titles[s], subs[s]);
+            segmented(shapeRect(s), kShapeLabels, kShapeCount,
+                      static_cast<int>(std::lround(fValues[kShapeParam[s]])), 9);
+            drawKnobs(first[s], first[s] + kStageParamCount - 2);
+        }
+        sectionTitle(kSecSweep, "4", "SWEEP", "resonant peak");
+        drawKnobs(kParamSweepGain, kParamSweepQ);
+        char b[96], f0[24], f1[24], t[24];
+        if (isOff(kParamSweepGain))
+            std::snprintf(b, sizeof(b), "off: stage 1 goes straight into stage 2");
+        else
+        {
+            frequencyText(fValues[kParamSweepStart], f0, sizeof(f0));
+            frequencyText(fValues[kParamSweepEnd], f1, sizeof(f1));
+            msText(fValues[kParamSweepTime], t, sizeof(t));
+            std::snprintf(b, sizeof(b), "%+.0f dB peak, %s to %s in %s", fValues[kParamSweepGain], f0, f1, t);
+        }
+        label(kSecSweep.x + kSecSweep.w * 0.5f, 392, 10, isOff(kParamSweepGain) ? fT->faint : fT->gold,
+              ALIGN_CENTER | ALIGN_MIDDLE, b, 0.3f);
+    }
+
+    void drawKnob(const int i)
+    {
+        const bool active = knobActive(i);
+        if (!active)
+            globalAlpha(0.35f);
+        drawKnobBody(i);
+        if (!active)
+            globalAlpha(1.0f);
+    }
+
+    void drawKnobBody(const int i)
+    {
+        const KnobDef& k = kKnobs[i];
+        const int p = k.param;
+        const bool active = i == fHover || i == fDrag || i == fEdit;
+        const float n = toNorm(p, fValues[p]);
+        const float a = kArcStart + n * kArcSweep;
+        const float track = k.r + 6.0f, tw = 3.5f;
+
+        beginPath();
+        arc(k.cx, k.cy, track, kArcStart, kArcStart + kArcSweep, CW);
+        lineCap(ROUND);
+        strokeWidth(tw);
+        strokeColor(fT->deepWell);
+        stroke();
+
+        // bipolar settings (tune, gains, bend, glide): the arc starts at their zero
+        const ThumpstenParamInfo& q = kThumpstenParams[p];
+        const float n0 = q.min < 0.0f && q.max > 0.0f ? toNorm(p, 0.0f) : 0.0f;
+        if (std::fabs(n - n0) > 0.001f)
+        {
+            const float a0 = kArcStart + n0 * kArcSweep;
+            const float from = std::fmin(a0, a), to = std::fmax(a0, a);
+            beginPath();
+            arc(k.cx, k.cy, track, from, to, CW);
+            strokeWidth(tw * 3.2f);
+            strokeColor(active ? fT->arcGlowActive : fT->arcGlow);
+            stroke();
+            beginPath();
+            arc(k.cx, k.cy, track, from, to, CW);
+            strokeWidth(tw);
+            strokePaint(linearGradient(k.cx - track, k.cy + track, k.cx + track, k.cy - track, fT->deep,
+                                       active ? fT->gold : fT->hot));
+            stroke();
+        }
+
+        beginPath();
+        circle(k.cx, k.cy + 4, k.r + 2);
+        fillPaint(radialGradient(k.cx, k.cy + 4, k.r - 4, k.r + 8, fT->knobShadow, transparent(fT->knobShadow)));
+        fill();
+        beginPath();
+        circle(k.cx, k.cy, k.r);
+        fillPaint(linearGradient(k.cx, k.cy - k.r, k.cx, k.cy + k.r, fT->knob0, fT->knob1));
+        fill();
+        beginPath();
+        circle(k.cx, k.cy, k.r * 0.84f);
+        fillPaint(radialGradient(k.cx - k.r * 0.3f, k.cy - k.r * 0.4f, 2, k.r * 1.1f, fT->knobIn0, fT->knobIn1));
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->knobEdge);
+        stroke();
+
+        const float ca = std::cos(a), sa = std::sin(a);
+        beginPath();
+        moveTo(k.cx + ca * k.r * 0.30f, k.cy + sa * k.r * 0.30f);
+        lineTo(k.cx + ca * k.r * 0.78f, k.cy + sa * k.r * 0.78f);
+        lineCap(ROUND);
+        strokeWidth(3.0f);
+        strokeColor(fT->pointerGlow);
+        stroke();
+        strokeWidth(1.8f);
+        strokeColor(active ? fT->gold : fT->pointer);
+        stroke();
+
+        char buf[64];
+        valueText(p, buf, sizeof(buf), false);
+        const float gap = 17.0f;
+        label(k.cx, k.cy + k.r + gap, 10.5f, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, k.label, 1.2f);
+        const float vy = k.cy + k.r + gap + 14.0f;
+        if (i == fEdit)
+        {
+            const float bw = 76.0f, bx = k.cx - bw * 0.5f;
+            beginPath();
+            roundedRect(bx, vy - 10, bw, 20, 4);
+            fillColor(fT->deepWell);
+            fill();
+            strokeWidth(1.0f);
+            strokeColor(fT->gold);
+            stroke();
+            char e[40];
+            std::snprintf(e, sizeof(e), "%s_", fEditText);
+            label(k.cx, vy, 12, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, e);
+        }
+        else
+            label(k.cx, vy, 10.5f, active ? fT->gold : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, buf);
+    }
+
+    // ------------------------------------------------------------------ the kick
+
+    // rendered here, by the engine of the plugin (the same samples), at NOTE and the host's rate
+    void renderKick()
+    {
+        const double fs = sampleRate();
+        float p[kParamCount];
+        for (int i = 0; i < kParamCount; ++i)
+            p[i] = fValues[i];
+        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, fKick, true);
+        fTailStart = thumpsten::KickVoice::tailStartSamples(p, thumpsten::midiToHz(fNote), fs);
+        fPeak = 0.0f;
+        for (const float v : fKick)
+            fPeak = std::fmax(fPeak, std::fabs(v));
+        computeSpectrum(fs);
+        fKickDirty = false;
+        fKickValid = true;
+    }
+
+    static void fft(std::vector<std::complex<double>>& a)
+    {
+        const size_t n = a.size();
+        for (size_t i = 1, j = 0; i < n; ++i)
+        {
+            size_t bit = n >> 1;
+            for (; j & bit; bit >>= 1)
+                j ^= bit;
+            j ^= bit;
+            if (i < j)
+                std::swap(a[i], a[j]);
+        }
+        for (size_t len = 2; len <= n; len <<= 1)
+        {
+            const double ang = -2.0 * M_PI / static_cast<double>(len);
+            const std::complex<double> wl(std::cos(ang), std::sin(ang));
+            for (size_t i = 0; i < n; i += len)
+            {
+                std::complex<double> w(1.0, 0.0);
+                for (size_t j = 0; j < len / 2; ++j)
+                {
+                    const std::complex<double> u = a[i + j], v = a[i + j + len / 2] * w;
+                    a[i + j] = u + v;
+                    a[i + j + len / 2] = u - v;
+                    w *= wl;
+                }
+            }
+        }
+    }
+
+    // spectrum of the tail: 200 ms from its start (Hann), dB below the highest point
+    void computeSpectrum(const double fs)
+    {
+        fSpecDb.clear();
+        const long a = fTailStart;
+        const long n = std::min<long>(static_cast<long>(0.2 * fs), static_cast<long>(fKick.size()) - a);
+        if (n < 256)
+            return;
+        size_t size = 1;
+        while (size < static_cast<size_t>(n))
+            size <<= 1;
+        std::vector<std::complex<double>> x(size);
+        for (long i = 0; i < n; ++i)
+            x[i] = fKick[a + i] * (0.5 - 0.5 * std::cos(2.0 * M_PI * i / (n - 1)));
+        fft(x);
+        fSpecBin = fs / size;
+        fSpecDb.resize(size / 2);
+        double top = 1e-30;
+        for (size_t k = 0; k < size / 2; ++k)
+            top = std::fmax(top, std::norm(x[k]));
+        for (size_t k = 0; k < size / 2; ++k)
+            fSpecDb[k] = static_cast<float>(10.0 * std::log10(std::fmax(std::norm(x[k]) / top, 1e-12)));
+    }
+
+    void drawBottom()
+    {
+        label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "KICK", 1);
+        char b[160];
+        std::snprintf(b, sizeof(b), "%s", noteText().c_str());
+        label(kBottom.x + 12, kBottom.y + 34, 12, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.5f);
+        std::snprintf(b, sizeof(b), "%.1f Hz", thumpsten::midiToHz(fNote) * std::pow(2.0, fValues[kParamTune] / 12.0));
+        label(kBottom.x + 12, kBottom.y + 50, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
+        legend(kBottom.y + 80, fT->waveLine, "wave");
+        legend(kBottom.y + 96, fT->pitch, "pitch");
+        drawWave();
+        drawSpectrum();
+
+        // NOTE, PLAY, EXPORT
+        beginPath();
+        roundedRect(kNoteBox.x, kNoteBox.y, kNoteBox.w, kNoteBox.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fHover == hoverOf(kNoteBox) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        const float my = kNoteBox.y + kNoteBox.h * 0.5f;
+        for (const float s : { -1.0f, 1.0f })
+        {
+            const float ax = s < 0.0f ? kNoteBox.x + 12 : kNoteBox.x + kNoteBox.w - 12;
+            beginPath();
+            moveTo(ax + 3 * s, my);
+            lineTo(ax - 3 * s, my - 4.5f);
+            lineTo(ax - 3 * s, my + 4.5f);
+            closePath();
+            fillColor(fT->dim);
+            fill();
+        }
+        std::snprintf(b, sizeof(b), "NOTE  %s", noteText().c_str());
+        label(kNoteBox.x + kNoteBox.w * 0.5f, my, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, b, 1);
+        button(kAudition, fAuditionNote >= 0, "PLAY", 10.5f);
+        button(kExport, false, "EXPORT WAV", 10);
+        if (!fStatus.empty())
+        {
+            save();
+            scissor(kSpec.x, kSpec.y + kSpec.h + 22, kExport.x + kExport.w - kSpec.x, 16);
+            label(kExport.x + kExport.w, kSpec.y + kSpec.h + 30, 9, fStatusError ? fT->hot : fT->gold,
+                  ALIGN_RIGHT | ALIGN_MIDDLE, fStatus.c_str());
+            restore();
+        }
+        else
+        {
+            char t[24];
+            msText(1000.0 * fKick.size() / sampleRate(), t, sizeof(t));
+            std::snprintf(b, sizeof(b), "%s  |  peak %.1f dBFS  |  latency %d samples", t,
+                          fPeak > 0.0f ? 20.0f * std::log10(fPeak) : -99.0f,
+                          thumpsten::KickVoice::latencyFor(sampleRate()));
+            label(kExport.x + kExport.w, kSpec.y + kSpec.h + 30, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, b, 0.3f);
+        }
+    }
+
+    void legend(const float y, const Color& c, const char* text)
+    {
+        beginPath();
+        moveTo(kBottom.x + 12, y + 0.5f);
+        lineTo(kBottom.x + 24, y + 0.5f);
+        lineCap(ROUND);
+        strokeWidth(2.0f);
+        strokeColor(c);
+        stroke();
+        label(kBottom.x + 29, y, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, text, 0.3f);
+    }
+
+    void plotFrame(const Rect& r)
+    {
+        beginPath();
+        rect(r.x, r.y, r.w, r.h);
+        fillColor(fT->plot);
+        fill();
+    }
+
+    // waveform (min / max per column) and pitch of the oscillator (log scale, right)
+    void drawWave()
+    {
+        const Rect& r = kWave;
+        plotFrame(r);
+        const double fs = sampleRate();
+        const long n = static_cast<long>(fKick.size());
+        if (n < 2)
+            return;
+        const double total = n / fs;   // s
+        const float mid = r.y + r.h * 0.5f, amp = r.h * 0.46f;
+
+        // time grid
+        double step = 0.05;
+        for (const double c : { 0.025, 0.05, 0.1, 0.2, 0.25, 0.5, 1.0 })
+            if (total / c <= 10.0)
+            {
+                step = c;
+                break;
+            }
+        strokeWidth(1.0f);
+        beginPath();
+        for (double t = step; t < total; t += step)
+        {
+            const float x = r.x + r.w * static_cast<float>(t / total);
+            moveTo(x + 0.5f, r.y);
+            lineTo(x + 0.5f, r.y + r.h);
+        }
+        moveTo(r.x, mid + 0.5f);
+        lineTo(r.x + r.w, mid + 0.5f);
+        strokeColor(fT->grid);
+        stroke();
+        for (double t = 0.0; t < total - 0.4 * step; t += step)
+        {
+            char b[16];
+            std::snprintf(b, sizeof(b), "%g", std::round(t * 1000.0));
+            label(r.x + r.w * static_cast<float>(t / total), r.y + r.h + 9, 8, fT->faint,
+                  t == 0.0 ? ALIGN_LEFT | ALIGN_MIDDLE : ALIGN_CENTER | ALIGN_MIDDLE, b);
+        }
+        label(r.x + r.w + 5, r.y + r.h + 9, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "ms");
+
+        // waveform: min / max of each column, filled, its two edges drawn
+        const int cols = static_cast<int>(r.w);
+        std::vector<float> lo(cols), hi(cols);
+        for (int c = 0; c < cols; ++c)
+        {
+            const long a = static_cast<long>(static_cast<double>(c) / cols * n);
+            const long b = std::max(a + 1, static_cast<long>(static_cast<double>(c + 1) / cols * n));
+            float l = 0.0f, h = 0.0f;
+            for (long i = a; i < b && i < n; ++i)
+            {
+                l = std::fmin(l, fKick[i]);
+                h = std::fmax(h, fKick[i]);
+            }
+            lo[c] = mid - l * amp;
+            hi[c] = mid - h * amp;
+        }
+        beginPath();
+        moveTo(r.x, hi[0]);
+        for (int c = 1; c < cols; ++c)
+            lineTo(r.x + c, hi[c]);
+        for (int c = cols - 1; c >= 0; --c)
+            lineTo(r.x + c, lo[c]);
+        closePath();
+        fillColor(fT->waveFill);
+        fill();
+        for (const std::vector<float>* edge : { &hi, &lo })
+        {
+            beginPath();
+            moveTo(r.x, (*edge)[0]);
+            for (int c = 1; c < cols; ++c)
+                lineTo(r.x + c, (*edge)[c]);
+            lineJoin(ROUND);
+            strokeWidth(1.2f);
+            strokeColor(fT->waveLine);
+            stroke();
+        }
+
+        // end of Hold (dotted) and start of the live tail (dashed)
+        const double ah = (fValues[kParamAttack] + fValues[kParamHold]) * 1e-3;
+        dashedLine(r.x + r.w * static_cast<float>(ah / total), r, 2.0f, 4.0f);
+        if (liveMode())
+        {
+            dashedLine(r.x + r.w * static_cast<float>(fTailStart / fs / total), r, 6.0f, 4.0f);
+            label(r.x + r.w * static_cast<float>(fTailStart / fs / total) + 4, r.y + 9, 8, fT->dim,
+                  ALIGN_LEFT | ALIGN_MIDDLE, "tail", 0.5f);
+        }
+
+        // pitch: 20 Hz .. 10 kHz, log
+        const auto py = [&](const double hz) {
+            return r.y + r.h * (1.0f - static_cast<float>(std::log(std::fmax(hz, 20.0) / 20.0) / std::log(500.0)));
+        };
+        float p[kParamCount];
+        for (int i = 0; i < kParamCount; ++i)
+            p[i] = fValues[i];
+        const double hz = thumpsten::midiToHz(fNote);
+        save();
+        scissor(r.x, r.y, r.w, r.h);
+        beginPath();
+        for (int c = 0; c <= cols; c += 2)
+        {
+            const double t = static_cast<double>(c) / cols * total;
+            const float y = py(thumpsten::KickVoice::oscillatorFrequency(p, hz, t));
+            if (c == 0)
+                moveTo(r.x, y);
+            else
+                lineTo(r.x + c, y);
+        }
+        lineCap(ROUND);
+        lineJoin(ROUND);
+        strokeWidth(1.8f);
+        strokeColor(fT->pitch);
+        stroke();
+        restore();
+        for (const double f : { 50.0, 200.0, 1000.0, 5000.0 })
+        {
+            char b[16];
+            std::snprintf(b, sizeof(b), f >= 1000.0 ? "%gk" : "%g", f >= 1000.0 ? f / 1000.0 : f);
+            label(r.x + r.w + 5, py(f), 8, Color(fT->pitch, fT->faint, 0.4f), ALIGN_LEFT | ALIGN_MIDDLE, b);
+        }
+        label(r.x + r.w + 5, r.y + 4, 8, Color(fT->pitch, fT->faint, 0.4f), ALIGN_LEFT | ALIGN_MIDDLE, "Hz");
+    }
+
+    void dashedLine(const float x, const Rect& r, const float dash, const float gap)
+    {
+        beginPath();
+        for (float y = r.y; y < r.y + r.h; y += dash + gap)
+        {
+            moveTo(x + 0.5f, y);
+            lineTo(x + 0.5f, std::fmin(y + dash, r.y + r.h));
+        }
+        strokeWidth(1.0f);
+        strokeColor(Color(fT->text, transparent(fT->text), 0.45f));
+        stroke();
+    }
+
+    void drawSpectrum()
+    {
+        const Rect& r = kSpec;
+        plotFrame(r);
+        const double fmax = std::fmin(20000.0, 0.5 * sampleRate());
+        const auto fx = [&](const double hz) { return r.x + r.w * static_cast<float>(std::log(hz / 20.0) / std::log(1000.0)); };
+        const auto dy = [&](const double db) { return r.y + r.h * static_cast<float>(std::fmin(std::fmax(-db / 60.0, 0.0), 1.0)); };
+        strokeWidth(1.0f);
+        beginPath();
+        for (const double hz : { 100.0, 1000.0, 10000.0 })
+        {
+            moveTo(fx(hz) + 0.5f, r.y);
+            lineTo(fx(hz) + 0.5f, r.y + r.h);
+        }
+        for (int d = 20; d < 60; d += 20)
+        {
+            moveTo(r.x, dy(-d) + 0.5f);
+            lineTo(r.x + r.w, dy(-d) + 0.5f);
+        }
+        strokeColor(fT->grid);
+        stroke();
+        const char* const names[3] = { "100", "1k", "10k" };
+        const double grid[3] = { 100.0, 1000.0, 10000.0 };
+        for (int j = 0; j < 3; ++j)
+            label(fx(grid[j]), r.y + r.h + 8, 8, fT->faint, ALIGN_CENTER | ALIGN_MIDDLE, names[j]);
+        label(r.x + r.w, r.y + r.h + 8, 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "Hz");
+        for (int d = 0; d <= 60; d += 20)
+        {
+            char b[8];
+            std::snprintf(b, sizeof(b), "%d", -d);
+            label(r.x - 4, dy(-d), 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, b);
+        }
+        label(r.x, r.y - 8, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "TAIL SPECTRUM", 1);
+        if (fSpecDb.empty())
+            return;
+        // the highest bin of each column (harmonics stay visible)
+        save();
+        scissor(r.x, r.y, r.w, r.h);
+        beginPath();
+        const int cols = static_cast<int>(r.w);
+        bool started = false;
+        for (int c = 0; c < cols; ++c)
+        {
+            const double f0 = 20.0 * std::pow(1000.0, static_cast<double>(c) / cols);
+            const double f1 = 20.0 * std::pow(1000.0, static_cast<double>(c + 1) / cols);
+            if (f0 > fmax)
+                break;
+            size_t k0 = static_cast<size_t>(f0 / fSpecBin), k1 = static_cast<size_t>(f1 / fSpecBin);
+            k1 = std::max(k1, k0 + 1);
+            float db = -120.0f;
+            for (size_t k = k0; k < k1 && k < fSpecDb.size(); ++k)
+                db = std::fmax(db, fSpecDb[k]);
+            if (!started)
+            {
+                moveTo(r.x + c, dy(db));
+                started = true;
+            }
+            else
+                lineTo(r.x + c, dy(db));
+        }
+        lineJoin(ROUND);
+        strokeWidth(1.2f);
+        strokeColor(fT->waveLine);
+        stroke();
+        restore();
+    }
+
+    // ---- EXPORT WAV
+
+    void browseExport()
+    {
+        fExportName = "Thumpsten " + std::string(fPresetName == "Random" ? "kick" : fPresetName) + " " + noteText() + ".wav";
+        for (char& c : fExportName)
+            if (std::strchr("<>:\"/\\|?*", c) != nullptr)
+                c = '_';
+        FileBrowserOptions opts;
+        opts.title = "Thumpsten: export the kick as WAV";
+        opts.saving = true;
+        opts.defaultName = fExportName.c_str();
+        openFileBrowser(opts);
+    }
+
+#ifdef _WIN32
+    // UTF-8 -> UTF-16 (the file browser of DPF gives UTF-8 names)
+    static std::wstring widen(const char* s)
+    {
+        std::wstring w;
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(s);
+        while (*p)
+        {
+            uint32_t c = *p++;
+            int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+            if (extra)
+                c &= 0x3F >> extra;
+            for (; extra > 0 && (*p & 0xC0) == 0x80; --extra)
+                c = (c << 6) | (*p++ & 0x3F);
+            if (c >= 0x10000)
+            {
+                c -= 0x10000;
+                w.push_back(static_cast<wchar_t>(0xD800 + (c >> 10)));
+                w.push_back(static_cast<wchar_t>(0xDC00 + (c & 0x3FF)));
+            }
+            else
+                w.push_back(static_cast<wchar_t>(c));
+        }
+        return w;
+    }
+#endif
+
+    void exportWav(const char* const chosen)
+    {
+        std::string path = chosen;
+        if (path.size() < 4 || (path.compare(path.size() - 4, 4, ".wav") != 0 && path.compare(path.size() - 4, 4, ".WAV") != 0))
+            path += ".wav";
+        const double fs = sampleRate();
+        float p[kParamCount];
+        for (int i = 0; i < kParamCount; ++i)
+            p[i] = fValues[i];
+        std::vector<float> x;
+        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, x, true);
+#ifdef _WIN32
+        std::FILE* const f = _wfopen(widen(path.c_str()).c_str(), L"wb");
+#else
+        std::FILE* const f = std::fopen(path.c_str(), "wb");
+#endif
+        bool ok = f != nullptr;
+        if (ok)
+        {
+            const uint32_t rate = static_cast<uint32_t>(std::lround(fs)), data = static_cast<uint32_t>(x.size() * 4);
+            unsigned char h[44];
+            const auto u32 = [&h](const int at, const uint32_t v) {
+                for (int i = 0; i < 4; ++i)
+                    h[at + i] = static_cast<unsigned char>(v >> (8 * i));
+            };
+            const auto u16 = [&h](const int at, const unsigned v) {
+                h[at] = static_cast<unsigned char>(v);
+                h[at + 1] = static_cast<unsigned char>(v >> 8);
+            };
+            std::memcpy(h, "RIFF", 4); u32(4, 36 + data); std::memcpy(h + 8, "WAVEfmt ", 8);
+            u32(16, 16); u16(20, 3); u16(22, 1); u32(24, rate); u32(28, rate * 4); u16(32, 4); u16(34, 32);
+            std::memcpy(h + 36, "data", 4); u32(40, data);
+            ok = std::fwrite(h, 1, 44, f) == 44;
+            for (const float v : x)
+            {
+                uint32_t b;
+                std::memcpy(&b, &v, 4);
+                unsigned char s[4] = { static_cast<unsigned char>(b), static_cast<unsigned char>(b >> 8),
+                                       static_cast<unsigned char>(b >> 16), static_cast<unsigned char>(b >> 24) };
+                ok = ok && std::fwrite(s, 1, 4, f) == 4;
+            }
+            ok = std::fclose(f) == 0 && ok;
+        }
+        const size_t slash = path.find_last_of("/\\");
+        const std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+        fStatus = ok ? "written: " + base : "could not write " + base;
+        fStatusError = !ok;
+        fStatusTime = std::chrono::steady_clock::now();
+        repaint();
+    }
+
+    // ---- preset list and tooltips
+
+    void drawPresetMenu()
+    {
+        const float x = kPreset.x, w = kPreset.w, top = menuTop(), h = menuVisibleH();
+        beginPath();
+        rect(x - 10, top - 6, w + 20, h + 22);
+        roundedRect(x, top, w, h, 6);
+        pathWinding(CW);
+        fillPaint(boxGradient(x, top + 3, w, h, 8, 12, fT->panelShadow, transparent(fT->panelShadow)));
+        fill();
+        beginPath();
+        roundedRect(x, top, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+
+        save();
+        scissor(x, top + 1, w, h - 2);
+        for (int i = 0; i < static_cast<int>(fRows.size()); ++i)
+        {
+            const MenuRow& m = fRows[i];
+            const Rect r = rowRect(i);
+            if (r.y + r.h < top || r.y > top + h)
+                continue;
+            const float cy = r.y + r.h * 0.5f;
+            const bool hover = i == fMenuHover;
+            switch (m.kind)
+            {
+            case kRowHeader:
+                if (m.index == 1)
+                    menuLine(x, w, r.y + 5.0f);
+                label(x + 12, r.y + r.h - 9.0f, 8.5f, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, m.index == 0 ? "FACTORY" : "USER", 1.5f);
+                break;
+            case kRowDivider:
+                menuLine(x, w, cy);
+                break;
+            case kRowNone:
+                label(x + 22, cy, 11, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "none saved yet", 0.3f);
+                break;
+            case kRowSave:
+                if (hover)
+                    menuHighlight(r);
+                label(x + 12, cy, 12, hover ? fT->onAccent : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "+", 0.0f);
+                label(x + 22, cy, 12, hover ? fT->onAccent : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "Save current settings...", 0.3f);
+                break;
+            default:
+            {
+                const bool user = m.kind == kRowUser;
+                const bool armed = user && i == fDeleteArmed;
+                if (hover)
+                    menuHighlight(r);
+                const Color c = hover ? fT->onAccent : isCurrentRow(m) ? fT->gold : fT->text;
+                if (isCurrentRow(m))
+                {
+                    beginPath();
+                    circle(x + 12, cy, 2.5f);
+                    fillColor(c);
+                    fill();
+                }
+                save();
+                intersectScissor(x, r.y, w - (armed ? 70.0f : user && hover ? 28.0f : 6.0f), r.h);
+                label(x + 22, cy, 12, c, ALIGN_LEFT | ALIGN_MIDDLE,
+                      user ? fUserNames[m.index].c_str() : kThumpstenPresets[m.index].name, 0.5f);
+                restore();
+                if (user && (hover || armed))
+                {
+                    const Rect cr = crossRect(r);
+                    const float ccx = cr.x + cr.w * 0.5f;
+                    const Color xc = armed ? fT->ledOn : fMenuOnCross ? fT->onAccent : Color(fT->onAccent, fT->sel0, 0.45f);
+                    if (armed)
+                    {
+                        beginPath();
+                        roundedRect(cr.x + 3, r.y + 3, cr.w - 6, r.h - 6, 3);
+                        fillColor(fT->deep);
+                        fill();
+                        label(cr.x - 4, cy, 10, hover ? fT->onAccent : fT->hot, ALIGN_RIGHT | ALIGN_MIDDLE, "delete?", 0.5f);
+                    }
+                    beginPath();
+                    moveTo(ccx - 3.5f, cy - 3.5f);
+                    lineTo(ccx + 3.5f, cy + 3.5f);
+                    moveTo(ccx + 3.5f, cy - 3.5f);
+                    lineTo(ccx - 3.5f, cy + 3.5f);
+                    lineCap(ROUND);
+                    strokeWidth(1.6f);
+                    strokeColor(xc);
+                    stroke();
+                }
+                break;
+            }
+            }
+        }
+        restore();
+
+        if (fMenuContentH > h)
+        {
+            const float most = fMenuContentH - h;
+            const float bh = h * h / fMenuContentH;
+            beginPath();
+            roundedRect(x + w - 4, top + 2 + (h - 4 - bh) * (fMenuScroll / most), 2.5f, bh, 1.2f);
+            fillColor(fT->dim);
+            fill();
+        }
+    }
+
+    void menuLine(const float x, const float w, const float y)
+    {
+        beginPath();
+        moveTo(x + 8, y + 0.5f);
+        lineTo(x + w - 8, y + 0.5f);
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+    }
+
+    void menuHighlight(const Rect& r)
+    {
+        beginPath();
+        roundedRect(r.x + 2, r.y + 1, r.w - 4, r.h - 2, 4);
+        fillPaint(linearGradient(0, r.y, 0, r.y + r.h, fT->sel0, fT->sel1));
+        fill();
+    }
+
+    void drawNamingHint()
+    {
+        bool error = false;
+        const char* const hint = namingHint(error);
+        const float w = 260.0f, pad = 10.0f, x = kPreset.x, y = kPreset.y + kPreset.h + 6.0f;
+        fontFaceId(fFont);
+        fontSize(10);
+        textLetterSpacing(0);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        float bounds[4];
+        textBoxBounds(0, 0, w - 2 * pad, hint, nullptr, bounds);
+        const float h = 26.0f + (bounds[3] - bounds[1]) + 6.0f;
+        beginPath();
+        roundedRect(x, y, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(error ? fT->hot : fT->tipEdge);
+        stroke();
+        label(x + pad, y + 13, 11, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, "SAVE PRESET", 0.5f);
+        fontSize(10);
+        textLetterSpacing(0);
+        fillColor(error ? fT->hot : fT->text);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        textBox(x + pad, y + 24, w - 2 * pad, hint, nullptr);
+    }
+
+    void drawTooltip(const int hover)
+    {
+        char title[128];
+        const char* help;
+        Rect anchor;
+        if (hover < kHoverZoneBase)
+        {
+            const KnobDef& d = kKnobs[hover];
+            char v[80];
+            valueText(d.param, v, sizeof(v), true);
+            std::snprintf(title, sizeof(title), "%s  %s", d.label, v);
+            help = d.help;
+            const float r = d.r + 10;
+            anchor = { d.cx - r, d.cy - r, 2 * r, 2 * r };
+        }
+        else
+        {
+            const Zone& z = kZones[hover - kHoverZoneBase];
+            std::snprintf(title, sizeof(title), "%s", z.title);
+            help = z.help;
+            anchor = z.r;
+        }
+
+        const float w = 290.0f, pad = 10.0f;
+        fontFaceId(fFont);
+        fontSize(10);
+        textLetterSpacing(0);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        float bounds[4];
+        textBoxBounds(0, 0, w - 2 * pad, help, nullptr, bounds);
+        const float h = 26.0f + (bounds[3] - bounds[1]) + 6.0f;
+        float x = anchor.x + anchor.w * 0.5f - w * 0.5f;
+        x = std::fmin(std::fmax(x, 6.0f), kW - w - 6.0f);
+        float y = anchor.y + anchor.h + 6.0f;
+        if (y + h > kH - 4.0f)
+            y = anchor.y - h - 6.0f;
+
+        beginPath();
+        roundedRect(x, y, w, h, 6);
+        fillColor(fT->tipBg);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+        label(x + pad, y + 13, 11, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, title, 0.5f);
+        fontSize(10);
+        textLetterSpacing(0);
+        fillColor(fT->text);
+        textAlign(ALIGN_LEFT | ALIGN_TOP);
+        textBox(x + pad, y + 24, w - 2 * pad, help, nullptr);
+    }
+
+    // ------------------------------------------------------------------ state
+
+    float fValues[kParamTotal];
+    int fTheme = ThumpstenPrefs::kThemeForge;
+    const Theme* fT = &kThemes[ThumpstenPrefs::kThemeForge];
+    FontId fFont = 0;
+    int fDrag = -1, fHover = -1, fEdit = -1;
+    int fLastClickTarget = -1;
+    uint fLastClickTime = 0;
+    float fLastY = 0.0f;
+    // the kick shown: NOTE, samples, start of the live tail, peak, spectrum of the tail
+    int fNote = 29;   // F1
+    std::vector<float> fKick;
+    long fTailStart = 0;
+    float fPeak = 0.0f;
+    std::vector<float> fSpecDb;
+    double fSpecBin = 1.0;
+    bool fKickDirty = true, fKickValid = false;
+    std::chrono::steady_clock::time_point fLastRender;
+    int fAuditionNote = -1;   // note sent by PLAY, until the button is released
+    std::string fExportName, fStatus;
+    bool fStatusError = false;
+    std::chrono::steady_clock::time_point fStatusTime;
+    // current preset and its values when loaded (for the "*")
+    int fPreset = 0;
+    bool fPresetUser = false;
+    std::string fPresetName = kThumpstenPresets[0].name;
+    float fPresetValues[kParamCount];
+    // preset list
+    bool fMenuOpen = false;
+    std::vector<MenuRow> fRows;
+    std::vector<std::string> fUserNames;
+    int fMenuHover = -1;
+    bool fMenuOnCross = false;
+    int fDeleteArmed = -1;
+    float fMenuScroll = 0.0f, fMenuContentH = 0.0f;
+    // A / B sets
+    struct Slot {
+        float values[kParamCount];
+        float presetValues[kParamCount];
+        int preset = 0;
+        bool user = false;
+        std::string name;
+        bool set = false;
+    };
+    Slot fSlots[2];
+    int fSlot = 0;
+    bool fNaming = false, fNameError = false;
+    std::string fNameText;
+    char fEditText[16] = { 0 };
+    bool fEditFresh = false;
+    bool fMeterChanged = false;
+    std::chrono::steady_clock::time_point fLastPaint;
+    std::mt19937 fRandom { std::random_device{}() };
+#ifdef THUMPSTEN_UI_DEMO_PRESET
+    bool fDemoPresetDone = false;
+#endif
+#ifdef THUMPSTEN_UI_DEMO_LIVE
+    bool fDemoLiveDone = false;
+#endif
+#ifdef THUMPSTEN_UI_DEMO_EXPORT
+    bool fDemoExportDone = false;
+#endif
+
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ThumpstenUI)
+};
+
+UI* createUI()
+{
+    return new ThumpstenUI();
+}
+
+END_NAMESPACE_DISTRHO

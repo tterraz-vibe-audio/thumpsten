@@ -24,6 +24,16 @@ g++ $FAST -std=gnu++11 $WARN -Iplugin tests/test_engine.cpp -o build/test_engine
 g++ $FAST -std=gnu++11 $WARN -Iplugin tests/test_player.cpp -o build/test_player_fast -lpthread
 ./build/test_player_fast
 
+echo "== Preferences and user presets tests (in an empty temporary home)"
+g++ -O2 -std=gnu++17 $WARN -Iplugin tests/test_prefs.cpp -o build/test_prefs
+g++ -O2 -std=gnu++17 $WARN -Iplugin tests/test_user_presets.cpp -o build/test_user_presets
+PREFS_HOME=$(mktemp -d)
+for t in test_prefs test_user_presets; do
+    env -u XDG_CONFIG_HOME HOME="$PREFS_HOME" ./build/$t > build/$t.log || { cat build/$t.log; exit 1; }
+    tail -1 build/$t.log
+done
+rm -r "${PREFS_HOME:?}"
+
 echo "== Tools"
 g++ -O2 -std=gnu++17 $WARN -Iplugin tools/render.cpp -o build/render
 echo "build/render (WAV), tools/analyse_kick.py (analysis)"

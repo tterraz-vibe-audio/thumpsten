@@ -7,9 +7,10 @@ Générateur de kicks (hardstyle en particulier), instrument VST3/CLAP prévu po
 
 **État : étape 1 faite** (moteur, tests, outils ; 2026-12-01) ; **étape 2a faite** (2026-12-02 :
 legato, Glide de la tenue, automation dans la queue) ; **étape 2b-1 faite** (2026-12-02 : greffon
-DPF VST3/CLAP Windows et Linux, LV2 Linux, MIDI, cache des kicks, **sans interface propre** :
-réglages génériques de l'hôte ; validateur VST3 47/47 Linux et Windows). Restent l'interface
-(2b-2), les préréglages à l'oreille, l'installateur (étape 3).
+DPF VST3/CLAP Windows et Linux, LV2 Linux, MIDI, cache des kicks ; validateur VST3 47/47 Linux et
+Windows) ; **étape 2b-2 faite** (2026-12-02 : interface NanoVG, captures `doc/captures/`).
+Restent les préréglages à l'oreille, l'essai dans un vrai hôte, l'installateur et les manuels
+(étape 3).
 
 ## Fichiers
 - `plugin/ThumpstenParams.hpp` : paramètres (symbole, nom, unité, bornes, défaut), formes de
@@ -25,7 +26,11 @@ réglages génériques de l'hôte ; validateur VST3 47/47 Linux et Windows). Res
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
   `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 49
   paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie).
-- `tests/test_player.cpp` : 49 vérifications du lecteur (liste en tête ; aucune allocation dans
+- `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
+  `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
+  l'utilisateur, dossier `presets/` à côté), repris de Noise Padifier ; `tests/test_prefs.cpp`,
+  `tests/test_user_presets.cpp`.
+- `tests/test_player.cpp` : 50 vérifications du lecteur (liste en tête ; aucune allocation dans
   `process()`, `operator new` compté).
 - `tools/clap_host.cpp` → `build/clap_host` : hôte CLAP minimal (notes, réglages datés, WAV) ;
   `tools/check_plugin.py` : le greffon Linux joue le kick de `render` (à 1e-6), lancé par
@@ -132,6 +137,43 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 - Paramètres à plage de rapport ≥ 20 (fréquences, Q, temps longs) en logarithmique ; formes et
   Mode en listes ; Clipper, Sustain, Legato en booléens.
 
+## Interface (étape 2b-2)
+- 1240 × 840 logiques, redimensionnable (proportions gardées). Sections numérotées dans l'ordre du
+  signal : en haut 1 PITCH → 2 AMP, 7 CLICK → 8 OUTPUT (CLIPPER, niveau de sortie) et PLAY (MODE
+  RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE TIME, PORTAMENTO, BEND : la façon de jouer, hors
+  préréglages) ; au milieu la chaîne 3 STAGE 1 → 4 SWEEP → 5 STAGE 2 → 6 STAGE 3 (forme en
+  sélecteur OFF | SOFT | HARD | FOLD | ASYM, six boutons) ; en bas le kick à NOTE (forme d'onde
+  min/max remplie, hauteur de l'oscillateur en échelle log, fin de Hold en pointillé, début de la
+  queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, PLAY
+  (envoie la note au greffon tant que le bouton est tenu, `sendNote`), EXPORT WAV (boîte
+  d'enregistrement de DPF ; flottant 32 bits, mono, fréquence de l'hôte, latence retirée ; nom
+  proposé « Thumpsten <préréglage> <note>.wav »).
+- Le kick affiché est calculé par l'interface avec le moteur (`renderKick`, mêmes échantillons),
+  au plus toutes les 60 ms pendant qu'un réglage bouge. Boutons sans effet grisés (étage OFF,
+  fréquence et Q de cloche sans gain, balayage à 0, Glide hors Live + Sustain, etc.).
+- En-tête : préréglages (usine puis utilisateur, sauvegarde, suppression, *), A | B et copie (état
+  `ab` : `slot=<0|1>;other=<symbole>:<valeur>,...`, les réglages du son seulement), thèmes FORGE
+  (sombre, orange de filament) | STEEL (clair), RANDOM (réglages du son, Clipper gardé). NOTE
+  enregistrée avec le projet (état `note`).
+- Commandes : comme Noise Padifier (glisser, Maj = fin, molette, double-clic ou Ctrl+clic =
+  défaut, clic droit = saisie) ; bulle d'aide sur chaque commande.
+- Vérifié : captures des deux thèmes sous Wine ; EXPORT WAV par un crochet de démonstration
+  (`-DTHUMPSTEN_UI_DEMO_EXPORT=\"Z:<chemin>\"`, dossier accentué, `.wav` ajouté) : le fichier
+  Windows = `render` à 3e-8 ; validateur VST3 47/47 Linux et Windows avec l'interface.
+- Captures : `make -C plugin jack BUILD_DIR_SUFFIX=-demo-<x> DPF_TARGET_DIR=../build-demo-<x>/bin`
+  avec les variables MinGW de `build.sh` et `CXXFLAGS="-DTHUMPSTEN_UI_DEMO=<bulle> -DTHUMPSTEN_UI_DEMO_THEME=<0|1>
+  -DTHUMPSTEN_UI_DEMO_PRESET=<n> [-DTHUMPSTEN_UI_DEMO_LIVE=1]"`, puis `tools/capture_ui.sh
+  build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
+  = numéro de bouton, ou 100 + zone ; -1 : aucune). `doc/captures/forge_euphoric.png` (-1, 0, 1),
+  `steel_raw_live.png` (14 = GLIDE, 1, 2, Live).
+
+## Exemples (`doc/exports/`)
+- `Thumpsten Euphoric F1.wav`, `Thumpsten Raw F1.wav` (2026-12-02) : les préréglages d'usine à F1,
+  48 kHz, flottant 32 bits, mono, latence retirée, faits par `build/render -p <préréglage> -n 29
+  -r 48000` (mêmes échantillons que EXPORT WAV, vérifié à 3e-8). Préréglages **pas encore réglés à
+  l'oreille** : à refaire quand ils le seront. Raw est si chaotique (Fold et balayage) que
+  `analyse_kick.py` ne trouve plus de hauteur dans sa queue.
+
 ## Préréglages
 Default, Euphoric, Raw, Hardcore, Tok, Clean sub : posés d'après des recettes, **pas réglés à
 l'oreille** ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
@@ -139,11 +181,13 @@ changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayag
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
-- **Étape 2b-2** : interface NanoVG (`DISTRHO_PLUGIN_HAS_UI` à 1, `Makefile` : `FILES_UI`,
-  `lv2_sep`) : forme d'onde et courbe de hauteur (`oscillatorFrequency`), EXPORT WAV, écoute,
-  RANDOM, A/B, thème, préférences, préréglages de l'utilisateur (reprendre Noise Padifier) ;
-  captures sous Wine ; puis préréglages à l'oreille (kicks de référence de l'utilisateur).
-- Non essayé : un vrai hôte (seuls le validateur et `clap_host`).
+- **Suite** : préréglages à l'oreille (kicks de référence de l'utilisateur, `tools/analyse_kick.py`),
+  essai dans un vrai hôte (clics, PLAY par `sendNote`, boîte d'enregistrement, redimensionnement,
+  automation en Live), puis étape 3.
+- Non essayé : un vrai hôte (seuls le validateur, `clap_host` et les captures sous Wine).
+- Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si
+  gênant : fondu en cosinus, durée réglable. Écartés : une ADSR (n'agit pas à la relance), la
+  relance dans la même voix (le kick ne serait plus identique à chaque coup, cache inutile).
 - **Étape 3** : installateur, manuels FR/EN, dépôt GitHub `tterraz-vibe-audio/thumpsten` (public),
   release.
 - Dépôt git local (`master`, sans distant).

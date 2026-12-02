@@ -11,7 +11,8 @@
  * Parameters: those of ThumpstenParams.hpp (same order, same symbols), then the output level
  * (output parameter, dBFS, peak with a 250 ms fall).  A thread of the plugin renders the kicks of
  * the notes played (KickPlayer::serviceWorker every 5 ms).  Factory presets set the sound, not
- * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept).
+ * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept).  States: those of the
+ * interface (A / B set, note of the display), kept for the host only.
  */
 
 #include "DistrhoPlugin.hpp"
@@ -26,15 +27,13 @@ START_NAMESPACE_DISTRHO
 
 using namespace thumpsten;
 
-enum { kParamLevel = kParamCount, kParamTotal };
-
 static const char* const kModeNames[2] = { "Rendered", "Live" };
 
 class ThumpstenPlugin : public Plugin
 {
 public:
     ThumpstenPlugin()
-        : Plugin(kParamTotal, kThumpstenPresetCount, 0)
+        : Plugin(kParamTotal, kThumpstenPresetCount, kStateCount)
     {
         setLatency(static_cast<uint32_t>(KickVoice::latencyFor(getSampleRate())));
         if (isDummyInstance())
@@ -114,6 +113,32 @@ protected:
         name = kThumpstenPresets[index].name;
     }
 
+    // states of the interface (A / B set, note of the display), kept for the host
+    void initState(const uint32_t index, State& state) override
+    {
+        if (index >= static_cast<uint32_t>(kStateCount))
+            return;
+        state.key = kStateKeys[index];
+        state.defaultValue = "";
+        state.label = index == kStateAB ? "A/B comparison" : "Note of the display";
+        state.hints = kStateIsOnlyForUI;
+    }
+
+    void setState(const char* const key, const char* const value) override
+    {
+        for (int i = 0; i < kStateCount; ++i)
+            if (std::strcmp(key, kStateKeys[i]) == 0)
+                fStates[i] = value;
+    }
+
+    String getState(const char* const key) const override
+    {
+        for (int i = 0; i < kStateCount; ++i)
+            if (std::strcmp(key, kStateKeys[i]) == 0)
+                return fStates[i];
+        return String();
+    }
+
     void loadProgram(const uint32_t index) override
     {
         if (index >= static_cast<uint32_t>(kThumpstenPresetCount))
@@ -121,8 +146,7 @@ protected:
         float p[kParamCount];
         thumpstenApplyPreset(static_cast<int>(index), p);
         for (int i = 0; i < kParamCount; ++i)
-            if (i != kParamMode && i != kParamSustain && i != kParamLegato && i != kParamPortamento
-                && i != kParamBend)
+            if (thumpstenIsPresetParam(i))
                 fPlayer.setParam(i, p[i]);
     }
 
@@ -220,6 +244,7 @@ private:
     }
 
     KickPlayer fPlayer;
+    String fStates[kStateCount];
     KickPlayer::Event fEvents[kMaxEvents];
     float fLevel = 0.0f, fLevelDb = -60.0f;
 
