@@ -10,10 +10,12 @@ legato, Glide de la tenue, automation dans la queue) ; **étape 2b-1 faite** (20
 DPF VST3/CLAP Windows et Linux, LV2 Linux, MIDI, cache des kicks ; validateur VST3 47/47 Linux et
 Windows) ; **étape 2b-2 faite** (2026-12-02 : interface NanoVG, captures `doc/captures/`) ;
 programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme autonome » et
-« Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 en cours**
-(2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers faits
-(§ « Étape 3 ») ; restent le dépôt GitHub public et la release (accord de l'utilisateur).
-Restent aussi les préréglages à l'oreille et l'essai dans un vrai hôte.
+« Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 faite**
+(2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers
+(§ « Étape 3 ») ; **release GitHub `v1.0.0` publiée** (2026-12-02, dépôt passé public ; demande de
+l'utilisateur avant l'écoute et le vrai hôte). Restent les préréglages à l'oreille et l'essai dans
+un vrai hôte. **Tout changement livré demande un nouveau numéro** (`getVersion`, installateur,
+manuels, README).
 
 ## Fichiers
 - `README.md` (anglais, pour GitHub), `COPYING` (GPL 3), `THIRD_PARTY_LICENSES.txt` (DPF, NanoVG,
@@ -316,13 +318,20 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 - **PUNCH fait** (2026-12-02) : à écouter, réglages par défaut (2 kHz → 150 Hz, 6 ms, 40 ms) et
   place dans les préréglages à régler à l'oreille ; coût non mesuré (`BENCH=1`, préréglages sans
   punch). Punch en WAV importé (K-D2) ensuite.
-- **Étape 3** : restent le passage public du dépôt GitHub (**pas sans accord**)
-  et la release `v1.0.0` (procédure de Noise Padifier, `../noise_padifier_vst3/LISEZMOI.md` :
-  `./build.sh` complet sur `master` propre, fichiers dans `build/release/` : installateur,
-  archives Windows et Linux avec `COPYING`, `THIRD_PARTY_LICENSES.txt` et manuels, notes ;
-  étiquette annotée poussée, puis `/usr/bin/gh release create`).
+- **Release `v1.0.0`** (2026-12-02, commit `bd97e40`, étiquette annotée `v1.0.0` poussée ; dépôt
+  passé public par `gh repo edit --visibility public`, accord de l'utilisateur) : `./build.sh`
+  complet sur `master` propre (sans avertissement, tests 408 + 65 ; validateur 47/47 Linux et
+  Windows sur les mêmes binaires) ; fichiers dans `build/release/1.0.0/` (non suivi) : installateur,
+  `Thumpsten-1.0.0-windows.zip` (VST3, CLAP, `thumpsten.exe`) et
+  `Thumpsten-1.0.0-linux-x86_64.tar.gz` (VST3, CLAP, LV2, `thumpsten`), chacun dans un dossier
+  de même nom avec `COPYING`, `THIRD_PARTY_LICENSES.txt` et les deux manuels, et les manuels
+  seuls ; notes en anglais `build/release/notes-1.0.0.md` ; `/usr/bin/gh release create`.
+  Installateur sous Wine (préfixe neuf `build/wine_inst100`, `/S`) : binaires identiques à `bin/`,
+  raccourcis posés, tout retiré par `uninstall.exe /S`. Page de l'organisation
+  (`../org_github_profile/`) : ligne Thumpsten ajoutée (`d7de1a9`, poussé). Prochaines releases :
+  même procédure, nouveau numéro, seule la dernière release gardée (règle des autres greffons).
 - Gate rythmique de la queue : écartée (décision du 2026-12-02), ne plus la proposer.
-- Dépôt git `master`, distant **privé** `git@github.com:tterraz-vibe-audio/thumpsten.git` (`origin`, créé et poussé le 2026-12-02) ; à passer public à la release (`gh repo edit --visibility public --accept-visibility-change-consequences`), pas sans accord.
+- Dépôt git `master`, distant **public** `git@github.com:tterraz-vibe-audio/thumpsten.git` (`origin` ; créé privé le 2026-12-02, public à la release `v1.0.0` ; le `gh` de la machine n'a pas l'option `--accept-visibility-change-consequences`).
 
 ## Étape 3 (2026-12-02)
 - Version **1.0.0** (`getVersion`, installateur, manuels).
