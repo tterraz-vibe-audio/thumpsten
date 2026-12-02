@@ -9,9 +9,11 @@
  *   live:     renderKickAndTail() also keeps a copy of the voice where the tail starts
  *             (tailStartSamples: the pitch is within a semitone of the note, at the latest at the
  *             end of Hold); the plugin replays the head from the buffer, then runs the copy while
- *             it plays: note-off (release()) ends a sustain, setBend() bends the tail.
- * Without sustain and bend both give the same samples, to the bit, and the head + live tail the
- * same samples as a voice live from the start (tests/test_engine.cpp).
+ *             it plays: note-off (release()) ends a sustain, setNote() moves the tail to another
+ *             note (legato), setBend() bends it, setLiveParams() follows the automation of the
+ *             drives, the filters of the stages, Out low cut and Output.
+ * Without sustain, legato, bend nor automation both give the same samples, to the bit, and the
+ * head + live tail the same samples as a voice live from the start (tests/test_engine.cpp).
  *
  * The voice runs at F times the host rate (F = 8 at 44.1 and 48 kHz, 4 at 88.2 and 96 kHz, 2 at
  * 176.4 and 192 kHz: internal rate fi >= 352.8 kHz), then comes back to the host rate through
@@ -22,8 +24,11 @@
  * Chain, at the internal rate; t = real time, te = time of the envelope (t, except that te stops
  * while a sustain holds the tail: live mode, Sustain on, key down, past Attack + Hold):
  *   oscillator: sine, frequency falling from Pitch start to the note
- *       g = exp(-t / Pitch time),  fe = note * 2^(Tune / 12) * 2^(Glide * te / Length / 12)
+ *       g = exp(-t / Pitch time),  fe = note * 2^((Tune + legato + glide) / 12)
  *       f = exp((1 - c) ln(fe + (start - fe) g) + c ln(fe (start / fe)^g)),  c = Pitch curve
+ *     legato: semitones from the first note to the one of setNote(), reached linearly in
+ *     Portamento; glide (live, Sustain on): Glide * min(1, s / Glide time), s = time the key
+ *     has been held since the start of the tail (tailStartSamples), 0 without a sustain;
  *     times 2^(bend / 12), the bend following setBend() with a time constant of 5 ms;
  *     computed every 8 internal samples (21 us) and interpolated linearly in between;
  *     amplitude (te): raised cosine over Attack, 1 during Hold (and the sustain), then
@@ -38,6 +43,14 @@
  *     cosine; zero after Length)
  * then decimation to the host rate and, with Clipper, a hard ceiling at 0 dBFS (only the small
  * overshoot of the decimation filters).
+ *
+ * Automation (setLiveParams): drives, filters of the stages, Out low cut, Output follow their
+ * values smoothed with a time constant of 5 ms (frequencies in octaves, gains in dB), the
+ * coefficients refreshed every 8 internal samples while they move (at >= 44.1 kHz: the steps
+ * fall above the band kept by the decimation; every 32, a 12 kHz zipper was heard).  A filter off at the
+ * start (low cut at its minimum, peak gain 0, high cut at its maximum) is bypassed until it is
+ * moved; switched on, it starts as if it had let its input through, and stays on (at the end of
+ * its range when set back to off: bypassing it would jump in phase).
  *
  * Deterministic (fixed seed).  start() and process() do not allocate (start() runs the click
  * generator once when its settings change, <= 1 ms).
@@ -341,7 +354,7 @@ public:
     }
 
     // where the live tail takes over, host samples: first multiple of 0.5 ms where the pitch is within
-    // a semitone of the note (glide included), at the latest at the end of Attack + Hold
+    // a semitone of the note, at the latest at the end of Attack + Hold
     static long tailStartSamples(const float* const p, const double noteHz, const double fs, unsigned factor = 0)
     {
         if (factor == 0)
@@ -351,21 +364,18 @@ public:
         const double semitone = std::pow(2.0, 1.0 / 12.0);
         for (long k = 0; k < ah; k += std::max(1L, std::lround(0.0005 * fs)))
         {
-            const double t = k / fs;
-            const double fe = noteHz * std::pow(2.0, p[kParamTune] / 12.0)
-                            * std::pow(2.0, p[kParamGlide] * t / (p[kParamLength] * 1e-3) / 12.0);
-            const double f = oscillatorFrequency(p, noteHz, t);
+            const double fe = noteHz * std::pow(2.0, p[kParamTune] / 12.0);
+            const double f = oscillatorFrequency(p, noteHz, k / fs);
             if (f <= fe * semitone && f >= fe / semitone)
                 return k;
         }
         return ah;
     }
 
-    // frequency of the oscillator at time t (s), without sustain nor bend (display, tests)
+    // frequency of the oscillator at time t (s), without glide, legato nor bend (display, tests)
     static double oscillatorFrequency(const float* const p, const double noteHz, const double t)
     {
-        const double fe = noteHz * std::pow(2.0, p[kParamTune] / 12.0)
-                        * std::pow(2.0, p[kParamGlide] * t / (p[kParamLength] * 1e-3) / 12.0);
+        const double fe = noteHz * std::pow(2.0, p[kParamTune] / 12.0);
         const double g = std::exp(-t / (p[kParamPitchTime] * 1e-3));
         return pitchBlend(p[kParamPitchStart], fe, g, p[kParamPitchCurve] * 0.01);
     }
@@ -389,8 +399,8 @@ public:
         fStartHz = fP[kParamPitchStart];
         fCurve = fP[kParamPitchCurve] * 0.01;
         fTauPitch = fP[kParamPitchTime] * 1e-3;
+        fNoteHz = noteHz;
         fBase = noteHz * std::pow(2.0, fP[kParamTune] / 12.0);
-        fKg = std::log(2.0) * fP[kParamGlide] / 12.0 / (fP[kParamLength] * 1e-3);
         fMax = 0.45 * fFi;
 
         fAttack = std::lround(fP[kParamAttack] * 1e-3 * fFi);
@@ -412,12 +422,21 @@ public:
         fGain = dbToGain(fP[kParamOutput]);
         fClip = fP[kParamClipper] > 0.5f;
         fSustain = fP[kParamMode] > 0.5f && fP[kParamSustain] > 0.5f;
+        fGlideSt = fSustain ? fP[kParamGlide] : 0.0;
+        fGlideLen = std::max(8L, std::lround(fP[kParamGlideTime] * 1e-3 * fFi));
+        fGlideT = 0;
+        fGlideStart = fGlideSt != 0.0 ? tailStartSamples(fP, noteHz, fs, factor) * static_cast<long>(factor) : 0;
 
         fI = 0; fTe = 0; fPhase = 0.0; fDecay = 1.0;
         fBendTarget = fBendCur = 0.0;
         fBendMul = 1.0;
         fBendK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
-        fF = 0.0; fDf = 0.0; fFNext = frequencyAt(0, 0);
+        fNoteCur = fNoteTarget = fNoteStep = fShift = 0.0;
+        fLiveMoving = false;
+        fLiveK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
+        for (const int k : kLiveParams)
+            fLive[k] = liveDomain(k, fP[k]);
+        fF = 0.0; fDf = 0.0; fFNext = frequencyAt(0);
         fGate = true;
         fTailOut = 0;
         fActive = true;
@@ -425,6 +444,29 @@ public:
 
     void release() { fGate = false; }
     void setBend(const double semitones) { fBendTarget = semitones; }
+
+    // legato: the tail moves to noteHz (the MIDI note; Tune is added) in Portamento ms, linearly in
+    // semitones, from where it is
+    void setNote(const double noteHz)
+    {
+        fNoteTarget = 12.0 * std::log2(noteHz / fNoteHz);
+        const double blocks = std::floor(fP[kParamPortamento] * 1e-3 * fFi / 8.0);
+        if (blocks < 1.0)
+            fNoteCur = fNoteTarget;
+        fNoteStep = blocks < 1.0 ? 0.0 : std::fabs(fNoteTarget - fNoteCur) / blocks;
+    }
+
+    // automation of the parameters that a playing voice follows (kLiveParams; the others are
+    // ignored): drives, filters of the stages, Out low cut, Output; smoothed (5 ms)
+    void setLiveParams(const float* const p)
+    {
+        for (const int k : kLiveParams)
+            if (p[k] != fP[k])
+            {
+                fP[k] = p[k];
+                fLiveMoving = true;
+            }
+    }
     bool active() const { return fActive; }
     unsigned factor() const { return fFactor; }
     int latency() const { return fLatency; }
@@ -465,6 +507,7 @@ private:
         int shape = kShapeOff;
         double gain = 1.0;
         Biquad low, peak, high;
+        double h[3][2] = {};   // last two inputs of each filter (a filter switched on)
 
         // s: shape, drive, low cut, peak freq, peak gain, peak Q, high cut
         void setup(const float* const s, const double fi)
@@ -480,25 +523,112 @@ private:
                 high.lowPass(s[6], M_SQRT1_2, fi);
         }
 
+        // while playing (automation): v = drive, low cut, peak freq, peak gain, peak Q, high cut;
+        // the coefficients change, the states are kept.  A filter switched on starts as if it had
+        // let its input through (past outputs = past inputs) and stays on, at the end of its range
+        // when set back to off (bypassing it would jump in phase: a click)
+        void update(const double* const v, const double fi)
+        {
+            gain = dbToGain(v[0]);
+            const bool on[3] = { v[1] > kThumpstenParams[kParamLowCut1].min + 1e-3, std::fabs(v[3]) > 1e-3,
+                                 v[5] < kThumpstenParams[kParamHighCut1].max - 1e-3 };
+            Biquad* const b[3] = { &low, &peak, &high };
+            for (int j = 0; j < 3; ++j)
+            {
+                const bool was = b[j]->active;
+                if (!on[j] && !was)
+                    continue;
+                if (j == 0)
+                    low.highPass(v[1], M_SQRT1_2, fi);
+                else if (j == 1)
+                    peak.peak(v[2], v[3], v[4], fi);
+                else
+                    high.lowPass(v[5], M_SQRT1_2, fi);   // set(): active
+                if (!was)
+                {
+                    b[j]->z1 = (b[j]->b1 - b[j]->a1) * h[j][0] + (b[j]->b2 - b[j]->a2) * h[j][1];
+                    b[j]->z2 = (b[j]->b2 - b[j]->a2) * h[j][0];
+                }
+            }
+        }
+
         double process(double x)
         {
             if (shape == kShapeOff)
                 return x;
             x = shapeSample(shape, gain * x);
+            h[0][1] = h[0][0]; h[0][0] = x;
             if (low.active)
                 x = low.process(x);
+            h[1][1] = h[1][0]; h[1][0] = x;
             if (peak.active)
                 x = peak.process(x);
+            h[2][1] = h[2][0]; h[2][0] = x;
             if (high.active)
                 x = high.process(x);
             return x;
         }
     };
 
-    // i: real time, te: envelope time (internal samples)
-    double frequencyAt(const long i, const long te) const
+    // parameters followed by a playing voice (setLiveParams)
+    static constexpr int kLiveParams[] = {
+        kParamDrive1, kParamLowCut1, kParamPeakFreq1, kParamPeakGain1, kParamPeakQ1, kParamHighCut1,
+        kParamDrive2, kParamLowCut2, kParamPeakFreq2, kParamPeakGain2, kParamPeakQ2, kParamHighCut2,
+        kParamDrive3, kParamLowCut3, kParamPeakFreq3, kParamPeakGain3, kParamPeakQ3, kParamHighCut3,
+        kParamOutLowCut, kParamOutput };
+
+    // smoothing domain: octaves for the frequencies, the value itself otherwise
+    static double liveDomain(const int k, const double v)
     {
-        const double fe = fBase * std::exp(fKg * te / fFi);
+        return std::strcmp(kThumpstenParams[k].unit, "Hz") == 0 ? std::log2(v) : v;
+    }
+
+    static double liveValue(const int k, const double d)
+    {
+        return std::strcmp(kThumpstenParams[k].unit, "Hz") == 0 ? std::exp2(d) : d;
+    }
+
+    // one step of the smoothing of the automated parameters (every 8 internal samples)
+    void liveStep()
+    {
+        bool moving = false, stage[3] = { false, false, false }, out = false;
+        for (const int k : kLiveParams)
+        {
+            const double target = liveDomain(k, fP[k]);
+            double& cur = fLive[k];
+            if (cur == target)
+                continue;
+            cur += (target - cur) * fLiveK;
+            if (std::fabs(target - cur) < 1e-5)
+                cur = target;
+            else
+                moving = true;
+            if (k >= kParamOutLowCut)
+                out = true;
+            else
+                stage[k < kParamShape2 ? 0 : k < kParamShape3 ? 1 : 2] = true;
+        }
+        static const int kFirst[3] = { kParamDrive1, kParamDrive2, kParamDrive3 };
+        for (int s = 0; s < 3; ++s)
+            if (stage[s])
+            {
+                double v[6];
+                for (int j = 0; j < 6; ++j)
+                    v[j] = liveValue(kFirst[s] + j, fLive[kFirst[s] + j]);
+                fStage[s].update(v, fFi);
+            }
+        if (out)
+        {
+            fOutHp.highPass(liveValue(kParamOutLowCut, fLive[kParamOutLowCut]), M_SQRT1_2, fFi);
+            fGain = dbToGain(fLive[kParamOutput]);
+        }
+        fLiveMoving = moving;
+    }
+
+    // i: real time (internal samples); legato and glide: fShift
+    double frequencyAt(const long i) const
+    {
+        const double fe = fShift == 0.0 ? fBase : fBase * std::exp2(fShift / 12.0);
         const double g = std::exp(-i / fFi / fTauPitch);
         // fall over: the blend is fe itself (relative gap < 1e-9)
         const double f = g * std::fabs(std::log(fStartHz / fe)) < 1e-9 ? fe : pitchBlend(fStartHz, fe, g, fCurve);
@@ -574,9 +704,17 @@ private:
                     fBendCur = fBendTarget;
                 fBendMul = std::exp2(fBendCur / 12.0);
             }
-            fFNext = frequencyAt(fI + 8, sustaining ? fTe : fTe + 8);
+            if (fNoteCur != fNoteTarget)
+                fNoteCur = fNoteCur < fNoteTarget ? std::min(fNoteTarget, fNoteCur + fNoteStep)
+                                                  : std::max(fNoteTarget, fNoteCur - fNoteStep);
+            if (fGlideSt != 0.0 && fGate && fI >= fGlideStart && fGlideT < fGlideLen)
+                fGlideT = std::min(fGlideLen, fGlideT + 8);
+            fShift = fNoteCur + (fGlideSt == 0.0 ? 0.0 : fGlideSt * fGlideT / fGlideLen);
+            fFNext = frequencyAt(fI + 8);
             fDf = (fFNext - fF) / 8.0;
         }
+        if (fLiveMoving && (fI & 7) == 0)
+            liveStep();
 
         double a;
         if (fTe < fAttack)
@@ -638,7 +776,12 @@ private:
     Decimator fDec;
     Stage fStage[3];
 
-    double fStartHz = 0, fCurve = 0, fTauPitch = 1, fBase = 0, fKg = 0, fMax = 0;
+    double fStartHz = 0, fCurve = 0, fTauPitch = 1, fNoteHz = 1, fBase = 0, fMax = 0;
+    double fGlideSt = 0, fNoteCur = 0, fNoteTarget = 0, fNoteStep = 0, fShift = 0;
+    long fGlideLen = 8, fGlideT = 0, fGlideStart = 0;
+    double fLive[kParamCount] = {};
+    double fLiveK = 0;
+    bool fLiveMoving = false;
     long fAttack = 0, fHold = 0, fLength = 0, fFade = 1;
     double fDDecay = 0;
     bool fSweep = false;

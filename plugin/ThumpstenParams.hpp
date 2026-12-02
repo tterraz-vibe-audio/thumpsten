@@ -16,12 +16,11 @@ enum ThumpstenParam {
     kParamClickLevel = 0,  // peak level of the click, dBFS (minimum = off)
     kParamClickDecay,      // decay time constant of the click, ms
     kParamClickTone,       // centre of its band-pass, Hz
-    // pitch of the oscillator (a sine): start -> note (MIDI note + Tune), then the glide
+    // pitch of the oscillator (a sine): start -> note (MIDI note + Tune)
     kParamTune,            // offset of the tail from the MIDI note, semitones
     kParamPitchStart,      // frequency at t = 0, Hz
     kParamPitchTime,       // time constant of the fall to the note, ms
     kParamPitchCurve,      // shape of the fall: 0 % exponential in Hz (fast), 100 % in octaves
-    kParamGlide,           // pitch change of the tail over the whole length, semitones
     // amplitude of the oscillator, before the distortion
     kParamAttack,          // rise, ms (raised cosine)
     kParamHold,            // full level, ms
@@ -56,9 +55,16 @@ enum ThumpstenParam {
     kParamMode,            // 0 rendered: the kick is computed whole in advance, then replayed (note-off
                            // ignored, almost no CPU); 1 live: computed while it plays (sustain possible)
     kParamSustain,         // live only (0/1): past Hold, the tail stays at full level while the key is
-                           // down; decay, glide and the rest of the length start at the note-off
-    kParamBend,            // live only: pitch bend of the tail, semitones (smoothed, 5 ms), for automation
-                           // (and the pitch wheel); the head of the kick is pre-rendered, unbent
+                           // down; decay and the rest of the length start at the note-off
+    kParamGlide,           // live, sustain only: pitch change of the tail while the key is held,
+    kParamGlideTime,       //   semitones, reached Glide time (ms) after the start of the tail (linear
+                           //   in semitones); stops at the note-off, stays there through the decay
+    kParamLegato,          // live only (0/1): a note played while another is held does not start a new
+                           // kick: the tail moves to its pitch (last note priority, back to the
+                           // previous held note when it is released)
+    kParamPortamento,      // time of that move, ms (linear in semitones; 0: a jump)
+    kParamBend,            // live only: pitch bend of the tail, semitones (smoothed, 5 ms), for
+                           // automation; the head of the kick is pre-rendered, unbent
     kParamCount
 };
 
@@ -84,7 +90,6 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "pitch_start",  "Pitch start",  "Hz", 100.0f, 10000.0f,  2500.0f, false },
     { "pitch_time",   "Pitch time",   "ms",   1.0f,   200.0f,    20.0f, false },
     { "pitch_curve",  "Pitch curve",  "%",    0.0f,   100.0f,    60.0f, false },
-    { "glide",        "Glide",        "st", -24.0f,    12.0f,     0.0f, false },
     { "attack",       "Attack",       "ms",   0.0f,    20.0f,     0.5f, false },
     { "hold",         "Hold",         "ms",   0.0f,  1000.0f,   150.0f, false },
     { "decay",        "Decay",        "ms",  10.0f,  2000.0f,   300.0f, false },
@@ -121,6 +126,10 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "clipper",      "Clipper",      "",     0.0f,     1.0f,     1.0f, true  },
     { "mode",         "Mode",         "",     0.0f,     1.0f,     0.0f, true  },
     { "sustain",      "Sustain",      "",     0.0f,     1.0f,     0.0f, true  },
+    { "glide",        "Glide",        "st", -24.0f,    12.0f,     0.0f, false },
+    { "glide_time",   "Glide time",   "ms",  10.0f,  5000.0f,   500.0f, false },
+    { "legato",       "Legato",       "",     0.0f,     1.0f,     0.0f, true  },
+    { "portamento",   "Portamento",   "ms",   0.0f,  1000.0f,    60.0f, false },
     { "bend",         "Bend",         "st", -24.0f,    24.0f,     0.0f, false },
 };
 

@@ -1,12 +1,16 @@
 /*
  * Thumpsten - renders a kick into a WAV file (32-bit float, mono), outside the plugin.
  *
- *   render [-p PRESET] [-n NOTE] [-r RATE] [-f FACTOR] [-s HELD] [-b ST@MS] [symbol=value ...] out.wav
+ *   render [-p PRESET] [-n NOTE] [-r RATE] [-f FACTOR] [-s HELD] [-b ST@MS] [-g NOTE@MS]
+ *          [-a symbol=value@MS] [symbol=value ...] out.wav
  *   render -l          list of the parameters (symbol, range, default) and of the presets
  *
- * Without -s nor -b: the rendered mode (the kick whole).  Otherwise the live mode as the plugin
- * plays it: head pre-rendered, live tail; -s HELD: Sustain on, the key held HELD ms; -b ST@MS:
- * bend of ST semitones from MS ms on (repeatable: -b 12@600 -b 0@900).  Latency removed.
+ * Without -s, -b, -g, -a: the rendered mode (the kick whole).  Otherwise the live mode as the
+ * plugin plays it: head pre-rendered, live tail; -s HELD: Sustain on, the key held HELD ms;
+ * -b ST@MS: bend of ST semitones from MS ms on (repeatable: -b 12@600 -b 0@900); -g NOTE@MS:
+ * legato to NOTE at MS (in Portamento; repeatable); -a symbol=value@MS: automation of a
+ * parameter followed by the tail (drives, filters of the stages, out_low_cut, output;
+ * repeatable).  Events before the start of the live tail apply at its start.  Latency removed.
  * PRESET: name or number (default: Default); NOTE: MIDI note (default 29, F1 = 43.65 Hz);
  * RATE: Hz (default 48000); FACTOR: oversampling forced (default: the engine's choice).
  * Prints the render time, the peak and the length.
@@ -65,7 +69,8 @@ int main(int argc, char** argv)
     double note = 29.0, rate = 48000.0;
     unsigned factor = 0;
     double held = -1.0;
-    std::vector<std::pair<double, double>> bends;   // (ms, semitones)
+    struct Event { double ms; int kind; int param; double value; };   // kind 0 bend, 1 legato, 2 automation
+    std::vector<Event> events;
     const char* outPath = nullptr;
     std::vector<std::pair<int, float>> overrides;
 
@@ -77,7 +82,8 @@ int main(int argc, char** argv)
             list();
             return 0;
         }
-        if ((a == "-p" || a == "-n" || a == "-r" || a == "-f" || a == "-s" || a == "-b") && i + 1 < argc)
+        if ((a == "-p" || a == "-n" || a == "-r" || a == "-f" || a == "-s" || a == "-b" || a == "-g" || a == "-a")
+            && i + 1 < argc)
         {
             const char* const v = argv[++i];
             if (a == "-p")
@@ -98,10 +104,22 @@ int main(int argc, char** argv)
                 rate = std::atof(v);
             else if (a == "-s")
                 held = std::atof(v);
-            else if (a == "-b")
+            else if (a == "-b" || a == "-g")
             {
                 const char* const at = std::strchr(v, '@');
-                bends.push_back({ at ? std::atof(at + 1) : 0.0, std::atof(v) });
+                events.push_back({ at ? std::atof(at + 1) : 0.0, a == "-b" ? 0 : 1, 0, std::atof(v) });
+            }
+            else if (a == "-a")
+            {
+                const char* const eq = std::strchr(v, '=');
+                const char* const at = std::strchr(v, '@');
+                const int id = eq ? thumpstenFindParam(std::string(v, eq).c_str()) : -1;
+                if (id < 0)
+                {
+                    std::fprintf(stderr, "bad automation: %s (symbol=value@ms)\n", v);
+                    return 1;
+                }
+                events.push_back({ at ? std::atof(at + 1) : 0.0, 2, id, std::atof(eq + 1) });
             }
             else
                 factor = static_cast<unsigned>(std::atoi(v));
@@ -137,7 +155,7 @@ int main(int argc, char** argv)
 
     std::vector<float> out;
     const auto t0 = std::chrono::steady_clock::now();
-    if (held < 0.0 && bends.empty())
+    if (held < 0.0 && events.empty())
         renderKick(p, midiToHz(note), rate, out, true, factor);
     else
     {
@@ -150,13 +168,27 @@ int main(int argc, char** argv)
         const long nHeld = std::lround(std::max(0.0, held) * 1e-3 * rate) + lat;
         long done = rk.tailStart;
         float buf[64];
+        std::stable_sort(events.begin(), events.end(), [](const Event& x, const Event& y) { return x.ms < y.ms; });
+        size_t next = 0;
         while (v.active())
         {
             if (done >= nHeld)
                 v.release();
-            for (const auto& b : bends)   // bends are given in kick time: the output is late by lat
-                if (done >= std::lround(b.first * 1e-3 * rate) + lat)
-                    v.setBend(b.second);
+            // events are given in kick time: the output is late by lat
+            for (; next < events.size() && done >= std::lround(events[next].ms * 1e-3 * rate) + lat; ++next)
+            {
+                const Event& e = events[next];
+                if (e.kind == 0)
+                    v.setBend(e.value);
+                else if (e.kind == 1)
+                    v.setNote(midiToHz(e.value));
+                else
+                {
+                    const ThumpstenParamInfo& q = kThumpstenParams[e.param];
+                    p[e.param] = std::max(q.min, std::min(q.max, static_cast<float>(e.value)));
+                    v.setLiveParams(p);
+                }
+            }
             v.process(buf, 64);
             out.insert(out.end(), buf, buf + 64);
             done += 64;

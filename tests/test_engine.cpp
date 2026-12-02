@@ -9,10 +9,10 @@
  *  2. Determinism: two renders are identical to the bit.
  *  3. Rendered == live: a live voice without sustain (note-off anywhere, odd blocks) gives the
  *     samples of the rendered kick, to the bit; with Sustain on and the note-off before the end
- *     of Hold, too.
+ *     of Hold (Glide 0), or before the start of the tail (Glide of the preset), too.
  *  4. Pitch of the tail = note * 2^(Tune / 12) within 0.05 % (clean) and 0.1 % (distorted), by
- *     zero crossings; start of the fall near Pitch start; Glide -12 halves the frequency along
- *     the length (1 %).
+ *     zero crossings; start of the fall near Pitch start; Glide has no effect without a sustain
+ *     (rendered: the same samples, to the bit).
  *  5. Aliasing: steady tail, hard clip +30 dB, note ~F1 at 48 kHz: the energy away from the
  *     harmonics of the note (exact measure, see inharmonicDb) is <= -90 dB of the total with
  *     the oversampling, and at least 30 dB more without it (F = 1).
@@ -28,6 +28,17 @@
  *     samples == renderKick.  Tail start: within Attack + Hold, pitch within a semitone there.
  * 12. Bend of the live tail: +12 / -12 semitones double / halve the frequency (0.2 %), reached
  *     in ~5 ms; setBend(0) changes nothing (to the bit).
+ * 13. Glide of a sustain: -12 semitones in Glide time from the start of the tail (halfway at
+ *     half the time, 1 %), then held, after the note-off too; note-off before the end of the
+ *     glide: the pitch stays where it is.
+ * 14. Legato (setNote): +7 / -5 semitones reached in Portamento, halfway at half the time (1 %);
+ *     Portamento 0: at once; setNote() to the same note changes nothing (to the bit); back to
+ *     the first note.
+ * 15. Automation (setLiveParams): the same values change nothing (to the bit); Output -12 dB:
+ *     the level falls by 12 dB (0.2 dB), 90 % of it within 12 ms; high cut, low cut, peak and
+ *     drives swept on and off while the tail plays: finite, no burst (peak <= 1.05 x that
+ *     without automation); high cut 20 kHz -> 800 Hz: no zipper (energy above 8 kHz over the
+ *     move below that without automation).
  */
 #include "KickEngine.hpp"
 
@@ -229,11 +240,18 @@ int main()
                 zeros = zeros && l[i] == 0.0f;
             check(same && zeros, fmt("rendered == live without sustain, preset %g, note-off %g", pr, held));
         }
-        // sustain, note-off before the end of Hold: the same kick
-        const long early = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * 48000) / 2;
+        // sustain, note-off before the start of the tail: the same kick
+        const long early = KickVoice::tailStartSamples(p, f1, 48000) / 2;
         const std::vector<float> s = live(p, f1, 48000, early, 64, true);
         check(s.size() >= r.size() && std::memcmp(s.data(), r.data(), r.size() * 4) == 0,
-              fmt("sustain released within Hold == rendered, preset %g", pr));
+              fmt("sustain released before the tail == rendered, preset %g", pr));
+        // Glide 0, note-off before the end of Hold: the same kick
+        p[kParamGlide] = 0.0f;
+        renderKick(p, f1, 48000, r, false);
+        const long inHold = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * 48000) / 2;
+        const std::vector<float> s0 = live(p, f1, 48000, inHold, 64, true);
+        check(s0.size() >= r.size() && std::memcmp(s0.data(), r.data(), r.size() * 4) == 0,
+              fmt("sustain released within Hold == rendered, Glide 0, preset %g", pr));
     }
 
     // 4. pitch
@@ -268,18 +286,16 @@ int main()
         const double got = zcFrequency(x, 48000, 0.0, 0.002);
         const double want = KickVoice::oscillatorFrequency(p, f1, 0.001);
         check(std::fabs(got / want - 1.0) < 0.05, fmt("start of the fall: %g Hz, want %g", got, want));
-        // glide: -12 semitones over the length
-        clean(p);
-        p[kParamPitchTime] = 2.0f;
-        p[kParamGlide] = -12.0f;
-        p[kParamHold] = 1000.0f;
-        p[kParamLength] = 1000.0f;
-        renderKick(p, 200.0, 48000, x, true);
-        for (const double t : { 0.3, 0.6, 0.85 })
+        // Glide: no effect without a sustain
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
         {
-            const double g = zcFrequency(x, 48000, t - 0.02, t + 0.02);
-            const double w = 200.0 * std::pow(2.0, -t);
-            check(std::fabs(g / w - 1.0) < 0.01, fmt("glide at %g s: %g Hz, want %g", t, g, w));
+            thumpstenApplyPreset(pr, p);
+            std::vector<float> a, b;
+            p[kParamGlide] = 0.0f;
+            renderKick(p, f1, 48000, a, false);
+            p[kParamGlide] = -7.0f;
+            renderKick(p, f1, 48000, b, false);
+            check(a == b, fmt("Glide without sustain changes nothing, preset %g", pr));
         }
     }
 
@@ -305,7 +321,7 @@ int main()
     // 6. sustain
     {
         thumpstenApplyPreset(1, p);   // Euphoric
-        p[kParamGlide] = -3.0f;
+        p[kParamGlide] = 0.0f;
         const double fs = 48000;
         const long held = std::lround(1.0 * fs);   // key down 1 s
         const std::vector<float> s = live(p, f1, fs, held, 64, true);
@@ -403,8 +419,7 @@ int main()
             const long ah = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * 48000);
             check(rk.tailStart <= ah, fmt("tail start %g <= attack + hold %g", rk.tailStart, ah));
             const double t = rk.tailStart / 48000.0;
-            const double fe = f1 * std::pow(2.0, p[kParamGlide] * t / (p[kParamLength] * 1e-3) / 12.0);
-            const double ratio = KickVoice::oscillatorFrequency(p, f1, t) / fe;
+            const double ratio = KickVoice::oscillatorFrequency(p, f1, t) / f1;
             check(rk.tailStart == ah || std::fabs(12.0 * std::log2(ratio)) <= 1.0 + 1e-9,
                   fmt("pitch at the tail start: %g semitones", 12.0 * std::log2(ratio)));
             for (const long held : { rk.tailStart / 2, rk.tailStart + 3000, 40000L })
@@ -460,6 +475,201 @@ int main()
             const double f12 = zcFrequency(a, fs, 0.5 + 0.012, 0.5 + 0.012 + 2.0 / (f0 * std::max(1.0, want)));
             const double done = std::log2(f12 / f0) / std::log2(want);
             check(done > 0.9, fmt("bend %g: %g of the change after 12 ms", bend, done));
+        }
+    }
+
+    // a clean sustained tail (live, Sustain on): the pitch is easy to follow
+    const auto sustained = [&](float* q) {
+        clean(q);
+        q[kParamMode] = kModeLive;
+        q[kParamSustain] = 1.0f;
+        q[kParamPitchTime] = 2.0f;
+        q[kParamHold] = 50.0f;
+        q[kParamAttack] = 0.5f;
+    };
+    // runs v for n host samples, appended to out
+    const auto run = [](KickVoice& v, std::vector<float>& out, const long n) {
+        const size_t a = out.size();
+        out.resize(a + n);
+        v.process(out.data() + a, n);
+    };
+
+    // 13. glide of a sustain
+    {
+        const double fs = 48000, f0 = 200.0;
+        sustained(p);
+        p[kParamGlide] = -12.0f;
+        p[kParamGlideTime] = 400.0f;
+        const double ah = KickVoice::tailStartSamples(p, f0, fs) / fs;   // start of the tail
+        check(ah > 0.0 && ah < 0.03, fmt("start of the tail %g s", ah));
+        const double d = KickVoice::latencyFor(fs) / fs;
+        KickVoice v;
+        v.start(p, f0, fs);
+        std::vector<float> x;
+        run(v, x, std::lround((ah + 0.6) * fs));   // held 0.6 s past the start of the tail
+        v.release();
+        run(v, x, std::lround(0.2 * fs));
+        for (const double t : { 0.1, 0.2, 0.3 })
+        {
+            const double g = zcFrequency(x, fs, d + ah + t - 0.01, d + ah + t + 0.01);
+            const double w = f0 * std::pow(2.0, -t / 0.4);
+            check(std::fabs(g / w - 1.0) < 0.01, fmt("glide at %g s: %g Hz, want %g", t, g, w));
+        }
+        const double gEnd = zcFrequency(x, fs, d + ah + 0.45, d + ah + 0.6);
+        check(std::fabs(gEnd / (f0 / 2.0) - 1.0) < 2e-3, fmt("glide reached: %g Hz", gEnd));
+        const double gRel = zcFrequency(x, fs, d + ah + 0.62, d + ah + 0.75);
+        check(std::fabs(gRel / (f0 / 2.0) - 1.0) < 2e-3, fmt("glide kept after the note-off: %g Hz", gRel));
+        // note-off halfway: the pitch stays there
+        KickVoice w;
+        w.start(p, f0, fs);
+        std::vector<float> y;
+        run(w, y, std::lround((ah + 0.2) * fs));
+        w.release();
+        run(w, y, std::lround(0.2 * fs));
+        const double gHalf = zcFrequency(y, fs, d + ah + 0.22, d + ah + 0.35);
+        const double want = f0 * std::pow(2.0, -0.5);
+        check(std::fabs(gHalf / want - 1.0) < 0.01, fmt("glide stopped by the note-off: %g Hz, want %g", gHalf, want));
+    }
+
+    // 14. legato
+    {
+        const double fs = 48000, f0 = 100.0;
+        sustained(p);
+        p[kParamPortamento] = 100.0f;
+        const double d = KickVoice::latencyFor(fs) / fs;
+        for (const double st : { 7.0, -5.0 })
+        {
+            KickVoice v;
+            v.start(p, f0, fs);
+            std::vector<float> x;
+            run(v, x, std::lround(0.3 * fs));
+            v.setNote(f0 * std::pow(2.0, st / 12.0));
+            run(v, x, std::lround(0.4 * fs));
+            v.setNote(f0);   // the new key released: back to the first one
+            run(v, x, std::lround(0.4 * fs));
+            const double half = zcFrequency(x, fs, d + 0.3 + 0.04, d + 0.3 + 0.06);
+            const double wantHalf = f0 * std::pow(2.0, st / 24.0);
+            check(std::fabs(half / wantHalf - 1.0) < 0.01, fmt("legato %g: %g Hz halfway, want %g", st, half, wantHalf));
+            const double end = zcFrequency(x, fs, d + 0.45, d + 0.7);
+            const double wantEnd = f0 * std::pow(2.0, st / 12.0);
+            check(std::fabs(end / wantEnd - 1.0) < 2e-3, fmt("legato %g: %g Hz, want %g", st, end, wantEnd));
+            const double back = zcFrequency(x, fs, d + 0.85, d + 1.1);
+            check(std::fabs(back / f0 - 1.0) < 2e-3, fmt("legato %g, back: %g Hz", st, back));
+        }
+        // portamento 0: at once
+        p[kParamPortamento] = 0.0f;
+        KickVoice v, ref;
+        v.start(p, f0, fs);
+        ref.start(p, f0, fs);
+        std::vector<float> x, r;
+        run(v, x, std::lround(0.3 * fs));
+        run(ref, r, std::lround(0.3 * fs));
+        v.setNote(2.0 * f0);
+        run(v, x, std::lround(0.1 * fs));
+        const double jump = zcFrequency(x, fs, d + 0.302, d + 0.4);
+        check(std::fabs(jump / (2.0 * f0) - 1.0) < 2e-3, fmt("portamento 0: %g Hz", jump));
+        // same note: nothing changes
+        ref.setNote(f0);
+        run(ref, r, std::lround(0.3 * fs));
+        KickVoice plain;
+        plain.start(p, f0, fs);
+        std::vector<float> q;
+        run(plain, q, std::lround(0.6 * fs));
+        check(q == r, "setNote to the same note changes nothing");
+    }
+
+    // 15. automation
+    {
+        const double fs = 48000;
+        thumpstenApplyPreset(1, p);   // Euphoric, live, sustained
+        p[kParamMode] = kModeLive;
+        p[kParamSustain] = 1.0f;
+        // the same values: nothing changes
+        {
+            KickVoice v, ref;
+            v.start(p, f1, fs);
+            ref.start(p, f1, fs);
+            std::vector<float> x, r;
+            run(v, x, 12000);
+            v.setLiveParams(p);
+            run(v, x, 24000);
+            run(ref, r, 36000);
+            check(x == r, "setLiveParams with the same values changes nothing");
+        }
+        // Output -12 dB, clipper off (the level is linear)
+        {
+            float q[kParamCount];
+            std::memcpy(q, p, sizeof(q));
+            q[kParamClipper] = 0.0f;
+            q[kParamOutput] = -6.0f;
+            KickVoice v;
+            v.start(q, f1, fs);
+            std::vector<float> x;
+            run(v, x, 24000);
+            q[kParamOutput] = -18.0f;
+            v.setLiveParams(q);
+            run(v, x, 24000);
+            const long per = std::lround(fs / f1);
+            const double before = rms(x, 24000 - 8 * per, 24000), after = rms(x, 36000, 36000 + 8 * per);
+            const double db = 20.0 * std::log10(after / before);
+            check(std::fabs(db + 12.0) < 0.2, fmt("Output automated: %g dB, want -12", db));
+            const double at12 = rms(x, 24000 + 576, 24000 + 576 + per);
+            const double done = 20.0 * std::log10(at12 / before) / -12.0;
+            check(done > 0.85, fmt("Output automated: %g of the change after 12 ms", done));
+        }
+        // filters and drives swept on and off
+        {
+            KickVoice v, ref;
+            v.start(p, f1, fs);
+            ref.start(p, f1, fs);
+            std::vector<float> x, r;
+            run(v, x, 12000);
+            run(ref, r, 12000);
+            float q[kParamCount];
+            std::memcpy(q, p, sizeof(q));
+            const int sweeps[][2] = { { kParamHighCut1, 0 }, { kParamLowCut2, 1 }, { kParamPeakGain3, 2 },
+                                      { kParamDrive2, 3 }, { kParamHighCut1, 4 }, { kParamLowCut2, 5 } };
+            for (const auto& sw : sweeps)
+            {
+                const int k = sw[0];
+                switch (sw[1])
+                {
+                case 0: q[k] = 300.0f; break;     // high cut on, low
+                case 1: q[k] = 400.0f; break;     // low cut on, high
+                case 2: q[k] = 12.0f; break;      // peak on
+                case 3: q[k] = 30.0f; break;      // drive up
+                case 4: q[k] = kThumpstenParams[k].max; break;   // high cut off
+                default: q[k] = kThumpstenParams[k].min; break;  // low cut off
+                }
+                v.setLiveParams(q);
+                run(v, x, 4800);
+                run(ref, r, 4800);
+            }
+            bool finite = true;
+            double peak = 0.0, peakRef = 0.0;
+            for (size_t i = 0; i < x.size(); ++i)
+            {
+                finite = finite && std::isfinite(x[i]);
+                peak = std::max(peak, std::fabs(static_cast<double>(x[i])));
+                peakRef = std::max(peakRef, std::fabs(static_cast<double>(r[i])));
+            }
+            check(finite, "automation of filters and drives: finite");
+            // the high cut going down (from x[12000 + latency]): its first 10 ms
+            const auto highs = [](const std::vector<float>& y, const long a) {
+                std::vector<std::complex<double>> w(512);
+                for (int i = 0; i < 512; ++i)
+                    w[i] = y[a + i] * (0.5 - 0.5 * std::cos(2.0 * M_PI * i / 512));
+                fft(w);
+                double e = 0.0;
+                for (int k = 512 * 8000 / 48000; k < 256; ++k)
+                    e += std::norm(w[k]);
+                return e;
+            };
+            const long a = 12000 + KickVoice::latencyFor(fs);
+            const double eAuto = highs(x, a), eRef = highs(r, a);
+            check(eAuto < eRef, fmt("high cut moving: energy above 8 kHz %g dB re without automation",
+                                    10.0 * std::log10(eAuto / eRef)));
+            check(peak <= 1.05 * peakRef, fmt("automation of filters and drives: peak %g, without %g", peak, peakRef));
         }
     }
 
