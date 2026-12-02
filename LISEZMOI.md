@@ -205,10 +205,10 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   [-DTHUMPSTEN_UI_DEMO_PUNCH=<dB>]"`, puis
   `[SIZE=1510x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
   = numéro de bouton, ou 100 + zone ; -1 : aucune). `doc/captures/forge_euphoric.png` (-1, 0, 1),
-  `steel_raw_live.png` (20 = GLIDE, 1, 2, Live).
+  `steel_raw_live.png` (20 = GLIDE, 1, 2, Live) ; refaites le 2026-12-02 avec le PUNCH.
 
 ## Exemples (`doc/exports/`)
-- `Thumpsten Euphoric F1.wav`, `Thumpsten Raw F1.wav` (2026-12-02) : les préréglages d'usine à F1,
+- `Thumpsten Euphoric F1.wav` (refait le 2026-12-02 avec Curve 85 %), `Thumpsten Raw F1.wav` (2026-12-02) : les préréglages d'usine à F1,
   48 kHz, flottant 32 bits, mono, latence retirée, faits par `build/render -p <préréglage> -n 29
   -r 48000` (mêmes échantillons que EXPORT WAV, vérifié à 3e-8). Préréglages **pas encore réglés à
   l'oreille** : à refaire quand ils le seront. Raw est si chaotique (Fold et balayage) que
@@ -216,7 +216,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 
 ## Préréglages
 Default, Euphoric, Raw, Hardcore, Tok, Clean sub : posés d'après des recettes, **pas réglés à
-l'oreille** (PUNCH coupé partout) ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
+l'oreille** (Euphoric : Curve 85 %, demande de l'utilisateur du 2026-12-02 ; PUNCH coupé partout) ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
 changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayage) est très chaotique. À reprendre à l'étape 2, avec l'outil
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 

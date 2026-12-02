@@ -205,7 +205,7 @@ static const ThumpstenPreset kThumpstenPresets[] = {
     { "Default", { { -1, 0 } } },
     // clean pitched tail, marked tok, two soft stages, mids scooped
     { "Euphoric", {
-        { kParamPitchStart, 2500 }, { kParamPitchTime, 18 }, { kParamGlide, -1 },
+        { kParamPitchStart, 2500 }, { kParamPitchTime, 18 }, { kParamPitchCurve, 85 }, { kParamGlide, -1 },
         { kParamHold, 160 }, { kParamDecay, 300 }, { kParamLength, 450 },
         { kParamShape1, kShapeSoft }, { kParamDrive1, 18 }, { kParamPeakFreq1, 110 },
         { kParamPeakGain1, 4 }, { kParamPeakQ1, 1 },
