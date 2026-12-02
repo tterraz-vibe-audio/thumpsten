@@ -7,8 +7,9 @@
  * Everything is drawn in a logical 1510 x 840 space, scaled to the window size (resizable,
  * aspect ratio kept).  Sections numbered in the order of the signal:
  *   top:    1 PITCH (fall to the note) -> 2 AMP (envelope), 3 PUNCH (second oscillator, before
- *           stage 1 or after stage 3), 8 CLICK -> 9 OUTPUT, and PLAY (mode, sustain, glide,
- *           legato, bend: the way of playing, not part of the presets);
+ *           stage 1 or after stage 3), 8 CLICK -> 9 OUTPUT, and PLAY (mode, sustain, legato,
+ *           portamento, bend: the way of playing, not part of the presets; glide, glide time and
+ *           release, which depend on the sound, are);
  *   middle: 4 STAGE 1 -> 5 SWEEP -> 6 STAGE 2 -> 7 STAGE 3 (distortion chain);
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
  *           60 ms while a setting moves), the spectrum of its tail, NOTE, PLAY (sends the note to
@@ -271,15 +272,19 @@ static const KnobDef kKnobs[] = {
     { kParamOutput, 1055.0f, kRow1a, 20.0f, "OUTPUT",
       "Gain before the clipper. With CLIPPER on, the peaks above -3 dBFS are rounded to 0 dBFS." },
     // PLAY
-    { kParamGlide, 1155.0f, 214.0f, 20.0f, "GLIDE",
+    { kParamGlide, 1150.0f, 214.0f, 20.0f, "GLIDE",
       "Live mode with SUSTAIN: the held tail glides by this many semitones, from the start of the tail, "
       "in GLIDE TIME; it stops at the note-off and keeps its pitch in the decay. No effect otherwise." },
-    { kParamGlideTime, 1245.0f, 214.0f, 20.0f, "GLIDE TIME",
+    { kParamGlideTime, 1225.0f, 214.0f, 20.0f, "GLIDE TIME",
       "Time of the glide of the held tail (linear in semitones)." },
-    { kParamPortamento, 1345.0f, 214.0f, 20.0f, "PORTAMENTO",
+    { kParamRelease, 1300.0f, 214.0f, 20.0f, "RELEASE",
+      "Live mode with SUSTAIN: fall to -60 dB after the note-off of a held tail, instead of DECAY; the "
+      "rest of LENGTH and FADE is stretched alike. Longer: the tone of the distortion changes more "
+      "slowly as the level falls. Minimum: as DECAY." },
+    { kParamPortamento, 1375.0f, 214.0f, 20.0f, "PORTAMENTO",
       "Live mode with LEGATO: time of the move of the tail to a new note (linear in semitones; 0: a "
       "jump)." },
-    { kParamBend, 1440.0f, 214.0f, 20.0f, "BEND",
+    { kParamBend, 1450.0f, 214.0f, 20.0f, "BEND",
       "Live mode: bends the tail, in semitones (smoothed in 5 ms), for automation. The pre-rendered head "
       "is not bent; a bend left on bends every new tail." },
     // 4 STAGE 1, 6 STAGE 2, 7 STAGE 3
@@ -330,8 +335,8 @@ static const Zone kZones[kNumZones] = {
       "LIVE: the head is replayed, the tail is computed while it plays (about 5 % of a core), so "
       "SUSTAIN, GLIDE, LEGATO, BEND and the automation of the drives, filters and output follow it." },
     { kSustain, "SUSTAIN",
-      "Live mode: past HOLD the tail stays at full level while the key is down; the decay starts at the "
-      "note-off. Released within HOLD: the usual kick." },
+      "Live mode: past HOLD the tail stays at full level while the key is down; the decay (RELEASE) "
+      "starts at the note-off. Released within HOLD: the usual kick." },
     { kLegato, "LEGATO",
       "Live mode: a note played while another key is held moves the tail to its pitch (in PORTAMENTO) "
       "instead of starting a new kick; releasing it goes back to the note still held." },
@@ -723,6 +728,9 @@ protected:
             return true;
         }
 
+#ifdef THUMPSTEN_UI_DEMO
+        return false;   // screenshots: the tooltip asked for stays, wherever the pointer is
+#endif
         int h = knobAt(x, y);
         if (h < 0)
             for (int z = 0; z < kNumZones; ++z)
@@ -1487,6 +1495,11 @@ private:
             std::snprintf(buf, size, "off");
             return;
         }
+        if (p == kParamRelease && v <= kThumpstenParams[p].min + 1e-3f)
+        {
+            std::snprintf(buf, size, detail ? "as Decay" : "= decay");
+            return;
+        }
         if (p == kParamTune)
         {
             if (detail)
@@ -1555,7 +1568,8 @@ private:
         case kParamSweepEnd:
         case kParamSweepTime:
         case kParamSweepQ: return !isOff(kParamSweepGain);
-        case kParamGlide: return sustain;
+        case kParamGlide:
+        case kParamRelease: return sustain;
         case kParamGlideTime: return sustain && fValues[kParamGlide] != 0.0f;
         case kParamPortamento: return live && fValues[kParamLegato] > 0.5f;
         case kParamBend: return live;
@@ -1911,7 +1925,7 @@ private:
         fillColor(fT->onAccent);
         fill();
         label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "PLAY", 2);
-        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "not in the presets", 0.5f);
+        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "glide, release: in the presets", 0.5f);
 
         static const char* const modes[2] = { "RENDERED", "LIVE" };
         const bool live = liveMode();

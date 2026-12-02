@@ -47,6 +47,11 @@
  *     start; level at its minimum: the other punch settings change nothing (to the bit).  Pre,
  *     every preset: finite, peak <= 0 dBFS, rendered == live and head + live tail == live (bit).
  * 17. Attack 200 ms (its maximum): -6 dB at 100 ms (raised cosine, 0.5 dB).
+ * 18. Release: at its minimum, equal to Decay, without a sustain (rendered and live) or with the
+ *     note-off within Hold, the same samples as without it (to the bit); Release 4 x Decay
+ *     after a sustain: -30 dB half a Release after the note-off (0.5 dB), the kick ends
+ *     4 x (Length - Attack - Hold) after it; Release Decay / 4: ends a quarter of that after it,
+ *     the level falling all the way (no step at the note-off, last sample of the fade ~ 0).
  */
 #include "KickEngine.hpp"
 
@@ -830,6 +835,63 @@ int main()
         const double half = rms(x, 4800 - per / 2, 4800 + per / 2), full = rms(x, 14400, 14400 + 3 * per);
         check(std::fabs(20.0 * std::log10(half / full) + 6.02) < 0.5,
               fmt("attack 200 ms: %g dB at 100 ms, want -6", 20.0 * std::log10(half / full)));
+    }
+
+    // 18. release after a sustain
+    {
+        const double fs = 48000;
+        sustained(p);
+        p[kParamPitchStart] = 100.0f;   // near the note: a steady sine to measure
+        p[kParamDecay] = 200.0f;
+        p[kParamLength] = 400.0f;
+        const long held = std::lround(0.3 * fs);
+        const int d = KickVoice::latencyFor(fs);
+        const long ah = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * fs);
+        const long rest = KickVoice::lengthSamples(p, fs) - ah;
+        const std::vector<float> off = live(p, f1, fs, held, 64, true);
+        float q[kParamCount];
+        std::memcpy(q, p, sizeof(q));
+        q[kParamRelease] = q[kParamDecay];
+        check(sameKick(live(q, f1, fs, held, 64, true), off), "Release = Decay: the same kick");
+        q[kParamRelease] = 800.0f;
+        check(sameKick(live(q, f1, fs, std::lround(0.02 * fs), 64, true),
+                       live(p, f1, fs, std::lround(0.02 * fs), 64, true)), "Release, note-off within Hold: the same kick");
+        check(sameKick(live(q, f1, fs, held, 64, false), live(p, f1, fs, held, 64, false)),
+              "Release without sustain: the same kick");
+        std::vector<float> a, b;
+        renderKick(q, f1, fs, a, false);
+        renderKick(p, f1, fs, b, false);
+        check(sameKick(a, b), "Release, rendered: the same kick");
+
+        const auto lastNonZero = [](const std::vector<float>& x) {
+            long last = -1;
+            for (long i = 0; i < static_cast<long>(x.size()); ++i)
+                if (x[i] != 0.0f)
+                    last = i;
+            return last;
+        };
+        const long per = std::lround(fs / f1);
+        const double full = rms(off, d + held - 3 * per, d + held);
+        // 4 x Decay: -30 dB half a Release (400 ms) later, the end 4 x further
+        const std::vector<float> slow = live(q, f1, fs, held, 64, true);
+        const long m = d + held + std::lround(0.4 * fs);
+        const double db = 20.0 * std::log10(rms(slow, m - per, m + per) / full);
+        check(std::fabs(db + 30.0) < 0.5, fmt("Release 800 ms: %g dB 400 ms after the note-off, want -30", db));
+        check(std::labs(lastNonZero(slow) - (held + 4 * rest + d)) <= d + 2,
+              fmt("Release 800 ms: last sample %g, want ~%g", lastNonZero(slow), held + 4 * rest + d));
+        // Decay / 4: a quarter of the rest, the level down to the fade
+        q[kParamRelease] = 50.0f;
+        const std::vector<float> fast = live(q, f1, fs, held, 64, true);
+        check(std::labs(lastNonZero(fast) - (held + rest / 4 + d)) <= d + 2,
+              fmt("Release 50 ms: last sample %g, want ~%g", lastNonZero(fast), held + rest / 4 + d));
+        double jump = 0.0, step = 0.0;
+        for (long i = d + held - per; i < d + held + per; ++i)
+            jump = std::max(jump, std::fabs(static_cast<double>(fast[i + 1]) - fast[i]));
+        for (long i = d + held - 3 * per; i < d + held - per; ++i)
+            step = std::max(step, std::fabs(static_cast<double>(fast[i + 1]) - fast[i]));
+        check(jump <= 1.5 * step, fmt("Release 50 ms: no step at the note-off (%g, held %g)", jump, step));
+        const long e = lastNonZero(fast) - d - 1;
+        check(std::fabs(fast[e]) < 1e-3, fmt("Release 50 ms: end of the fade %g", fast[e]));
     }
 
     // 10. FPU mode restored

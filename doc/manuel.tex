@@ -217,8 +217,8 @@ une glissade régulière à l'oreille), figure~\ref{fig:pitch}.
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{ATTACK} & 0 -- 200\,ms & 0,5\,ms & montée du niveau (cosinus) ; 0 : immédiate \\
 \ctl{HOLD} & 0 -- 1\,000\,ms & 150\,ms & plein niveau : le corps de la queue \\
-\ctl{DECAY} & 10 -- 2\,000\,ms & 300\,ms & chute exponentielle jusqu'à $-60$\dB \\
-\ctl{LENGTH} & 50 -- 2\,000\,ms & 450\,ms & longueur du kick \\
+\ctl{DECAY} & 10 -- 3\,000\,ms & 300\,ms & chute exponentielle jusqu'à $-60$\dB \\
+\ctl{LENGTH} & 50 -- 3\,000\,ms & 450\,ms & longueur du kick \\
 \ctl{FADE} & 1 -- 100\,ms & 10\,ms & fondu de fin, avant \ctl{LENGTH} \\ \bottomrule
 \end{tabularx}
 
@@ -352,7 +352,9 @@ règle le niveau du kick (127 : plein niveau, linéaire en amplitude).
 
 \subsection{PLAY : la façon de jouer}\label{sec:modes}
 
-Ces réglages ne font pas partie des préréglages : ils restent quand on en charge un.
+Le mode, \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} et \ctl{BEND} ne font pas partie des
+préréglages : ils restent quand on en charge un. \ctl{GLIDE}, \ctl{GLIDE TIME} et \ctl{RELEASE},
+qui dépendent du son, en font partie.
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -361,6 +363,7 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{SUSTAIN} & oui / non & non & Live : queue tenue tant que la touche est enfoncée \\
 \ctl{GLIDE} & $-24$ -- $+12$ demi-tons & 0 & Live + Sustain : glissade de la queue tenue \\
 \ctl{GLIDE TIME} & 10 -- 5\,000\,ms & 500\,ms & durée de la glissade \\
+\ctl{RELEASE} & 10 -- 3\,000\,ms & minimum & Live + Sustain : chute après le relâchement ; minimum : comme \ctl{DECAY} \\
 \ctl{LEGATO} & oui / non & non & Live : une note liée fait glisser la queue \\
 \ctl{PORTAMENTO} & 0 -- 1\,000\,ms & 60\,ms & durée du glissement legato \\
 \ctl{BEND} & $\pm 24$ demi-tons & 0 & Live : courbure de la queue, pour l'automation \\ \bottomrule
@@ -377,11 +380,18 @@ pendant qu'elle sonne (environ 5\,\% d'un cœur). Sans sustain, legato, bend ni 
 deux modes donnent les mêmes échantillons. En Live :
 \begin{itemize}
 \item \ctl{SUSTAIN} : passé \ctl{HOLD}, la queue reste à plein niveau tant que la touche est
-  tenue ; \ctl{DECAY} et le reste de \ctl{LENGTH} partent au relâchement. Relâchée avant la fin
+  tenue ; la chute (\ctl{RELEASE}, ou \ctl{DECAY} s'il est au minimum) et le reste de
+  \ctl{LENGTH} partent au relâchement. Relâchée avant la fin
   de \ctl{HOLD}, la touche donne le kick ordinaire.
 \item \ctl{GLIDE} : la queue tenue glisse de \ctl{GLIDE} demi-tons, linéairement, en
   \ctl{GLIDE TIME} depuis le début de la queue ; la glissade s'arrête au relâchement et la hauteur
   reste là pendant la chute.
+\item \ctl{RELEASE} : au relâchement d'une queue tenue, la chute jusqu'à $-60$\dB prend
+  \ctl{RELEASE} au lieu de \ctl{DECAY}, et le reste de \ctl{LENGTH} et \ctl{FADE} sont allongés (ou
+  raccourcis) dans le rapport \ctl{RELEASE}~/~\ctl{DECAY}. Avec une forte distorsion, le timbre
+  change quand le niveau baisse (la saturation et les cloches des étages déplacent les passages à
+  zéro : la hauteur semble vaciller) ; après une longue tenue, ce changement s'entend au
+  relâchement, et une chute plus lente l'étale. Au minimum, \ctl{DECAY} sert aussi au relâchement.
 \item \ctl{LEGATO} : une note jouée pendant qu'une autre est tenue ne relance pas de kick ; la
   queue glisse vers sa hauteur en \ctl{PORTAMENTO} (0 : saut). Relâcher la dernière note revient à
   la précédente encore tenue.
@@ -504,7 +514,8 @@ filtres seulement).
 \item \textbf{Grain} : montez \ctl{DRIVE} de l'étage~1 d'abord, puis sculptez avec sa cloche
   avant de saturer de nouveau dans l'étage~2.
 \item \textbf{Queue tenue} : en Live avec \ctl{SUSTAIN}, la durée de la note décide de la longueur
-  de la queue ; \ctl{GLIDE} la fait descendre ou monter pendant qu'elle tient.
+  de la queue ; \ctl{GLIDE} la fait descendre ou monter pendant qu'elle tient ; si le son change
+  trop au relâchement, allongez \ctl{RELEASE}.
 \item \textbf{Calcul} : le mode RENDERED ne coûte presque rien pendant le jeu ; préférez-le quand
   la queue n'a pas besoin d'être tenue ou automatisée.
 \end{itemize}

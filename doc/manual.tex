@@ -211,8 +211,8 @@ even glide to the ear), figure~\ref{fig:pitch}.
 Knob & Range & Default & Role \\ \midrule
 \ctl{ATTACK} & 0 -- 200\,ms & 0.5\,ms & rise of the level (raised cosine); 0: instant \\
 \ctl{HOLD} & 0 -- 1,000\,ms & 150\,ms & full level: the body of the tail \\
-\ctl{DECAY} & 10 -- 2,000\,ms & 300\,ms & exponential fall to $-60$\dB \\
-\ctl{LENGTH} & 50 -- 2,000\,ms & 450\,ms & length of the kick \\
+\ctl{DECAY} & 10 -- 3,000\,ms & 300\,ms & exponential fall to $-60$\dB \\
+\ctl{LENGTH} & 50 -- 3,000\,ms & 450\,ms & length of the kick \\
 \ctl{FADE} & 1 -- 100\,ms & 10\,ms & fade-out, before \ctl{LENGTH} \\ \bottomrule
 \end{tabularx}
 
@@ -345,7 +345,9 @@ the level of the kick (127: full level, linear in amplitude).
 
 \subsection{PLAY: the way of playing}\label{sec:modes}
 
-These settings are not part of the presets: they stay when one is loaded.
+The mode, \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} and \ctl{BEND} are not part of the
+presets: they stay when one is loaded. \ctl{GLIDE}, \ctl{GLIDE TIME} and \ctl{RELEASE}, which depend
+on the sound, are.
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -354,6 +356,7 @@ Knob & Range & Default & Role \\ \midrule
 \ctl{SUSTAIN} & on / off & off & Live: tail held while the key is down \\
 \ctl{GLIDE} & $-24$ -- $+12$ semitones & 0 & Live + Sustain: glide of the held tail \\
 \ctl{GLIDE TIME} & 10 -- 5,000\,ms & 500\,ms & time of the glide \\
+\ctl{RELEASE} & 10 -- 3,000\,ms & minimum & Live + Sustain: fall after the note-off; minimum: as \ctl{DECAY} \\
 \ctl{LEGATO} & on / off & off & Live: a tied note moves the tail \\
 \ctl{PORTAMENTO} & 0 -- 1,000\,ms & 60\,ms & time of the legato move \\
 \ctl{BEND} & $\pm 24$ semitones & 0 & Live: bend of the tail, for automation \\ \bottomrule
@@ -370,11 +373,18 @@ it sounds (about 5\,\% of a core). Without sustain, legato, bend or automation, 
 same samples. In Live mode:
 \begin{itemize}
 \item \ctl{SUSTAIN}: past \ctl{HOLD}, the tail stays at full level as long as the key is held;
-  \ctl{DECAY} and the rest of \ctl{LENGTH} start at the note-off. Released before the end of
+  the fall (\ctl{RELEASE}, or \ctl{DECAY} at its minimum) and the rest of \ctl{LENGTH} start at
+  the note-off. Released before the end of
   \ctl{HOLD}, the key gives the usual kick.
 \item \ctl{GLIDE}: the held tail glides by \ctl{GLIDE} semitones, linearly, in \ctl{GLIDE TIME}
   from the start of the tail; the glide stops at the note-off and the pitch stays there during the
   decay.
+\item \ctl{RELEASE}: at the note-off of a held tail, the fall to $-60$\dB takes \ctl{RELEASE}
+  instead of \ctl{DECAY}, and the rest of \ctl{LENGTH} and \ctl{FADE} are stretched (or shortened)
+  by the ratio \ctl{RELEASE}~/~\ctl{DECAY}. With a strong distortion, the tone changes as the level
+  falls (the saturation and the peaks of the stages move the zero crossings: the pitch seems to
+  waver); after a long hold, that change is heard at the note-off, and a slower fall spreads it. At
+  its minimum, \ctl{DECAY} serves for the release too.
 \item \ctl{LEGATO}: a note played while another is held does not start a new kick; the tail moves
   to its pitch in \ctl{PORTAMENTO} (0: a jump). Releasing the last note goes back to the previous
   one still held.
@@ -493,7 +503,8 @@ rate of the host (overshoot of the filters only).
 \item \textbf{Grain}: raise the \ctl{DRIVE} of stage~1 first, then sculpt with its bell before
   saturating again in stage~2.
 \item \textbf{Held tail}: in Live mode with \ctl{SUSTAIN}, the length of the note sets the length
-  of the tail; \ctl{GLIDE} makes it fall or rise while it holds.
+  of the tail; \ctl{GLIDE} makes it fall or rise while it holds; if the sound changes too much at
+  the note-off, lengthen \ctl{RELEASE}.
 \item \textbf{CPU}: the RENDERED mode costs almost nothing while playing; prefer it when the tail
   needs neither holding nor automation.
 \end{itemize}

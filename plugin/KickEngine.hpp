@@ -47,6 +47,10 @@
  *   out low cut (2nd order high-pass), Output gain, soft clipper (linear to -3 dBFS, tanh
  *     shoulder to 0 dBFS) if Clipper, fade-out (te) over the last Fade ms of Length (raised
  *     cosine; zero after Length)
+ *   Release (live, Sustain on, above its minimum): at the note-off of a held tail, the decay
+ *     takes Release (time to -60 dB) instead of Decay, and the rest of Length and Fade are
+ *     stretched by Release / Decay (the end of the kick stays where it was on the envelope); a
+ *     note-off within Attack + Hold gives the usual kick
  * then decimation to the host rate and, with Clipper, a hard ceiling at 0 dBFS (only the small
  * overshoot of the decimation filters).
  *
@@ -440,6 +444,10 @@ public:
         fGain = dbToGain(fP[kParamOutput]);
         fClip = fP[kParamClipper] > 0.5f;
         fSustain = fP[kParamMode] > 0.5f && fP[kParamSustain] > 0.5f;
+        fRelease = fSustain && fP[kParamRelease] > kThumpstenParams[kParamRelease].min + 1e-3f;
+        fDRelease = fRelease ? std::exp(-std::log(1000.0) / (fP[kParamRelease] * 1e-3 * fFi)) : fDDecay;
+        fRelRatio = fRelease ? static_cast<double>(fP[kParamRelease]) / fP[kParamDecay] : 1.0;
+        fHeld = false;
         fGlideSt = fSustain ? fP[kParamGlide] : 0.0;
         fGlideLen = std::max(8L, std::lround(fP[kParamGlideTime] * 1e-3 * fFi));
         fGlideT = 0;
@@ -740,6 +748,21 @@ private:
         return c;
     }
 
+    // note-off of a held tail (once): the decay takes Release, the rest of the kick (Length and
+    // Fade) is stretched by Release / Decay; the position in the fade-out is kept
+    void endSustain()
+    {
+        fHeld = false;
+        if (!fRelease)
+            return;
+        fDDecay = fDRelease;
+        const long rest = fLength - fTe;
+        if (rest <= 0)
+            return;
+        fLength = fTe + std::max(1L, std::lround(rest * fRelRatio));
+        fFade = std::max(1L, std::lround(fFade * fRelRatio));
+    }
+
     double internalSample()
     {
         if (fTe >= fLength)
@@ -748,6 +771,10 @@ private:
             return 0.0;
         }
         const bool sustaining = fSustain && fGate && fTe >= fAttack + fHold;
+        if (sustaining)
+            fHeld = true;
+        else if (fHeld)
+            endSustain();
 
         if ((fI & 7) == 0)
         {
@@ -855,6 +882,8 @@ private:
     Biquad fSw, fOutHp;
     double fGain = 1;
     bool fClip = false, fSustain = false;
+    bool fRelease = false, fHeld = false;   // Release set; the tail is held (sustain)
+    double fDRelease = 1, fRelRatio = 1;
 
     bool fClickOn = false;
     long fClickLen = 0;

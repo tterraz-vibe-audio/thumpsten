@@ -28,7 +28,7 @@ Restent aussi les préréglages à l'oreille et l'essai dans un vrai hôte.
   `process`, `setBend`, `setNote`, `setLiveParams`), `renderKick` (le kick entier dans un tampon),
   `renderKickAndTail` (de plus, la voix copiée au début de la queue). Chaîne et lois détaillées dans
   l'en-tête.
-- `tests/test_engine.cpp` : 301 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `tests/test_engine.cpp` : 311 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
@@ -98,6 +98,23 @@ dur à 0 dBFS après la décimation (dépassement des filtres seulement).
     temps de l'enveloppe s'arrête : Decay et le reste de Length partent au relâchement ; chute
     de hauteur, balayage et clic suivent le temps réel). Note relâchée avant la fin de Hold : le kick
     ordinaire.
+  - **Release** (ms, 10-3000, **Sustain seulement**, demande de l'utilisateur du 2026-12-02) : au
+    relâchement d'une queue tenue, la chute jusqu'à -60 dB prend Release au lieu de Decay, et le
+    reste de Length et Fade sont étirés par Release / Decay (`endSustain`, une fois ; la position
+    dans le fondu est gardée). Au minimum (défaut) : comme Decay, kicks d'avant **identiques au
+    bit** ; Release = Decay aussi. Raison : avec une forte distorsion, le timbre change quand le
+    niveau baisse (préréglage `test1` de l'utilisateur : Drive 1 8,4 dB, cloche de 222 Hz à +24 dB,
+    Drive 2 21,9 dB ; la période vacille de 24,25 à 22,2 ms dans les 50 ms qui suivent le
+    relâchement, comme à la fin du Hold d'un kick ordinaire, où l'attaque le masque) ; après une
+    longue tenue, cela s'entend. Mesuré sur `test1` : Release 2000 ms, creux à 23,4 ms ; 3000 ms,
+    23,65 ms, étalés sur 300 ms. Arrondir le début de la chute (essayé hors dépôt) n'aidait presque
+    pas. Paramètre `release` placé après `glide_time`, bouton dans PLAY (demande de l'utilisateur ;
+    indices des suivants décalés : dépôt non publié). Decay et Length portés de 2 à 3 s, Release limité à 3 s, le même jour
+    (demande de l'utilisateur ; 5 s essayé puis jugé trop long). Coût du kick affiché par
+    l'interface, recalculé au plus toutes les 60 ms pendant qu'un réglage bouge (options du greffon,
+    un cœur, préréglages d'usine) : proportionnel à Length, 14 ms à 450 ms, 58 ms à 2 s (machine au
+    repos), environ 6 fois celui de 450 ms à 3 s. Cache du greffon : jusqu'à 16 kicks de 3 s,
+    environ 9 Mo à 48 kHz, 37 Mo à 192 kHz.
   - **Glide** (demi-tons, **Sustain seulement**, décision du 2026-12-02) : la queue glisse de Glide
     demi-tons, linéairement, en **Glide time** (ms) **depuis le début de la queue**
     (`tailStartSamples`), tant que la touche est tenue ; elle s'arrête au relâchement et garde sa
@@ -189,7 +206,10 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   proposé « Thumpsten <préréglage> <note>.wav »).
 - Le kick affiché est calculé par l'interface avec le moteur (`renderKick`, mêmes échantillons),
   au plus toutes les 60 ms pendant qu'un réglage bouge. Boutons sans effet grisés (étage OFF,
-  fréquence et Q de cloche sans gain, balayage à 0, Glide hors Live + Sustain, etc.).
+  fréquence et Q de cloche sans gain, balayage à 0, Glide et Release hors Live + Sustain, etc.).
+  RELEASE dans PLAY (GLIDE, GLIDE TIME, RELEASE, PORTAMENTO, BEND), « = decay » au minimum ;
+  étiquette de PLAY « glide, release: in the presets » (avant : « not in the presets », faux pour
+  Glide et Glide time).
 - En-tête : préréglages (usine puis utilisateur, sauvegarde, suppression, *), A | B et copie (état
   `ab` : `slot=<0|1>;other=<symbole>:<valeur>,...`, les réglages du son seulement), thèmes FORGE
   (sombre, orange de filament) | STEEL (clair), RANDOM (réglages du son, Clipper gardé). NOTE
@@ -211,8 +231,10 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   -DTHUMPSTEN_UI_DEMO_PRESET=<n> [-DTHUMPSTEN_UI_DEMO_LIVE=1] [-DTHUMPSTEN_UI_DEMO_KEYS=<0|1>]
   [-DTHUMPSTEN_UI_DEMO_PUNCH=<dB>]"`, puis
   `[SIZE=1510x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
-  = numéro de bouton, ou 100 + zone ; -1 : aucune). `doc/captures/forge_euphoric.png` (-1, 0, 1),
-  `steel_raw_live.png` (20 = GLIDE, 1, 2, Live) ; refaites le 2026-12-02 avec le PUNCH.
+  = numéro de bouton, ou 100 + zone ; -1 : aucune ; en démonstration, le survol ne la change plus).
+  `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (22 = RELEASE, 1, 2, Live) ;
+  refaites le 2026-12-02 avec RELEASE. `make` ne recompile pas quand seul `CXXFLAGS` change :
+  un suffixe neuf par jeu d'options.
 
 ## Exemples (`doc/exports/`)
 - `Thumpsten Euphoric F1.wav` (refait le 2026-12-02 avec Curve 85 %), `Thumpsten Raw F1.wav` (2026-12-02) : les préréglages d'usine à F1,
@@ -234,6 +256,8 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   sous Windows (son WASAPI, clavier MIDI), installateur sur un vrai Windows, puis publication
   (décision du 2026-12-02 : attendre ces essais).
 - Non essayé : un vrai hôte (seuls le validateur, `clap_host` et les captures sous Wine).
+- **RELEASE fait** (2026-12-02) : à écouter sur `test1` (Live, Sustain) ; préréglages d'usine au
+  minimum (inchangés) ; coût non mesuré (un test par échantillon interne).
 - Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si
   gênant : fondu en cosinus, durée réglable. Écartés : une ADSR (n'agit pas à la relance), la
   relance dans la même voix (le kick ne serait plus identique à chaque coup, cache inutile).

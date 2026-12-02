@@ -12,7 +12,7 @@ and a noise **click**.
 
 - **Pitch**: fall from **Start** to the note in **Time**, its **Curve** between exponential in
   hertz and exponential in octaves; **Tune** against the MIDI note.
-- **Amp**: **Attack** (up to 200 ms), **Hold**, **Decay** (to -60 dB), **Length**, **Fade**.
+- **Amp**: **Attack** (up to 200 ms), **Hold**, **Decay** (to -60 dB) and **Length** up to 3 s, **Fade**.
 - **Punch**: a second oscillator (sine or triangle) whose pitch falls from **Start** to **End**
   whatever the note, with its own **Decay** and **Tone**; **Pre** (into stage 1, distorted with the
   body) or **Post** (added clean after the stages).
@@ -25,7 +25,7 @@ and a noise **click**.
 - **Output**: low cut, gain and a soft clipper to 0 dBFS.
 - **Rendered** mode: each kick computed once and replayed (almost no CPU; the kicks of the last 16
   notes are cached). **Live** mode: the head is replayed, the tail runs live: **Sustain** (the tail
-  holds while the key is down), **Glide** of the held tail, **Legato** with **Portamento**,
+  holds while the key is down) and its **Release**, **Glide** of the held tail, **Legato** with **Portamento**,
   **Bend** and automation of the drives and filters while the tail sounds. Both modes give the same
   samples, to the bit, when nothing of that is used.
 - **Oversampling** to at least 352.8 kHz (8x at 44.1 and 48 kHz) and linear-phase half-band

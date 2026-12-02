@@ -71,6 +71,9 @@ enum ThumpstenParam {
     kParamGlide,           // live, sustain only: pitch change of the tail while the key is held,
     kParamGlideTime,       //   semitones, reached Glide time (ms) after the start of the tail (linear
                            //   in semitones); stops at the note-off, stays there through the decay
+    kParamRelease,         // live, sustain only: decay after the note-off of a held tail, time to
+                           // -60 dB, ms; the rest of Length is stretched by Release / Decay
+                           // (minimum = as Decay)
     kParamLegato,          // live only (0/1): a note played while another is held does not start a new
                            // kick: the tail moves to its pitch (last note priority, back to the
                            // previous held note when it is released)
@@ -126,8 +129,8 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "pitch_curve",  "Pitch curve",  "%",    0.0f,   100.0f,    60.0f, false },
     { "attack",       "Attack",       "ms",   0.0f,   200.0f,     0.5f, false },
     { "hold",         "Hold",         "ms",   0.0f,  1000.0f,   150.0f, false },
-    { "decay",        "Decay",        "ms",  10.0f,  2000.0f,   300.0f, false },
-    { "length",       "Length",       "ms",  50.0f,  2000.0f,   450.0f, false },
+    { "decay",        "Decay",        "ms",  10.0f,  3000.0f,   300.0f, false },
+    { "length",       "Length",       "ms",  50.0f,  3000.0f,   450.0f, false },
     { "fade",         "Fade",         "ms",   1.0f,   100.0f,    10.0f, false },
     { "shape1",       "Shape 1",      "",     0.0f,     4.0f,     1.0f, true  },
     { "drive1",       "Drive 1",      "dB",   0.0f,    48.0f,    18.0f, false },
@@ -170,6 +173,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "sustain",      "Sustain",      "",     0.0f,     1.0f,     0.0f, true  },
     { "glide",        "Glide",        "st", -24.0f,    12.0f,     0.0f, false },
     { "glide_time",   "Glide time",   "ms",  10.0f,  5000.0f,   500.0f, false },
+    { "release",      "Release",      "ms",  10.0f,  3000.0f,    10.0f, false },
     { "legato",       "Legato",       "",     0.0f,     1.0f,     0.0f, true  },
     { "portamento",   "Portamento",   "ms",   0.0f,  1000.0f,    60.0f, false },
     { "bend",         "Bend",         "st", -24.0f,    24.0f,     0.0f, false },
