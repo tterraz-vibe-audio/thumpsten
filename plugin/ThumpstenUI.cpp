@@ -237,11 +237,12 @@ static const KnobDef kKnobs[] = {
       "kick. 0: instant." },
     { kParamHold, 335.0f, kRow1a, 20.0f, "HOLD",
       "Full level after the attack, before the decay: the body of the tail. With SUSTAIN (Live), the "
-      "tail holds here while the key is down." },
+      "tail holds here while the key is down. Ends at the latest where the FADE of LENGTH starts." },
     { kParamDecay, 415.0f, kRow1a, 20.0f, "DECAY",
       "Fall from full level to -60 dB after HOLD (exponential)." },
     { kParamLength, 295.0f, kRow1b, 20.0f, "LENGTH",
-      "Length of the kick: it ends there, after FADE. Hardstyle: about a beat (400 ms at 150 BPM)." },
+      "Length of the kick: it ends there, after FADE. Hardstyle: about a beat (400 ms at 150 BPM). "
+      "At least ATTACK + FADE." },
     { kParamFade, 375.0f, kRow1b, 20.0f, "FADE",
       "Fade-out at the end of LENGTH (raised cosine): no click when the tail is cut." },
     // 3 PUNCH
@@ -2093,7 +2094,11 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             p[i] = fValues[i];
         thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, fKick, true);
-        fTailStart = thumpsten::KickVoice::tailStartSamples(p, thumpsten::midiToHz(fNote), fs);
+        fTailStart = std::min(thumpsten::KickVoice::tailStartSamples(p, thumpsten::midiToHz(fNote), fs),
+                              static_cast<long>(fKick.size()));   // Length shorter than the head
+        const unsigned factor = thumpsten::KickVoice::oversamplingFor(fs);
+        fHoldEnd = (std::lround(p[kParamAttack] * 1e-3 * fs * factor)
+                    + thumpsten::KickVoice::holdSamples(p, fs, factor)) / (fs * factor);
         fPeak = 0.0f;
         for (const float v : fKick)
             fPeak = std::fmax(fPeak, std::fabs(v));
@@ -2311,7 +2316,7 @@ private:
         }
 
         // end of Hold (dotted) and start of the live tail (dashed)
-        const double ah = (fValues[kParamAttack] + fValues[kParamHold]) * 1e-3;
+        const double ah = fHoldEnd;   // Hold shortened if Length ends before (holdSamples)
         dashedLine(r.x + r.w * static_cast<float>(ah / total), r, 2.0f, 4.0f);
         if (liveMode())
         {
@@ -2746,6 +2751,7 @@ private:
     int fNote = 29;   // F1
     std::vector<float> fKick;
     long fTailStart = 0;
+    double fHoldEnd = 0.0;   // end of Attack + Hold as played, s
     float fPeak = 0.0f;
     std::vector<float> fSpecDb;
     double fSpecBin = 1.0;

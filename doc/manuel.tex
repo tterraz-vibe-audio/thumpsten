@@ -216,9 +216,9 @@ une glissade régulière à l'oreille), figure~\ref{fig:pitch}.
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{ATTACK} & 0 -- 200\,ms & 0,5\,ms & montée du niveau (cosinus) ; 0 : immédiate \\
-\ctl{HOLD} & 0 -- 1\,000\,ms & 150\,ms & plein niveau : le corps de la queue \\
+\ctl{HOLD} & 0 -- 1\,000\,ms & 150\,ms & plein niveau : le corps de la queue ; au plus jusqu'au fondu \\
 \ctl{DECAY} & 10 -- 3\,000\,ms & 300\,ms & chute exponentielle jusqu'à $-60$\dB \\
-\ctl{LENGTH} & 50 -- 3\,000\,ms & 450\,ms & longueur du kick \\
+\ctl{LENGTH} & 50 -- 3\,000\,ms & 450\,ms & longueur du kick, au moins \ctl{ATTACK} + \ctl{FADE} \\
 \ctl{FADE} & 1 -- 100\,ms & 10\,ms & fondu de fin, avant \ctl{LENGTH} \\ \bottomrule
 \end{tabularx}
 
@@ -382,7 +382,9 @@ deux modes donnent les mêmes échantillons. En Live :
 \item \ctl{SUSTAIN} : passé \ctl{HOLD}, la queue reste à plein niveau tant que la touche est
   tenue ; la chute (\ctl{RELEASE}, ou \ctl{DECAY} s'il est au minimum) et le reste de
   \ctl{LENGTH} partent au relâchement. Relâchée avant la fin
-  de \ctl{HOLD}, la touche donne le kick ordinaire.
+  de \ctl{HOLD}, la touche donne le kick ordinaire. \ctl{HOLD} finit au plus tard
+  au début du fondu (\ctl{FADE}) de \ctl{LENGTH} : un kick court se tient aussi, et au relâchement
+  il ne reste que le fondu.
 \item \ctl{GLIDE} : la queue tenue glisse de \ctl{GLIDE} demi-tons, linéairement, en
   \ctl{GLIDE TIME} depuis le début de la queue ; la glissade s'arrête au relâchement et la hauteur
   reste là pendant la chute.

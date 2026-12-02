@@ -31,7 +31,8 @@
  *     has been held since the start of the tail (tailStartSamples), 0 without a sustain;
  *     times 2^(bend / 12), the bend following setBend() with a time constant of 5 ms;
  *     computed every 8 internal samples (21 us) and interpolated linearly in between;
- *     amplitude (te): raised cosine over Attack, 1 during Hold (and the sustain), then
+ *     amplitude (te): raised cosine over Attack, 1 during Hold (and the sustain; Attack + Hold
+ *     ends at the latest where the fade-out of Length starts, holdSamples), then
  *     exponential, -60 dB after Decay
  *   punch (t), if Punch level is above its minimum: sine or triangle (naive: its harmonics above
  *     fi / 2 fold back, < -60 dB in the band kept for a 10 kHz triangle), its frequency
@@ -46,7 +47,7 @@
  *     at min(18 kHz, 0.4 x host rate) (4th order), scaled so that its peak is Click level
  *   out low cut (2nd order high-pass), Output gain, soft clipper (linear to -3 dBFS, tanh
  *     shoulder to 0 dBFS) if Clipper, fade-out (te) over the last Fade ms of Length (raised
- *     cosine; zero after Length)
+ *     cosine; zero after Length; Length is at least Attack + Fade, lengthSamples)
  *   Release (live, Sustain on, above its minimum): at the note-off of a held tail, the decay
  *     takes Release (time to -60 dB) instead of Decay, and the rest of Length and Fade are
  *     stretched by Release / Decay (the end of the kick stays where it was on the envelope); a
@@ -369,19 +370,37 @@ public:
     }
 
     // length of the kick without sustain, host samples (the output lasts latency() more)
-    static long lengthSamples(const float* const p, const double fs)
+    // Length, at least Attack + Fade (Hold, and a sustain, end before the fade-out starts)
+    static long lengthSamples(const float* const p, const double fs, unsigned factor = 0)
     {
-        return std::max(1L, std::lround(p[kParamLength] * 1e-3 * fs));
+        if (factor == 0)
+            factor = oversamplingFor(fs);
+        const double fi = fs * factor;
+        const long af = std::lround(p[kParamAttack] * 1e-3 * fi) + std::max(1L, std::lround(p[kParamFade] * 1e-3 * fi));
+        return std::max(std::max(1L, std::lround(p[kParamLength] * 1e-3 * fs)), (af + static_cast<long>(factor) - 1) / static_cast<long>(factor));
+    }
+
+    // Hold actually played, internal samples: Attack + Hold ends at the latest where the fade-out of
+    // Length starts (a sustain holds the tail at full level before the end of the kick)
+    static long holdSamples(const float* const p, const double fs, unsigned factor = 0)
+    {
+        if (factor == 0)
+            factor = oversamplingFor(fs);
+        const double fi = fs * factor;
+        const long length = lengthSamples(p, fs, factor) * static_cast<long>(factor);
+        const long fade = std::min(length, std::max(1L, std::lround(p[kParamFade] * 1e-3 * fi)));
+        const long attack = std::lround(p[kParamAttack] * 1e-3 * fi);
+        return std::min(std::lround(p[kParamHold] * 1e-3 * fi), std::max(0L, length - fade - attack));
     }
 
     // where the live tail takes over, host samples: first multiple of 0.5 ms where the pitch is within
-    // a semitone of the note, at the latest at the end of Attack + Hold
+    // a semitone of the note, at the latest at the end of Attack + Hold (holdSamples)
     static long tailStartSamples(const float* const p, const double noteHz, const double fs, unsigned factor = 0)
     {
         if (factor == 0)
             factor = oversamplingFor(fs);
         const double fi = fs * factor;
-        const long ah = (std::lround(p[kParamAttack] * 1e-3 * fi) + std::lround(p[kParamHold] * 1e-3 * fi)) / factor;
+        const long ah = (std::lround(p[kParamAttack] * 1e-3 * fi) + holdSamples(p, fs, factor)) / factor;
         const double semitone = std::pow(2.0, 1.0 / 12.0);
         for (long k = 0; k < ah; k += std::max(1L, std::lround(0.0005 * fs)))
         {
@@ -425,9 +444,9 @@ public:
         fMax = 0.45 * fFi;
 
         fAttack = std::lround(fP[kParamAttack] * 1e-3 * fFi);
-        fHold = std::lround(fP[kParamHold] * 1e-3 * fFi);
+        fHold = holdSamples(fP, fs, factor);
         fDDecay = std::exp(-std::log(1000.0) / (fP[kParamDecay] * 1e-3 * fFi));
-        fLength = lengthSamples(fP, fs) * static_cast<long>(factor);
+        fLength = lengthSamples(fP, fs, factor) * static_cast<long>(factor);
         fFade = std::min(fLength, std::max(1L, std::lround(fP[kParamFade] * 1e-3 * fFi)));
 
         fSweep = fP[kParamSweepGain] > 1e-3f;
@@ -919,7 +938,7 @@ static inline void renderKick(const float* const p, const double noteHz, const d
     v.start(q, noteHz, fs, factor);
     v.release();
     const long d = v.latency();
-    out.assign(KickVoice::lengthSamples(p, fs) + d + 2, 0.0f);
+    out.assign(KickVoice::lengthSamples(p, fs, v.factor()) + d + 2, 0.0f);
     v.process(out.data(), static_cast<long>(out.size()));
     if (compensate)
         out.erase(out.begin(), out.begin() + d);
@@ -943,8 +962,10 @@ static inline void renderKickAndTail(const float* const p, const double noteHz, 
     q[kParamMode] = kModeLive;
     KickVoice v;
     v.start(q, noteHz, fs, factor);
-    r.tailStart = KickVoice::tailStartSamples(q, noteHz, fs, v.factor());
-    r.samples.assign(KickVoice::lengthSamples(p, fs) + v.latency() + 2, 0.0f);
+    r.samples.assign(KickVoice::lengthSamples(p, fs, v.factor()) + v.latency() + 2, 0.0f);
+    // a Length shorter than the head: the whole kick is in the buffer (the tail never plays)
+    r.tailStart = std::min(KickVoice::tailStartSamples(q, noteHz, fs, v.factor()),
+                           static_cast<long>(r.samples.size()));
     v.process(r.samples.data(), r.tailStart);
     r.tail = v;
     v.release();   // before the end of Hold: the kick without sustain

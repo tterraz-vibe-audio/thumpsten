@@ -199,6 +199,34 @@ int main()
         check(same(y, placed(r, 500, total, 64.0f / 127.0f)), "velocity 64, preset " + std::to_string(pr));
     }
 
+    // 1b. Length shorter than the head (start of the live tail): the cache held the tail start past
+    // the end of its buffer (written and read out of bounds, Rendered mode too); the kick is the
+    // rendered one, or that of a live voice with a sustain (Hold ends where the fade-out starts)
+    for (const int pr : { 0, 1, 2 })
+        for (const float mode : { 0.0f, 1.0f })
+            for (const float sustain : { 0.0f, 1.0f })
+            {
+                thumpstenApplyPreset(pr, p);
+                p[kParamLength] = kThumpstenParams[kParamLength].min;
+                p[kParamMode] = mode;
+                p[kParamSustain] = sustain;
+                renderKick(p, midiToHz(kNote), kFs, r, false);
+                const long total = static_cast<long>(r.size()) + 3000;
+                KickPlayer pl;
+                pl.setRate(kFs);
+                setAll(pl, p);
+                play(pl, { { 5, KickPlayer::kNoteOn, kNote, 127 } }, 100);
+                pl.serviceWorker(0.0);
+                play(pl, { { 0, KickPlayer::kAllSoundOff, 0, 0 } }, 1000);
+                const long held = total / 2;
+                const std::vector<float> y = play(pl, { { 1000, KickPlayer::kNoteOn, kNote, 127 },
+                                                        { 1000 + held, KickPlayer::kNoteOff, kNote, 0 } }, total);
+                const std::vector<float> ref = mode > 0.5f && sustain > 0.5f
+                    ? voiceRef(p, kNote, 1000, total, { { held, 0, 0 } }) : placed(r, 1000, total);
+                check(same(y, ref), "short length, cached, preset " + std::to_string(pr)
+                      + (mode > 0.5f ? ", live" : ", rendered") + (sustain > 0.5f ? ", sustain" : ""));
+            }
+
     // 2. live mode, sustain
     for (const int pr : { 1, 2 })
     {

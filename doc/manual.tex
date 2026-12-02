@@ -210,9 +210,9 @@ even glide to the ear), figure~\ref{fig:pitch}.
 \toprule
 Knob & Range & Default & Role \\ \midrule
 \ctl{ATTACK} & 0 -- 200\,ms & 0.5\,ms & rise of the level (raised cosine); 0: instant \\
-\ctl{HOLD} & 0 -- 1,000\,ms & 150\,ms & full level: the body of the tail \\
+\ctl{HOLD} & 0 -- 1,000\,ms & 150\,ms & full level: the body of the tail; at most up to the fade-out \\
 \ctl{DECAY} & 10 -- 3,000\,ms & 300\,ms & exponential fall to $-60$\dB \\
-\ctl{LENGTH} & 50 -- 3,000\,ms & 450\,ms & length of the kick \\
+\ctl{LENGTH} & 50 -- 3,000\,ms & 450\,ms & length of the kick, at least \ctl{ATTACK} + \ctl{FADE} \\
 \ctl{FADE} & 1 -- 100\,ms & 10\,ms & fade-out, before \ctl{LENGTH} \\ \bottomrule
 \end{tabularx}
 
@@ -375,7 +375,9 @@ same samples. In Live mode:
 \item \ctl{SUSTAIN}: past \ctl{HOLD}, the tail stays at full level as long as the key is held;
   the fall (\ctl{RELEASE}, or \ctl{DECAY} at its minimum) and the rest of \ctl{LENGTH} start at
   the note-off. Released before the end of
-  \ctl{HOLD}, the key gives the usual kick.
+  \ctl{HOLD}, the key gives the usual kick. \ctl{HOLD} ends at the latest where the
+  fade-out (\ctl{FADE}) of \ctl{LENGTH} starts: a short kick is held too, and only the fade-out is
+  left at the note-off.
 \item \ctl{GLIDE}: the held tail glides by \ctl{GLIDE} semitones, linearly, in \ctl{GLIDE TIME}
   from the start of the tail; the glide stops at the note-off and the pitch stays there during the
   decay.

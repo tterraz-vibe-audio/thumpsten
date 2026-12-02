@@ -457,6 +457,66 @@ int main()
             }
         }
 
+    // 11b. Length shorter than the head: the tail start stays in the buffer (it was past its end)
+    for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+    {
+        thumpstenApplyPreset(pr, p);
+        p[kParamLength] = kThumpstenParams[kParamLength].min;
+        RenderedKick rk;
+        renderKickAndTail(p, f1, 48000, rk);
+        std::vector<float> r;
+        renderKick(p, f1, 48000, r, false);
+        check(rk.tailStart <= static_cast<long>(rk.samples.size()) && rk.samples == r,
+              fmt("short length: tail start %g in the buffer, preset %g", rk.tailStart, pr));
+    }
+
+    // 11c. Length shorter than Attack + Hold + Fade: Hold ends where the fade-out starts, so the
+    // sustain holds the tail; the kick released at once is the rendered one
+    for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+    {
+        thumpstenApplyPreset(pr, p);
+        p[kParamLength] = 100.0f;
+        p[kParamFade] = 10.0f;
+        const long fadeStart = std::lround((100.0 - 10.0) * 1e-3 * 48000);
+        const long ah = std::lround(p[kParamAttack] * 1e-3 * 48000) + KickVoice::holdSamples(p, 48000) / KickVoice::oversamplingFor(48000);
+        check(std::labs(ah - fadeStart) <= 1 || ah < fadeStart, fmt("end of hold %g <= start of the fade %g, preset %g", ah, fadeStart, pr));
+        std::vector<float> r;
+        renderKick(p, f1, 48000, r, false);
+        check(sameKick(live(p, f1, 48000, 0, 37, true), r), fmt("short length, released at once == rendered, preset %g", pr));
+        const std::vector<float> held = live(p, f1, 48000, 24000, 37, true);   // 500 ms
+        double peak = 0.0, late = 0.0;
+        for (const float x : held)
+            peak = std::max(peak, static_cast<double>(std::fabs(x)));
+        for (long i = 19200; i < 21600; ++i)   // 400-450 ms, the key down
+            late = std::max(late, static_cast<double>(std::fabs(held[i])));
+        check(held.size() > 24000 && late > 0.1 * peak,
+              fmt("short length, sustain holds: %g dB at 400 ms, preset %g", 20.0 * std::log10(late / peak + 1e-30), pr));
+    }
+
+    // 11d. Length shorter than Attack + Fade: the kick lasts Attack + Fade, the sustain holds it at
+    // full level (the attack ends before the fade-out starts)
+    for (const float fade : { 10.0f, 100.0f })
+    {
+        thumpstenDefaults(p);
+        p[kParamAttack] = 100.0f;
+        p[kParamLength] = 50.0f;
+        p[kParamFade] = fade;
+        const double fs = 48000;
+        const unsigned factor = KickVoice::oversamplingFor(fs);
+        const long af = std::lround(100e-3 * fs * factor) + std::lround(fade * 1e-3 * fs * factor);
+        check(KickVoice::lengthSamples(p, fs) == (af + factor - 1) / factor && KickVoice::holdSamples(p, fs) == 0,
+              fmt("length %g = attack + fade, fade %g", KickVoice::lengthSamples(p, fs), fade));
+        std::vector<float> r;
+        renderKick(p, f1, fs, r, false);
+        check(static_cast<long>(r.size()) == KickVoice::lengthSamples(p, fs) + KickVoice::latencyFor(fs) + 2,
+              fmt("rendered kick of attack + fade, fade %g", fade));
+        const std::vector<float> held = live(p, f1, fs, 24000, 37, true);
+        const int d = KickVoice::latencyFor(fs);
+        const double r1 = rms(held, d + 6000, d + 9600), r2 = rms(held, d + 19200, d + 22800);
+        check(std::fabs(20.0 * std::log10(r2 / r1)) < 1.0,
+              fmt("sustain at full level after the attack: %g then %g, fade %g", r1, r2, fade));
+    }
+
     // 12. bend
     {
         thumpstenApplyPreset(1, p);   // Euphoric

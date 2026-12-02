@@ -97,7 +97,16 @@ dur à 0 dBFS après la décimation (dépassement des filtres seulement).
   - **Sustain** : passé Attack + Hold, la queue reste à plein niveau tant que la touche est tenue (le
     temps de l'enveloppe s'arrête : Decay et le reste de Length partent au relâchement ; chute
     de hauteur, balayage et clic suivent le temps réel). Note relâchée avant la fin de Hold : le kick
-    ordinaire.
+    ordinaire. **Hold borné** (décision du 2026-12-02, tous modes) : Attack + Hold finit au plus tard
+    au début du fondu de Length (`holdSamples`), si bien que Sustain tient aussi un kick court ; au
+    relâchement ne reste que le fondu (étiré par Release / Decay). Kicks changés : ceux dont
+    Length < Attack + Hold + Fade (la chute part au début du fondu ; Default à Length 100 ms : écart
+    -29 dB du pic dans les 5 derniers ms ; Fade 50 ms : -14 dB) ; préréglages identiques au bit.
+    **Length réelle au moins Attack + Fade** (décision du 2026-12-02, `lengthSamples`) : la montée
+    va au bout et Sustain tient toujours à plein niveau ; kicks changés : Length < Attack + Fade
+    (Attack 100, Length 50, Fade 10 : 50 → 110 ms). Avant le 2026-12-02, une
+    Length plus courte que le début de la queue écrivait hors du tampon et faisait planter l'hôte,
+    en Rendered aussi (le cache se prépare en Live) ; le début de la queue est borné au tampon.
   - **Release** (ms, 10-3000, **Sustain seulement**, demande de l'utilisateur du 2026-12-02) : au
     relâchement d'une queue tenue, la chute jusqu'à -60 dB prend Release au lieu de Decay, et le
     reste de Length et Fade sont étirés par Release / Decay (`endSustain`, une fois ; la position
