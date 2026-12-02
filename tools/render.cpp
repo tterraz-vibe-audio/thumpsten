@@ -1,0 +1,181 @@
+/*
+ * Thumpsten - renders a kick into a WAV file (32-bit float, mono), outside the plugin.
+ *
+ *   render [-p PRESET] [-n NOTE] [-r RATE] [-f FACTOR] [-s HELD] [-b ST@MS] [symbol=value ...] out.wav
+ *   render -l          list of the parameters (symbol, range, default) and of the presets
+ *
+ * Without -s nor -b: the rendered mode (the kick whole).  Otherwise the live mode as the plugin
+ * plays it: head pre-rendered, live tail; -s HELD: Sustain on, the key held HELD ms; -b ST@MS:
+ * bend of ST semitones from MS ms on (repeatable: -b 12@600 -b 0@900).  Latency removed.
+ * PRESET: name or number (default: Default); NOTE: MIDI note (default 29, F1 = 43.65 Hz);
+ * RATE: Hz (default 48000); FACTOR: oversampling forced (default: the engine's choice).
+ * Prints the render time, the peak and the length.
+ *
+ * Copyright (C) 2026 Thumpsten authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#include "KickEngine.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+using namespace thumpsten;
+
+static bool writeWav(const char* const path, const std::vector<float>& x, const unsigned rate)
+{
+    FILE* const f = std::fopen(path, "wb");
+    if (!f)
+        return false;
+    const uint32_t data = static_cast<uint32_t>(x.size() * 4);
+    auto u32 = [f](uint32_t v) { unsigned char b[4] = { (unsigned char)v, (unsigned char)(v >> 8),
+                                  (unsigned char)(v >> 16), (unsigned char)(v >> 24) }; std::fwrite(b, 1, 4, f); };
+    auto u16 = [f](unsigned v) { unsigned char b[2] = { (unsigned char)v, (unsigned char)(v >> 8) };
+                                 std::fwrite(b, 1, 2, f); };
+    std::fwrite("RIFF", 1, 4, f); u32(36 + data); std::fwrite("WAVE", 1, 4, f);
+    std::fwrite("fmt ", 1, 4, f); u32(16); u16(3); u16(1); u32(rate); u32(rate * 4); u16(4); u16(32);
+    std::fwrite("data", 1, 4, f); u32(data);
+    for (const float v : x)
+    {
+        uint32_t b;
+        std::memcpy(&b, &v, 4);
+        u32(b);
+    }
+    return std::fclose(f) == 0;
+}
+
+static void list()
+{
+    std::printf("Parameters (symbol, min, max, default, unit):\n");
+    for (int i = 0; i < kParamCount; ++i)
+    {
+        const ThumpstenParamInfo& q = kThumpstenParams[i];
+        std::printf("  %-12s %9g %9g %9g %s\n", q.symbol, q.min, q.max, q.def, q.unit);
+    }
+    std::printf("Shapes: 0 Off, 1 Soft, 2 Hard, 3 Fold, 4 Asym\nPresets:\n");
+    for (int i = 0; i < kThumpstenPresetCount; ++i)
+        std::printf("  %d %s\n", i, kThumpstenPresets[i].name);
+}
+
+int main(int argc, char** argv)
+{
+    int preset = 0;
+    double note = 29.0, rate = 48000.0;
+    unsigned factor = 0;
+    double held = -1.0;
+    std::vector<std::pair<double, double>> bends;   // (ms, semitones)
+    const char* outPath = nullptr;
+    std::vector<std::pair<int, float>> overrides;
+
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string a = argv[i];
+        if (a == "-l")
+        {
+            list();
+            return 0;
+        }
+        if ((a == "-p" || a == "-n" || a == "-r" || a == "-f" || a == "-s" || a == "-b") && i + 1 < argc)
+        {
+            const char* const v = argv[++i];
+            if (a == "-p")
+            {
+                preset = -1;
+                for (int k = 0; k < kThumpstenPresetCount; ++k)
+                    if (std::strcmp(kThumpstenPresets[k].name, v) == 0 || std::to_string(k) == v)
+                        preset = k;
+                if (preset < 0)
+                {
+                    std::fprintf(stderr, "unknown preset: %s\n", v);
+                    return 1;
+                }
+            }
+            else if (a == "-n")
+                note = std::atof(v);
+            else if (a == "-r")
+                rate = std::atof(v);
+            else if (a == "-s")
+                held = std::atof(v);
+            else if (a == "-b")
+            {
+                const char* const at = std::strchr(v, '@');
+                bends.push_back({ at ? std::atof(at + 1) : 0.0, std::atof(v) });
+            }
+            else
+                factor = static_cast<unsigned>(std::atoi(v));
+            continue;
+        }
+        const size_t eq = a.find('=');
+        if (eq != std::string::npos)
+        {
+            const int id = thumpstenFindParam(a.substr(0, eq).c_str());
+            if (id < 0)
+            {
+                std::fprintf(stderr, "unknown parameter: %s (render -l)\n", a.substr(0, eq).c_str());
+                return 1;
+            }
+            const ThumpstenParamInfo& q = kThumpstenParams[id];
+            const float v = std::strtof(a.c_str() + eq + 1, nullptr);
+            overrides.push_back({ id, std::max(q.min, std::min(q.max, v)) });
+            continue;
+        }
+        outPath = argv[i];
+    }
+    if (!outPath)
+    {
+        std::fprintf(stderr, "usage: render [-p PRESET] [-n NOTE] [-r RATE] [-f FACTOR] [-s HELD] "
+                             "[symbol=value ...] out.wav  |  render -l\n");
+        return 1;
+    }
+
+    float p[kParamCount];
+    thumpstenApplyPreset(preset, p);
+    for (const auto& o : overrides)
+        p[o.first] = o.second;
+
+    std::vector<float> out;
+    const auto t0 = std::chrono::steady_clock::now();
+    if (held < 0.0 && bends.empty())
+        renderKick(p, midiToHz(note), rate, out, true, factor);
+    else
+    {
+        p[kParamSustain] = held >= 0.0 ? 1.0f : 0.0f;
+        RenderedKick rk;
+        renderKickAndTail(p, midiToHz(note), rate, rk, factor);
+        out.assign(rk.samples.begin(), rk.samples.begin() + rk.tailStart);
+        KickVoice v = rk.tail;
+        const long lat = v.latency();
+        const long nHeld = std::lround(std::max(0.0, held) * 1e-3 * rate) + lat;
+        long done = rk.tailStart;
+        float buf[64];
+        while (v.active())
+        {
+            if (done >= nHeld)
+                v.release();
+            for (const auto& b : bends)   // bends are given in kick time: the output is late by lat
+                if (done >= std::lround(b.first * 1e-3 * rate) + lat)
+                    v.setBend(b.second);
+            v.process(buf, 64);
+            out.insert(out.end(), buf, buf + 64);
+            done += 64;
+        }
+        std::printf("tail live from %.1f ms\n", 1000.0 * (rk.tailStart - lat) / rate);
+        out.erase(out.begin(), out.begin() + lat);
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+
+    float peak = 0.0f;
+    for (const float v : out)
+        peak = std::max(peak, std::fabs(v));
+    if (!writeWav(outPath, out, static_cast<unsigned>(rate)))
+    {
+        std::fprintf(stderr, "cannot write %s\n", outPath);
+        return 1;
+    }
+    std::printf("%s: preset %s, note %g (%.2f Hz), %g Hz x%u, %.0f ms, peak %.2f dBFS, render %.1f ms\n",
+                outPath, kThumpstenPresets[preset].name, note, midiToHz(note) * std::pow(2.0, p[kParamTune] / 12.0),
+                rate, factor ? factor : KickVoice::oversamplingFor(rate), out.size() * 1000.0 / rate, 20.0 * std::log10(std::max(peak, 1e-9f)), ms);
+    return 0;
+}

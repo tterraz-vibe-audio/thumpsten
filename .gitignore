@@ -1,0 +1,3 @@
+# compilations, binaires et exemples WAV (refaits par build.sh et tools/render)
+build*/
+__pycache__/

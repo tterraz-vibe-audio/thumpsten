@@ -1,0 +1,208 @@
+/*
+ * Thumpsten - parameters and factory presets shared by the engine, the plugin, the UI, the
+ * tests and the tools.
+ *
+ * Copyright (C) 2026 Thumpsten authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#ifndef THUMPSTEN_PARAMS_HPP_INCLUDED
+#define THUMPSTEN_PARAMS_HPP_INCLUDED
+
+#include <cstring>
+
+// All values in physical units (dB, Hz, ms, semitones, %).
+enum ThumpstenParam {
+    // click: short noise burst, band-passed, added after the distortion
+    kParamClickLevel = 0,  // peak level of the click, dBFS (minimum = off)
+    kParamClickDecay,      // decay time constant of the click, ms
+    kParamClickTone,       // centre of its band-pass, Hz
+    // pitch of the oscillator (a sine): start -> note (MIDI note + Tune), then the glide
+    kParamTune,            // offset of the tail from the MIDI note, semitones
+    kParamPitchStart,      // frequency at t = 0, Hz
+    kParamPitchTime,       // time constant of the fall to the note, ms
+    kParamPitchCurve,      // shape of the fall: 0 % exponential in Hz (fast), 100 % in octaves
+    kParamGlide,           // pitch change of the tail over the whole length, semitones
+    // amplitude of the oscillator, before the distortion
+    kParamAttack,          // rise, ms (raised cosine)
+    kParamHold,            // full level, ms
+    kParamDecay,           // then exponential fall, time to -60 dB, ms
+    kParamLength,          // length of the kick, ms
+    kParamFade,            // fade-out at the end of the length, ms
+    // distortion stage 1: shaper, then low cut, peak, high cut
+    kParamShape1,          // 0 off, 1 soft (tanh), 2 hard clip, 3 fold (sine), 4 asymmetric
+    kParamDrive1,          // gain into the shaper, dB
+    kParamLowCut1,         // Hz (minimum = off)
+    kParamPeakFreq1,       // Hz
+    kParamPeakGain1,       // dB (0 = off)
+    kParamPeakQ1,
+    kParamHighCut1,        // Hz (maximum = off)
+    // resonant sweep, between stage 1 and stage 2: a peak whose frequency falls from Start to End
+    kParamSweepGain,       // dB (0 = off)
+    kParamSweepStart,      // Hz
+    kParamSweepEnd,        // Hz
+    kParamSweepTime,       // time constant, ms
+    kParamSweepQ,
+    // distortion stage 2
+    kParamShape2, kParamDrive2, kParamLowCut2, kParamPeakFreq2, kParamPeakGain2, kParamPeakQ2,
+    kParamHighCut2,
+    // distortion stage 3
+    kParamShape3, kParamDrive3, kParamLowCut3, kParamPeakFreq3, kParamPeakGain3, kParamPeakQ3,
+    kParamHighCut3,
+    // output
+    kParamOutLowCut,       // final high-pass (removes the DC of the asymmetric shaper), Hz
+    kParamOutput,          // gain before the clipper, dB
+    kParamClipper,         // soft clipper to 0 dBFS (0/1)
+    // playing
+    kParamMode,            // 0 rendered: the kick is computed whole in advance, then replayed (note-off
+                           // ignored, almost no CPU); 1 live: computed while it plays (sustain possible)
+    kParamSustain,         // live only (0/1): past Hold, the tail stays at full level while the key is
+                           // down; decay, glide and the rest of the length start at the note-off
+    kParamBend,            // live only: pitch bend of the tail, semitones (smoothed, 5 ms), for automation
+                           // (and the pitch wheel); the head of the kick is pre-rendered, unbent
+    kParamCount
+};
+
+static const int kStageParamCount = kParamHighCut1 - kParamShape1 + 1;   // 7
+
+enum ThumpstenShape { kShapeOff = 0, kShapeSoft, kShapeHard, kShapeFold, kShapeAsym, kShapeCount };
+
+static const char* const kShapeNames[kShapeCount] = { "Off", "Soft", "Hard", "Fold", "Asym" };
+
+struct ThumpstenParamInfo {
+    const char* symbol;   // stable identifier (host, presets, tools)
+    const char* name;     // shown
+    const char* unit;
+    float min, max, def;
+    bool integer;
+};
+
+static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
+    { "click_level",  "Click level",  "dB", -60.0f,     6.0f,   -12.0f, false },
+    { "click_decay",  "Click decay",  "ms",   0.2f,    20.0f,     2.0f, false },
+    { "click_tone",   "Click tone",   "Hz", 200.0f, 16000.0f,  4000.0f, false },
+    { "tune",         "Tune",         "st", -24.0f,    24.0f,     0.0f, false },
+    { "pitch_start",  "Pitch start",  "Hz", 100.0f, 10000.0f,  2500.0f, false },
+    { "pitch_time",   "Pitch time",   "ms",   1.0f,   200.0f,    20.0f, false },
+    { "pitch_curve",  "Pitch curve",  "%",    0.0f,   100.0f,    60.0f, false },
+    { "glide",        "Glide",        "st", -24.0f,    12.0f,     0.0f, false },
+    { "attack",       "Attack",       "ms",   0.0f,    20.0f,     0.5f, false },
+    { "hold",         "Hold",         "ms",   0.0f,  1000.0f,   150.0f, false },
+    { "decay",        "Decay",        "ms",  10.0f,  2000.0f,   300.0f, false },
+    { "length",       "Length",       "ms",  50.0f,  2000.0f,   450.0f, false },
+    { "fade",         "Fade",         "ms",   1.0f,   100.0f,    10.0f, false },
+    { "shape1",       "Shape 1",      "",     0.0f,     4.0f,     1.0f, true  },
+    { "drive1",       "Drive 1",      "dB",   0.0f,    48.0f,    18.0f, false },
+    { "low_cut1",     "Low cut 1",    "Hz",  10.0f,  1000.0f,    10.0f, false },
+    { "peak_freq1",   "Peak freq 1",  "Hz",  40.0f, 10000.0f,   120.0f, false },
+    { "peak_gain1",   "Peak gain 1",  "dB", -24.0f,    24.0f,     0.0f, false },
+    { "peak_q1",      "Peak Q 1",     "",     0.3f,    10.0f,     1.0f, false },
+    { "high_cut1",    "High cut 1",   "Hz", 500.0f, 20000.0f, 20000.0f, false },
+    { "sweep_gain",   "Sweep gain",   "dB",   0.0f,    24.0f,     0.0f, false },
+    { "sweep_start",  "Sweep start",  "Hz", 100.0f, 10000.0f,  3000.0f, false },
+    { "sweep_end",    "Sweep end",    "Hz",  40.0f, 10000.0f,   300.0f, false },
+    { "sweep_time",   "Sweep time",   "ms",   1.0f,  1000.0f,   100.0f, false },
+    { "sweep_q",      "Sweep Q",      "",     0.5f,    20.0f,     5.0f, false },
+    { "shape2",       "Shape 2",      "",     0.0f,     4.0f,     2.0f, true  },
+    { "drive2",       "Drive 2",      "dB",   0.0f,    48.0f,     6.0f, false },
+    { "low_cut2",     "Low cut 2",    "Hz",  10.0f,  1000.0f,    10.0f, false },
+    { "peak_freq2",   "Peak freq 2",  "Hz",  40.0f, 10000.0f,  1500.0f, false },
+    { "peak_gain2",   "Peak gain 2",  "dB", -24.0f,    24.0f,     0.0f, false },
+    { "peak_q2",      "Peak Q 2",     "",     0.3f,    10.0f,     1.0f, false },
+    { "high_cut2",    "High cut 2",   "Hz", 500.0f, 20000.0f, 20000.0f, false },
+    { "shape3",       "Shape 3",      "",     0.0f,     4.0f,     0.0f, true  },
+    { "drive3",       "Drive 3",      "dB",   0.0f,    48.0f,     0.0f, false },
+    { "low_cut3",     "Low cut 3",    "Hz",  10.0f,  1000.0f,    10.0f, false },
+    { "peak_freq3",   "Peak freq 3",  "Hz",  40.0f, 10000.0f,  3000.0f, false },
+    { "peak_gain3",   "Peak gain 3",  "dB", -24.0f,    24.0f,     0.0f, false },
+    { "peak_q3",      "Peak Q 3",     "",     0.3f,    10.0f,     1.0f, false },
+    { "high_cut3",    "High cut 3",   "Hz", 500.0f, 20000.0f, 20000.0f, false },
+    { "out_low_cut",  "Out low cut",  "Hz",  10.0f,   200.0f,    25.0f, false },
+    { "output",       "Output",       "dB", -24.0f,    12.0f,     0.0f, false },
+    { "clipper",      "Clipper",      "",     0.0f,     1.0f,     1.0f, true  },
+    { "mode",         "Mode",         "",     0.0f,     1.0f,     0.0f, true  },
+    { "sustain",      "Sustain",      "",     0.0f,     1.0f,     0.0f, true  },
+    { "bend",         "Bend",         "st", -24.0f,    24.0f,     0.0f, false },
+};
+
+enum ThumpstenMode { kModeRendered = 0, kModeLive };
+
+static inline void thumpstenDefaults(float* const p)
+{
+    for (int i = 0; i < kParamCount; ++i)
+        p[i] = kThumpstenParams[i].def;
+}
+
+static inline int thumpstenFindParam(const char* const symbol)
+{
+    for (int i = 0; i < kParamCount; ++i)
+        if (std::strcmp(kThumpstenParams[i].symbol, symbol) == 0)
+            return i;
+    return -1;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Factory presets: defaults + the settings given.  Set from recipes and measures, NOT by ear yet.
+
+struct ThumpstenSetting { int param; float value; };
+
+struct ThumpstenPreset {
+    const char* name;
+    ThumpstenSetting settings[24];   // terminated by { -1, 0 }
+};
+
+static const ThumpstenPreset kThumpstenPresets[] = {
+    { "Default", { { -1, 0 } } },
+    // clean pitched tail, marked tok, two soft stages, mids scooped
+    { "Euphoric", {
+        { kParamPitchStart, 2500 }, { kParamPitchTime, 18 }, { kParamGlide, -1 },
+        { kParamHold, 160 }, { kParamDecay, 300 }, { kParamLength, 450 },
+        { kParamShape1, kShapeSoft }, { kParamDrive1, 18 }, { kParamPeakFreq1, 110 },
+        { kParamPeakGain1, 4 }, { kParamPeakQ1, 1 },
+        { kParamShape2, kShapeSoft }, { kParamDrive2, 9 }, { kParamPeakFreq2, 1200 },
+        { kParamPeakGain2, -6 }, { kParamPeakQ2, 1.2f }, { kParamHighCut2, 12000 },
+        { -1, 0 } } },
+    // hard clipping, resonant sweep, fold: harsher tail
+    { "Raw", {
+        { kParamPitchStart, 3000 }, { kParamPitchTime, 14 }, { kParamGlide, -3 },
+        { kParamHold, 180 }, { kParamDecay, 280 }, { kParamLength, 470 },
+        { kParamShape1, kShapeHard }, { kParamDrive1, 24 }, { kParamPeakFreq1, 700 },
+        { kParamPeakGain1, 6 }, { kParamPeakQ1, 2 },
+        { kParamSweepGain, 12 }, { kParamSweepStart, 4000 }, { kParamSweepEnd, 400 },
+        { kParamSweepTime, 80 }, { kParamSweepQ, 6 },
+        { kParamShape2, kShapeFold }, { kParamDrive2, 12 },
+        { kParamShape3, kShapeHard }, { kParamDrive3, 6 }, { kParamHighCut3, 10000 },
+        { -1, 0 } } },
+    // gabber: one very hot soft stage, a bright hard one, shorter
+    { "Hardcore", {
+        { kParamPitchStart, 1200 }, { kParamPitchTime, 35 }, { kParamPitchCurve, 40 },
+        { kParamHold, 80 }, { kParamDecay, 220 }, { kParamLength, 350 },
+        { kParamShape1, kShapeSoft }, { kParamDrive1, 30 },
+        { kParamShape2, kShapeHard }, { kParamDrive2, 12 }, { kParamPeakFreq2, 2500 },
+        { kParamPeakGain2, 4 },
+        { -1, 0 } } },
+    // short, punchy, little tail
+    { "Tok", {
+        { kParamClickLevel, -8 }, { kParamPitchStart, 4000 }, { kParamPitchTime, 8 },
+        { kParamHold, 30 }, { kParamDecay, 120 }, { kParamLength, 250 },
+        { kParamShape1, kShapeSoft }, { kParamDrive1, 12 },
+        { kParamShape2, kShapeOff },
+        { -1, 0 } } },
+    // almost clean sine kick
+    { "Clean sub", {
+        { kParamClickLevel, -60 }, { kParamPitchStart, 800 }, { kParamPitchTime, 30 },
+        { kParamHold, 100 }, { kParamDecay, 400 }, { kParamLength, 500 },
+        { kParamShape1, kShapeSoft }, { kParamDrive1, 3 },
+        { kParamShape2, kShapeOff },
+        { -1, 0 } } },
+};
+
+static const int kThumpstenPresetCount = sizeof(kThumpstenPresets) / sizeof(kThumpstenPresets[0]);
+
+static inline void thumpstenApplyPreset(const int index, float* const p)
+{
+    thumpstenDefaults(p);
+    for (const ThumpstenSetting* s = kThumpstenPresets[index].settings; s->param >= 0; ++s)
+        p[s->param] = s->value;
+}
+
+#endif

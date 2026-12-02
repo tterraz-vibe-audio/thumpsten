@@ -1,0 +1,712 @@
+/*
+ * Thumpsten - the kick engine: one voice, computed sample by sample.
+ *
+ * Copyright (C) 2026 Thumpsten authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The same voice serves both modes of the plugin (parameter Mode):
+ *   rendered: renderKick() runs the voice to its end into a buffer, the plugin replays it;
+ *   live:     renderKickAndTail() also keeps a copy of the voice where the tail starts
+ *             (tailStartSamples: the pitch is within a semitone of the note, at the latest at the
+ *             end of Hold); the plugin replays the head from the buffer, then runs the copy while
+ *             it plays: note-off (release()) ends a sustain, setBend() bends the tail.
+ * Without sustain and bend both give the same samples, to the bit, and the head + live tail the
+ * same samples as a voice live from the start (tests/test_engine.cpp).
+ *
+ * The voice runs at F times the host rate (F = 8 at 44.1 and 48 kHz, 4 at 88.2 and 96 kHz, 2 at
+ * 176.4 and 192 kHz: internal rate fi >= 352.8 kHz), then comes back to the host rate through
+ * half-band FIR filters (linear phase, causal): the distortion does not fold back (aliasing).
+ * Latency (integer host samples, latency()): 57 at 44.1 and 48 kHz, 55 at 88.2 and 96 kHz,
+ * 47 at 176.4 and 192 kHz (~1.2, 0.6, 0.25 ms).
+ *
+ * Chain, at the internal rate; t = real time, te = time of the envelope (t, except that te stops
+ * while a sustain holds the tail: live mode, Sustain on, key down, past Attack + Hold):
+ *   oscillator: sine, frequency falling from Pitch start to the note
+ *       g = exp(-t / Pitch time),  fe = note * 2^(Tune / 12) * 2^(Glide * te / Length / 12)
+ *       f = exp((1 - c) ln(fe + (start - fe) g) + c ln(fe (start / fe)^g)),  c = Pitch curve
+ *     times 2^(bend / 12), the bend following setBend() with a time constant of 5 ms;
+ *     computed every 8 internal samples (21 us) and interpolated linearly in between;
+ *     amplitude (te): raised cosine over Attack, 1 during Hold (and the sustain), then
+ *     exponential, -60 dB after Decay
+ *   stage 1: shaper(Drive * x), then low cut, peak, high cut (RBJ biquads); Off: bypassed
+ *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
+ *   stage 2, stage 3: as stage 1
+ *   + click (t): white noise * exp(-t / Click decay), band-passed at Click tone (Q 0.7), low-passed
+ *     at min(18 kHz, 0.4 x host rate) (4th order), scaled so that its peak is Click level
+ *   out low cut (2nd order high-pass), Output gain, soft clipper (linear to -3 dBFS, tanh
+ *     shoulder to 0 dBFS) if Clipper, fade-out (te) over the last Fade ms of Length (raised
+ *     cosine; zero after Length)
+ * then decimation to the host rate and, with Clipper, a hard ceiling at 0 dBFS (only the small
+ * overshoot of the decimation filters).
+ *
+ * Deterministic (fixed seed).  start() and process() do not allocate (start() runs the click
+ * generator once when its settings change, <= 1 ms).
+ */
+#ifndef THUMPSTEN_KICK_ENGINE_HPP_INCLUDED
+#define THUMPSTEN_KICK_ENGINE_HPP_INCLUDED
+
+#include "ThumpstenParams.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+#if defined(__SSE__) || defined(_M_X64)
+# include <xmmintrin.h>
+# define THUMPSTEN_HAS_SSE 1
+#endif
+
+#ifndef M_PI
+# define M_PI 3.14159265358979323846
+#endif
+
+// start() and process() are never inlined: with -ffast-math (DPF's options) the compiler may
+// round an inlined copy differently at each call site; one compiled body keeps the rendered and
+// the live modes identical to the bit.
+#if defined(_MSC_VER)
+# define THUMPSTEN_NOINLINE __declspec(noinline)
+#else
+# define THUMPSTEN_NOINLINE __attribute__((noinline))
+#endif
+
+namespace thumpsten {
+
+static inline double midiToHz(const double note)
+{
+    return 440.0 * std::pow(2.0, (note - 69.0) / 12.0);
+}
+
+static inline double dbToGain(const double db)
+{
+    return std::pow(10.0, db / 20.0);
+}
+
+// flush denormals to zero for the lifetime of the object (x86 SSE), then restore the caller's mode
+class DenormalGuard
+{
+public:
+#ifdef THUMPSTEN_HAS_SSE
+    DenormalGuard() : fCsr(_mm_getcsr()) { _mm_setcsr(fCsr | 0x8040); }
+    ~DenormalGuard() { _mm_setcsr(fCsr); }
+private:
+    unsigned fCsr;
+#endif
+};
+
+// ------------------------------------------------------------------------------------------------
+// RBJ biquads (Audio EQ Cookbook), transposed direct form II, double precision
+
+struct Biquad
+{
+    double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+    double z1 = 0.0, z2 = 0.0;
+    bool active = false;
+
+    double process(const double x)
+    {
+        const double y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+
+    void set(const double nb0, const double nb1, const double nb2,
+             const double a0, const double na1, const double na2)
+    {
+        b0 = nb0 / a0; b1 = nb1 / a0; b2 = nb2 / a0; a1 = na1 / a0; a2 = na2 / a0;
+        active = true;
+    }
+
+    void lowPass(const double f, const double q, const double fs)
+    {
+        const double w = 2.0 * M_PI * f / fs, c = std::cos(w), al = std::sin(w) / (2.0 * q);
+        set((1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0, 1.0 + al, -2.0 * c, 1.0 - al);
+    }
+
+    void highPass(const double f, const double q, const double fs)
+    {
+        const double w = 2.0 * M_PI * f / fs, c = std::cos(w), al = std::sin(w) / (2.0 * q);
+        set((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + al, -2.0 * c, 1.0 - al);
+    }
+
+    // constant 0 dB peak gain
+    void bandPass(const double f, const double q, const double fs)
+    {
+        const double w = 2.0 * M_PI * f / fs, c = std::cos(w), al = std::sin(w) / (2.0 * q);
+        set(al, 0.0, -al, 1.0 + al, -2.0 * c, 1.0 - al);
+    }
+
+    // coefficients only: keeps the state (swept filter)
+    void peak(const double f, const double gainDb, const double q, const double fs)
+    {
+        const double a = std::pow(10.0, gainDb / 40.0);
+        const double w = 2.0 * M_PI * f / fs, c = std::cos(w), al = std::sin(w) / (2.0 * q);
+        set(1.0 + al * a, -2.0 * c, 1.0 - al * a, 1.0 + al / a, -2.0 * c, 1.0 - al / a);
+    }
+};
+
+// ------------------------------------------------------------------------------------------------
+// tanh through one exp: 2.7x faster than std::tanh (glibc), same value within ~2e-16 (rounding)
+
+static inline double tanhFast(const double x)
+{
+    return 1.0 - 2.0 / (std::exp(2.0 * x) + 1.0);
+}
+
+// Shapers: output within [-1, 1]
+static inline double shapeSample(const int shape, const double x)
+{
+    switch (shape)
+    {
+    case kShapeSoft:
+        return tanhFast(x);
+    case kShapeHard:
+        return std::max(-1.0, std::min(1.0, x));
+    case kShapeFold:
+        return std::sin(0.5 * M_PI * x);   // smooth wave folder
+    case kShapeAsym:
+    {
+        // biased tanh: even harmonics (and a DC, removed by the low cuts)
+        const double bias = 0.3, tb = std::tanh(bias);
+        return (tanhFast(x + bias) - tb) / (1.0 + tb);
+    }
+    default:
+        return x;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Half-band decimation by 2, causal FIR (linear phase): Kaiser windowed sinc, beta 10 (~100 dB);
+// Taps = 4j + 3, so that the taps at even non-zero offsets from the centre are zero.  Delay:
+// (Taps - 1) / 2 samples at its input rate.  Taps by input rate (the band kept is [0, 20 kHz] at
+// the host rate): 2x: 191 (transition ~3 kHz around the host Nyquist frequency), 4x: 63, 8x and
+// 16x: 31.
+
+template <int Taps>
+class HalfbandStage
+{
+public:
+    static_assert(Taps % 4 == 3, "half-band: odd centre, only one non-zero odd tap");
+    static const int kCenter = (Taps - 1) / 2;
+    static const int kHalf = (kCenter + 1) / 2;   // non-zero taps on one side
+
+    struct Coefficients
+    {
+        double mid;
+        double side[kHalf];   // offsets 1, 3, ..., kCenter (the same on both sides)
+
+        Coefficients()
+        {
+            const double beta = 10.0;
+            double h[Taps], sum = 0.0;
+            for (int n = 0; n < Taps; ++n)
+            {
+                const double t = (n - kCenter) * 0.5;
+                const double sinc = t == 0.0 ? 1.0 : std::sin(M_PI * t) / (M_PI * t);
+                const double r = (n - kCenter) / static_cast<double>(kCenter);
+                h[n] = sinc * besselI0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / besselI0(beta);
+                sum += h[n];
+            }
+            mid = h[kCenter] / sum;
+            for (int j = 0; j < kHalf; ++j)
+                side[j] = h[kCenter + 2 * j + 1] / sum;
+        }
+
+        static double besselI0(const double x)
+        {
+            double s = 1.0, term = 1.0;
+            for (int k = 1; k < 60; ++k)
+            {
+                term *= (x / (2.0 * k)) * (x / (2.0 * k));
+                s += term;
+            }
+            return s;
+        }
+    };
+
+    static const Coefficients& coefficients()
+    {
+        static const Coefficients c;
+        return c;
+    }
+
+    void reset()
+    {
+        std::memset(fBuf, 0, sizeof(fBuf));
+        fPos = 0;
+    }
+
+    // two input samples -> one output sample, delayed by kCenter input samples
+    double process(const double a, const double b)
+    {
+        const Coefficients& c = coefficients();
+        push(a);
+        const double* const u = fBuf + fPos;   // u[j]: sample j ago
+        double y = c.mid * u[kCenter];
+        for (int j = 0; j < kHalf; ++j)
+            y += c.side[j] * (u[kCenter - 2 * j - 1] + u[kCenter + 2 * j + 1]);
+        push(b);
+        return y;
+    }
+
+private:
+    void push(const double x)
+    {
+        fPos = fPos == 0 ? Taps - 1 : fPos - 1;
+        fBuf[fPos] = fBuf[fPos + Taps] = x;
+    }
+
+    double fBuf[2 * Taps];
+    int fPos = 0;
+};
+
+class Decimator
+{
+public:
+    static const unsigned kMaxFactor = 16;
+
+    void setFactor(const unsigned f) { fFactor = f; reset(); }
+
+    void reset()
+    {
+        fS16.reset(); fS8.reset(); fS4.reset(); fS2.reset();
+    }
+
+    // latency, host samples (fractional)
+    static double latency(const unsigned f)
+    {
+        double d = 0.0;
+        for (unsigned r = f; r >= 2; r /= 2)
+        {
+            const int c = r == 2 ? HalfbandStage<191>::kCenter : r == 4 ? HalfbandStage<63>::kCenter
+                                                                        : HalfbandStage<31>::kCenter;
+            d += static_cast<double>(c) / r;
+        }
+        return d;
+    }
+
+    // F internal samples -> one host sample; in is used as work space
+    double process(double* const in)
+    {
+        unsigned n = fFactor;
+        while (n >= 2)
+        {
+            for (unsigned i = 0; i < n / 2; ++i)
+            {
+                const double a = in[2 * i], b = in[2 * i + 1];
+                in[i] = n == 2 ? fS2.process(a, b) : n == 4 ? fS4.process(a, b)
+                      : n == 8 ? fS8.process(a, b) : fS16.process(a, b);
+            }
+            n /= 2;
+        }
+        return in[0];
+    }
+
+private:
+    unsigned fFactor = 1;
+    HalfbandStage<31> fS16, fS8;
+    HalfbandStage<63> fS4;
+    HalfbandStage<191> fS2;
+};
+
+// ------------------------------------------------------------------------------------------------
+
+class KickVoice
+{
+public:
+    static constexpr double kMinInternalRate = 352800.0;
+
+    // smallest power of two F with fs * F >= 352.8 kHz
+    static unsigned oversamplingFor(const double fs)
+    {
+        unsigned f = 1;
+        while (fs * f < kMinInternalRate * 0.999 && f < Decimator::kMaxFactor)
+            f *= 2;
+        return f;
+    }
+
+    // integer latency of the voice, host samples
+    static int latencyFor(const double fs, unsigned factor = 0)
+    {
+        if (factor == 0)
+            factor = oversamplingFor(fs);
+        return static_cast<int>(Decimator::latency(factor));
+    }
+
+    // length of the kick without sustain, host samples (the output lasts latency() more)
+    static long lengthSamples(const float* const p, const double fs)
+    {
+        return std::max(1L, std::lround(p[kParamLength] * 1e-3 * fs));
+    }
+
+    // where the live tail takes over, host samples: first multiple of 0.5 ms where the pitch is within
+    // a semitone of the note (glide included), at the latest at the end of Attack + Hold
+    static long tailStartSamples(const float* const p, const double noteHz, const double fs, unsigned factor = 0)
+    {
+        if (factor == 0)
+            factor = oversamplingFor(fs);
+        const double fi = fs * factor;
+        const long ah = (std::lround(p[kParamAttack] * 1e-3 * fi) + std::lround(p[kParamHold] * 1e-3 * fi)) / factor;
+        const double semitone = std::pow(2.0, 1.0 / 12.0);
+        for (long k = 0; k < ah; k += std::max(1L, std::lround(0.0005 * fs)))
+        {
+            const double t = k / fs;
+            const double fe = noteHz * std::pow(2.0, p[kParamTune] / 12.0)
+                            * std::pow(2.0, p[kParamGlide] * t / (p[kParamLength] * 1e-3) / 12.0);
+            const double f = oscillatorFrequency(p, noteHz, t);
+            if (f <= fe * semitone && f >= fe / semitone)
+                return k;
+        }
+        return ah;
+    }
+
+    // frequency of the oscillator at time t (s), without sustain nor bend (display, tests)
+    static double oscillatorFrequency(const float* const p, const double noteHz, const double t)
+    {
+        const double fe = noteHz * std::pow(2.0, p[kParamTune] / 12.0)
+                        * std::pow(2.0, p[kParamGlide] * t / (p[kParamLength] * 1e-3) / 12.0);
+        const double g = std::exp(-t / (p[kParamPitchTime] * 1e-3));
+        return pitchBlend(p[kParamPitchStart], fe, g, p[kParamPitchCurve] * 0.01);
+    }
+
+    // starts a note; p: kParamCount values (copied); noteHz: the MIDI note (Tune is added);
+    // factor 0: oversamplingFor(fs).  The gate is open: release() closes it.
+    THUMPSTEN_NOINLINE void start(const float* const p, const double noteHz, const double fs, unsigned factor = 0)
+    {
+        std::memcpy(fP, p, sizeof(fP));
+        if (factor == 0)
+            factor = oversamplingFor(fs);
+        fFactor = factor;
+        fFi = fs * factor;
+        fDec.setFactor(factor);
+        fLatency = latencyFor(fs, factor);
+
+        static const int kFirst[3] = { kParamShape1, kParamShape2, kParamShape3 };
+        for (int s = 0; s < 3; ++s)
+            fStage[s].setup(fP + kFirst[s], fFi);
+
+        fStartHz = fP[kParamPitchStart];
+        fCurve = fP[kParamPitchCurve] * 0.01;
+        fTauPitch = fP[kParamPitchTime] * 1e-3;
+        fBase = noteHz * std::pow(2.0, fP[kParamTune] / 12.0);
+        fKg = std::log(2.0) * fP[kParamGlide] / 12.0 / (fP[kParamLength] * 1e-3);
+        fMax = 0.45 * fFi;
+
+        fAttack = std::lround(fP[kParamAttack] * 1e-3 * fFi);
+        fHold = std::lround(fP[kParamHold] * 1e-3 * fFi);
+        fDDecay = std::exp(-std::log(1000.0) / (fP[kParamDecay] * 1e-3 * fFi));
+        fLength = lengthSamples(fP, fs) * static_cast<long>(factor);
+        fFade = std::min(fLength, std::max(1L, std::lround(fP[kParamFade] * 1e-3 * fFi)));
+
+        fSweep = fP[kParamSweepGain] > 1e-3f;
+        fSwEnd = fP[kParamSweepEnd];
+        fSwRatio = std::log(fP[kParamSweepStart] / fSwEnd);
+        fDsw = std::exp(-1.0 / (fP[kParamSweepTime] * 1e-3 * fFi));
+        fSw = Biquad();
+        fGs = 1.0;
+
+        setupClick();
+        fOutHp = Biquad();
+        fOutHp.highPass(fP[kParamOutLowCut], M_SQRT1_2, fFi);
+        fGain = dbToGain(fP[kParamOutput]);
+        fClip = fP[kParamClipper] > 0.5f;
+        fSustain = fP[kParamMode] > 0.5f && fP[kParamSustain] > 0.5f;
+
+        fI = 0; fTe = 0; fPhase = 0.0; fDecay = 1.0;
+        fBendTarget = fBendCur = 0.0;
+        fBendMul = 1.0;
+        fBendK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
+        fF = 0.0; fDf = 0.0; fFNext = frequencyAt(0, 0);
+        fGate = true;
+        fTailOut = 0;
+        fActive = true;
+    }
+
+    void release() { fGate = false; }
+    void setBend(const double semitones) { fBendTarget = semitones; }
+    bool active() const { return fActive; }
+    unsigned factor() const { return fFactor; }
+    int latency() const { return fLatency; }
+
+    // writes n host samples (zeros once the voice has ended)
+    THUMPSTEN_NOINLINE void process(float* const out, const long n)
+    {
+        const DenormalGuard guard;
+        double work[Decimator::kMaxFactor];
+        for (long k = 0; k < n; ++k)
+        {
+            if (!fActive)
+            {
+                out[k] = 0.0f;
+                continue;
+            }
+            for (unsigned j = 0; j < fFactor; ++j)
+                work[j] = internalSample();
+            double y = fDec.process(work);
+            if (fClip)
+                y = std::max(-1.0, std::min(1.0, y));
+            out[k] = static_cast<float>(y);
+            if (fTe >= fLength && ++fTailOut > fLatency + 1)
+                fActive = false;   // the decimation filters are flushed
+        }
+    }
+
+private:
+    static double pitchBlend(const double fs0, const double fe, const double g, const double c)
+    {
+        const double lnLin = std::log(fe + (fs0 - fe) * g);
+        const double lnLog = std::log(fe) + g * std::log(fs0 / fe);
+        return std::exp((1.0 - c) * lnLin + c * lnLog);
+    }
+
+    struct Stage
+    {
+        int shape = kShapeOff;
+        double gain = 1.0;
+        Biquad low, peak, high;
+
+        // s: shape, drive, low cut, peak freq, peak gain, peak Q, high cut
+        void setup(const float* const s, const double fi)
+        {
+            shape = static_cast<int>(std::lround(s[0]));
+            gain = dbToGain(s[1]);
+            low = Biquad(); peak = Biquad(); high = Biquad();
+            if (s[2] > kThumpstenParams[kParamLowCut1].min)
+                low.highPass(s[2], M_SQRT1_2, fi);
+            if (std::fabs(s[4]) > 1e-3)
+                peak.peak(s[3], s[4], s[5], fi);
+            if (s[6] < kThumpstenParams[kParamHighCut1].max)
+                high.lowPass(s[6], M_SQRT1_2, fi);
+        }
+
+        double process(double x)
+        {
+            if (shape == kShapeOff)
+                return x;
+            x = shapeSample(shape, gain * x);
+            if (low.active)
+                x = low.process(x);
+            if (peak.active)
+                x = peak.process(x);
+            if (high.active)
+                x = high.process(x);
+            return x;
+        }
+    };
+
+    // i: real time, te: envelope time (internal samples)
+    double frequencyAt(const long i, const long te) const
+    {
+        const double fe = fBase * std::exp(fKg * te / fFi);
+        const double g = std::exp(-i / fFi / fTauPitch);
+        // fall over: the blend is fe itself (relative gap < 1e-9)
+        const double f = g * std::fabs(std::log(fStartHz / fe)) < 1e-9 ? fe : pitchBlend(fStartHz, fe, g, fCurve);
+        return std::min(fMax, f * fBendMul);
+    }
+
+    void setupClick()
+    {
+        fClickOn = fP[kParamClickLevel] > kThumpstenParams[kParamClickLevel].min + 1e-3f;
+        if (!fClickOn)
+            return;
+        const double tau = fP[kParamClickDecay] * 1e-3;
+        fClickLen = static_cast<long>(std::ceil(tau * 14.0 * fFi)) + 1;   // -120 dB
+        fClickD = std::exp(-1.0 / (tau * fFi));
+        const double tone = std::min(0.45 * fFi, static_cast<double>(fP[kParamClickTone]));
+        fClickLp = std::min(18000.0, 0.4 * fFi / fFactor);
+        // peak of the burst: computed once per (decay, tone, rate)
+        if (tau != fClickKeyTau || tone != fClickKeyTone || fFi != fClickKeyFi || fClickLp != fClickKeyLp)
+        {
+            clickReset(tone);
+            double peak = 0.0;
+            for (long i = 0; i < fClickLen; ++i)
+                peak = std::max(peak, std::fabs(clickSample()));
+            fClickPeak = peak;
+            fClickKeyTau = tau; fClickKeyTone = tone; fClickKeyFi = fFi; fClickKeyLp = fClickLp;
+        }
+        clickReset(tone);
+        fClickGain = fClickPeak > 0.0 ? dbToGain(fP[kParamClickLevel]) / fClickPeak : 0.0;
+    }
+
+    void clickReset(const double tone)
+    {
+        fClickBp = Biquad();
+        fClickBp.bandPass(tone, 0.7, fFi);
+        // 4th-order Butterworth low-pass: the click stays in the host band (its peak is the one heard)
+        fClickLp1 = Biquad();
+        fClickLp1.lowPass(fClickLp, 0.54119610014619698, fFi);
+        fClickLp2 = Biquad();
+        fClickLp2.lowPass(fClickLp, 1.3065629648763766, fFi);
+        fRng = 0x7468756d70737465ULL;   // fixed seed: the same click every time
+        fClickE = 1.0;
+    }
+
+    double clickSample()
+    {
+        // SplitMix64 -> uniform in [-1, 1)
+        uint64_t z = (fRng += 0x9e3779b97f4a7c15ULL);
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        z ^= z >> 31;
+        const double u = static_cast<double>(z >> 11) * (2.0 / 9007199254740992.0) - 1.0;
+        const double c = fClickLp2.process(fClickLp1.process(fClickBp.process(u * fClickE)));
+        fClickE *= fClickD;
+        return c;
+    }
+
+    double internalSample()
+    {
+        if (fTe >= fLength)
+        {
+            ++fI;
+            return 0.0;
+        }
+        const bool sustaining = fSustain && fGate && fTe >= fAttack + fHold;
+
+        if ((fI & 7) == 0)
+        {
+            fF = fFNext;
+            if (fBendCur != fBendTarget)
+            {
+                fBendCur += (fBendTarget - fBendCur) * fBendK;
+                if (std::fabs(fBendTarget - fBendCur) < 1e-6)
+                    fBendCur = fBendTarget;
+                fBendMul = std::exp2(fBendCur / 12.0);
+            }
+            fFNext = frequencyAt(fI + 8, sustaining ? fTe : fTe + 8);
+            fDf = (fFNext - fF) / 8.0;
+        }
+
+        double a;
+        if (fTe < fAttack)
+            a = 0.5 - 0.5 * std::cos(M_PI * fTe / fAttack);
+        else if (fTe < fAttack + fHold || sustaining)
+            a = 1.0;
+        else
+        {
+            a = fDecay;
+            fDecay *= fDDecay;
+        }
+
+        double x = a * std::sin(fPhase);
+        fPhase += 2.0 * M_PI * fF / fFi;
+        if (fPhase >= 2.0 * M_PI)
+            fPhase -= 2.0 * M_PI;
+        fF += fDf;
+
+        x = fStage[0].process(x);
+        if (fSweep)
+        {
+            if ((fI & 7) == 0)
+                fSw.peak(std::min(fMax, fSwEnd * std::exp(fSwRatio * fGs)), fP[kParamSweepGain],
+                         fP[kParamSweepQ], fFi);
+            x = fSw.process(x);
+            fGs *= fDsw;
+        }
+        x = fStage[1].process(x);
+        x = fStage[2].process(x);
+
+        if (fClickOn && fI < fClickLen)
+            x += fClickGain * clickSample();
+
+        x = fGain * fOutHp.process(x);
+        if (fClip)
+        {
+            const double t = 0.70794578438413791, r = 1.0 - t;   // -3 dBFS
+            const double m = std::fabs(x);
+            if (m > t)
+            {
+                const double y = t + r * tanhFast((m - t) / r);
+                x = x < 0.0 ? -y : y;
+            }
+        }
+        const long fadeStart = fLength - fFade;
+        if (fTe >= fadeStart)
+            x *= 0.5 * (1.0 + std::cos(M_PI * (fTe - fadeStart + 1) / fFade));
+
+        ++fI;
+        if (!sustaining)
+            ++fTe;
+        return x;
+    }
+
+    float fP[kParamCount] = {};
+    unsigned fFactor = 1;
+    double fFi = 384000.0;
+    int fLatency = 0;
+    Decimator fDec;
+    Stage fStage[3];
+
+    double fStartHz = 0, fCurve = 0, fTauPitch = 1, fBase = 0, fKg = 0, fMax = 0;
+    long fAttack = 0, fHold = 0, fLength = 0, fFade = 1;
+    double fDDecay = 0;
+    bool fSweep = false;
+    double fSwEnd = 0, fSwRatio = 0, fDsw = 0, fGs = 0;
+    Biquad fSw, fOutHp;
+    double fGain = 1;
+    bool fClip = false, fSustain = false;
+
+    bool fClickOn = false;
+    long fClickLen = 0;
+    double fClickD = 0, fClickE = 0, fClickGain = 0, fClickPeak = 0;
+    double fClickLp = 0;
+    double fClickKeyTau = -1, fClickKeyTone = -1, fClickKeyFi = -1, fClickKeyLp = -1;
+    Biquad fClickBp, fClickLp1, fClickLp2;
+    uint64_t fRng = 0;
+
+    long fI = 0, fTe = 0, fTailOut = 0;
+    double fPhase = 0, fDecay = 1, fF = 0, fDf = 0, fFNext = 0;
+    double fBendTarget = 0, fBendCur = 0, fBendMul = 1, fBendK = 0;
+    bool fGate = false, fActive = false;
+};
+
+// Rendered mode: the whole kick, note-off ignored, until the voice ends (Length + latency + 2
+// samples).  compensate: drop the latency (display, WAV export: the kick starts at sample 0);
+// otherwise the samples are those of a live voice from its start, latency included (what the
+// plugin replays).
+static inline void renderKick(const float* const p, const double noteHz, const double fs,
+                              std::vector<float>& out, const bool compensate, const unsigned factor = 0)
+{
+    KickVoice v;
+    float q[kParamCount];
+    std::memcpy(q, p, sizeof(q));
+    q[kParamSustain] = 0.0f;
+    v.start(q, noteHz, fs, factor);
+    v.release();
+    const long d = v.latency();
+    out.assign(KickVoice::lengthSamples(p, fs) + d + 2, 0.0f);
+    v.process(out.data(), static_cast<long>(out.size()));
+    if (compensate)
+        out.erase(out.begin(), out.begin() + d);
+}
+
+// Live mode: the same samples as renderKick (compensate false), the position where the live tail
+// takes over and the voice at that position (gate open; Sustain as in p).  The plugin replays
+// samples[0, tailStart), then copies `tail`, calls release() if the key is already up, and runs it.
+struct RenderedKick
+{
+    std::vector<float> samples;
+    long tailStart = 0;
+    KickVoice tail;
+};
+
+static inline void renderKickAndTail(const float* const p, const double noteHz, const double fs,
+                                     RenderedKick& r, const unsigned factor = 0)
+{
+    float q[kParamCount];
+    std::memcpy(q, p, sizeof(q));
+    q[kParamMode] = kModeLive;
+    KickVoice v;
+    v.start(q, noteHz, fs, factor);
+    r.tailStart = KickVoice::tailStartSamples(q, noteHz, fs, v.factor());
+    r.samples.assign(KickVoice::lengthSamples(p, fs) + v.latency() + 2, 0.0f);
+    v.process(r.samples.data(), r.tailStart);
+    r.tail = v;
+    v.release();   // before the end of Hold: the kick without sustain
+    v.process(r.samples.data() + r.tailStart, static_cast<long>(r.samples.size()) - r.tailStart);
+}
+
+} // namespace thumpsten
+
+#endif

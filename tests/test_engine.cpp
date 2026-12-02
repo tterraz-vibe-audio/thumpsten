@@ -1,0 +1,479 @@
+/*
+ * Thumpsten - tests of the kick engine (native build, see ../build.sh; built twice: strict
+ * options, and those DPF gives the plugin, -O3 -ffast-math).
+ *
+ * Copyright (C) 2026 Thumpsten authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ *  1. Latency: 57 samples at 44.1 and 48 kHz, 55 at 96 kHz, 47 at 192 kHz.
+ *  2. Determinism: two renders are identical to the bit.
+ *  3. Rendered == live: a live voice without sustain (note-off anywhere, odd blocks) gives the
+ *     samples of the rendered kick, to the bit; with Sustain on and the note-off before the end
+ *     of Hold, too.
+ *  4. Pitch of the tail = note * 2^(Tune / 12) within 0.05 % (clean) and 0.1 % (distorted), by
+ *     zero crossings; start of the fall near Pitch start; Glide -12 halves the frequency along
+ *     the length (1 %).
+ *  5. Aliasing: steady tail, hard clip +30 dB, note ~F1 at 48 kHz: the energy away from the
+ *     harmonics of the note (exact measure, see inharmonicDb) is <= -90 dB of the total with
+ *     the oversampling, and at least 30 dB more without it (F = 1).
+ *  6. Sustain: the tail keeps its level and pitch while the key is down; after the note-off the
+ *     kick lasts Length - Attack - Hold more, then the output is zero.
+ *  7. Presets, at 44.1, 48, 96, 192 kHz: finite, peak <= 0 dBFS (clipper on), no DC, last sample
+ *     of the fade ~ 0.
+ *  8. Rate: the level envelope of a preset at 96 kHz matches that at 48 kHz (0.5 dB).
+ *  9. Click: peak of the click alone == Click level (0.5 dB).
+ * 10. FPU mode of the caller restored after process().
+ * 11. Head pre-rendered + live tail (renderKickAndTail) == a voice live from the start, to the
+ *     bit, with and without sustain, note-off before and after the start of the tail; its
+ *     samples == renderKick.  Tail start: within Attack + Hold, pitch within a semitone there.
+ * 12. Bend of the live tail: +12 / -12 semitones double / halve the frequency (0.2 %), reached
+ *     in ~5 ms; setBend(0) changes nothing (to the bit).
+ */
+#include "KickEngine.hpp"
+
+#include <complex>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+using namespace thumpsten;
+
+static int gFailures = 0, gChecks = 0;
+
+static void check(const bool ok, const std::string& what)
+{
+    ++gChecks;
+    if (!ok)
+    {
+        ++gFailures;
+        std::printf("FAIL %s\n", what.c_str());
+    }
+}
+
+static std::string fmt(const char* f, double a, double b = 0.0, double c = 0.0)
+{
+    char s[256];
+    std::snprintf(s, sizeof(s), f, a, b, c);
+    return s;
+}
+
+static void defaults(float* p) { thumpstenDefaults(p); }
+
+// clean sine kick: no stage, no click, no clipper
+static void clean(float* p)
+{
+    defaults(p);
+    p[kParamShape1] = kShapeOff;
+    p[kParamShape2] = kShapeOff;
+    p[kParamClickLevel] = -60.0f;
+    p[kParamClipper] = 0.0f;
+}
+
+// mean frequency between t0 and t1 (s), rising zero crossings with sub-sample positions
+static double zcFrequency(const std::vector<float>& x, const double fs, const double t0, const double t1)
+{
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    const long a = static_cast<long>(t0 * fs), b = std::min<long>(static_cast<long>(t1 * fs), x.size() - 1);
+    for (long i = a; i < b; ++i)
+        if (x[i] < 0.0f && x[i + 1] >= 0.0f)
+        {
+            const double pos = i + x[i] / (static_cast<double>(x[i]) - x[i + 1]);
+            if (first < 0.0)
+                first = pos;
+            else
+                ++count;
+            last = pos;
+        }
+    return count > 0 ? count * fs / (last - first) : 0.0;
+}
+
+static double rms(const std::vector<float>& x, const long a, const long b)
+{
+    double s = 0.0;
+    for (long i = a; i < b; ++i)
+        s += static_cast<double>(x[i]) * x[i];
+    return std::sqrt(s / std::max(1L, b - a));
+}
+
+static void fft(std::vector<std::complex<double>>& a)
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i)
+    {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j)
+            std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1)
+    {
+        const std::complex<double> w = std::polar(1.0, -2.0 * M_PI / len);
+        for (size_t i = 0; i < n; i += len)
+        {
+            std::complex<double> wk = 1.0;
+            for (size_t k = 0; k < len / 2; ++k)
+            {
+                const std::complex<double> u = a[i + k], v = a[i + k + len / 2] * wk;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+                wk *= w;
+            }
+        }
+    }
+}
+
+// energy away from the harmonics / total, dB.  The note is f0 = fs * kCycles / kN: exactly
+// kCycles periods in kN samples, so that with a rectangular window the harmonics fall exactly on
+// the bins multiple of kCycles, and aliases (at |k f0 - m fs|, bins |kCycles k - kN m|) on the
+// others, except when m is a multiple of 15: an exact measure, no leakage.  Up to 20 kHz only:
+// the transition band of the decimation (22.4-25.6 kHz at 48 kHz) lets a little through, folded
+// above 22 kHz.
+static const size_t kN = 65536, kCycles = 60;
+
+static double inharmonicDb(const std::vector<float>& x, const long start)
+{
+    std::vector<std::complex<double>> a(kN);
+    for (size_t i = 0; i < kN; ++i)
+        a[i] = x[start + i];
+    fft(a);
+    double total = 0.0, off = 0.0;
+    for (size_t k = 1; k < kN * 20000 / 48000; ++k)
+    {
+        const double e = std::norm(a[k]);
+        total += e;
+        if (k % kCycles != 0)
+            off += e;
+    }
+    return 10.0 * std::log10(off / total);
+}
+
+// the same samples, the longer one only followed by zeros (outputs cut in blocks of different sizes)
+static bool sameKick(const std::vector<float>& a, const std::vector<float>& b)
+{
+    const size_t n = std::min(a.size(), b.size());
+    if (std::memcmp(a.data(), b.data(), n * sizeof(float)) != 0)
+        return false;
+    const std::vector<float>& l = a.size() > b.size() ? a : b;
+    for (size_t i = n; i < l.size(); ++i)
+        if (l[i] != 0.0f)
+            return false;
+    return true;
+}
+
+// live voice: key held for `held` host samples (counted from the start), blocks of `block`
+static std::vector<float> live(const float* p, const double hz, const double fs, const long held,
+                               const int block, const bool sustain)
+{
+    float q[kParamCount];
+    std::memcpy(q, p, sizeof(q));
+    q[kParamMode] = kModeLive;
+    q[kParamSustain] = sustain ? 1.0f : 0.0f;
+    KickVoice v;
+    v.start(q, hz, fs);
+    std::vector<float> out;
+    std::vector<float> buf(block);
+    long done = 0;
+    while (v.active())
+    {
+        // note-off exactly at `held`: split the block there
+        long n = block;
+        if (done < held && done + n > held)
+            n = held - done;
+        if (done >= held)
+            v.release();
+        v.process(buf.data(), n);
+        out.insert(out.end(), buf.begin(), buf.begin() + n);
+        done += n;
+    }
+    return out;
+}
+
+int main()
+{
+    const double f1 = midiToHz(29.0);   // F1, 43.65 Hz
+    float p[kParamCount];
+
+    // 1. latency
+    check(KickVoice::latencyFor(44100) == 57 && KickVoice::latencyFor(48000) == 57,
+          fmt("latency 44.1/48 kHz: %g %g", KickVoice::latencyFor(44100), KickVoice::latencyFor(48000)));
+    check(KickVoice::latencyFor(96000) == 55, fmt("latency 96 kHz: %g", KickVoice::latencyFor(96000)));
+    check(KickVoice::latencyFor(192000) == 47, fmt("latency 192 kHz: %g", KickVoice::latencyFor(192000)));
+
+    // 2. determinism
+    for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+    {
+        thumpstenApplyPreset(pr, p);
+        std::vector<float> a, b;
+        renderKick(p, f1, 48000, a, false);
+        renderKick(p, f1, 48000, b, false);
+        check(a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * 4) == 0,
+              std::string("determinism, preset ") + kThumpstenPresets[pr].name);
+    }
+
+    // 3. rendered == live
+    for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+    {
+        thumpstenApplyPreset(pr, p);
+        std::vector<float> r;
+        renderKick(p, f1, 48000, r, false);
+        const long len = static_cast<long>(r.size());
+        for (const long held : { 1L, 4800L, len / 2, len + 1000 })
+        {
+            const std::vector<float> l = live(p, f1, 48000, held, 37, false);
+            const bool same = l.size() >= r.size() && std::memcmp(l.data(), r.data(), r.size() * 4) == 0;
+            bool zeros = true;
+            for (size_t i = r.size(); i < l.size(); ++i)
+                zeros = zeros && l[i] == 0.0f;
+            check(same && zeros, fmt("rendered == live without sustain, preset %g, note-off %g", pr, held));
+        }
+        // sustain, note-off before the end of Hold: the same kick
+        const long early = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * 48000) / 2;
+        const std::vector<float> s = live(p, f1, 48000, early, 64, true);
+        check(s.size() >= r.size() && std::memcmp(s.data(), r.data(), r.size() * 4) == 0,
+              fmt("sustain released within Hold == rendered, preset %g", pr));
+    }
+
+    // 4. pitch
+    for (const double tune : { 0.0, 7.0, -5.0 })
+    {
+        clean(p);
+        p[kParamTune] = static_cast<float>(tune);
+        p[kParamPitchTime] = 5.0f;
+        p[kParamHold] = 600.0f;
+        p[kParamLength] = 800.0f;
+        std::vector<float> x;
+        renderKick(p, f1, 48000, x, true);
+        const double want = f1 * std::pow(2.0, tune / 12.0);
+        const double got = zcFrequency(x, 48000, 0.15, 0.55);
+        check(std::fabs(got / want - 1.0) < 5e-4, fmt("clean tail, tune %g: %g Hz, want %g", tune, got, want));
+        // distorted: soft then hard (monotonic shapers keep the zero crossings)
+        p[kParamShape1] = kShapeSoft;
+        p[kParamDrive1] = 24.0f;
+        p[kParamShape2] = kShapeHard;
+        p[kParamDrive2] = 12.0f;
+        p[kParamClipper] = 1.0f;
+        renderKick(p, f1, 48000, x, true);
+        const double gd = zcFrequency(x, 48000, 0.15, 0.55);
+        check(std::fabs(gd / want - 1.0) < 1e-3, fmt("distorted tail, tune %g: %g Hz, want %g", tune, gd, want));
+    }
+    {
+        clean(p);
+        p[kParamPitchStart] = 3000.0f;
+        p[kParamPitchTime] = 30.0f;
+        std::vector<float> x;
+        renderKick(p, f1, 48000, x, true);
+        const double got = zcFrequency(x, 48000, 0.0, 0.002);
+        const double want = KickVoice::oscillatorFrequency(p, f1, 0.001);
+        check(std::fabs(got / want - 1.0) < 0.05, fmt("start of the fall: %g Hz, want %g", got, want));
+        // glide: -12 semitones over the length
+        clean(p);
+        p[kParamPitchTime] = 2.0f;
+        p[kParamGlide] = -12.0f;
+        p[kParamHold] = 1000.0f;
+        p[kParamLength] = 1000.0f;
+        renderKick(p, 200.0, 48000, x, true);
+        for (const double t : { 0.3, 0.6, 0.85 })
+        {
+            const double g = zcFrequency(x, 48000, t - 0.02, t + 0.02);
+            const double w = 200.0 * std::pow(2.0, -t);
+            check(std::fabs(g / w - 1.0) < 0.01, fmt("glide at %g s: %g Hz, want %g", t, g, w));
+        }
+    }
+
+    // 5. aliasing
+    {
+        const double f0 = 48000.0 * kCycles / kN;   // 43.95 Hz
+        clean(p);
+        p[kParamPitchTime] = 1.0f;
+        p[kParamHold] = 1700.0f;
+        p[kParamLength] = 1900.0f;
+        p[kParamShape1] = kShapeHard;
+        p[kParamDrive1] = 30.0f;
+        std::vector<float> x8, x1;
+        renderKick(p, f0, 48000, x8, true);
+        renderKick(p, f0, 48000, x1, true, 1);
+        const long start = 9600;   // 200 ms: pitch fall and filters settled
+        const double a8 = inharmonicDb(x8, start), a1 = inharmonicDb(x1, start);
+        std::printf("aliasing (inharmonic energy): x8 %.1f dB, x1 %.1f dB\n", a8, a1);
+        check(a8 <= -90.0, fmt("aliasing with oversampling: %g dB", a8));
+        check(a1 - a8 >= 30.0, fmt("aliasing x1 %g dB vs x8 %g dB", a1, a8));
+    }
+
+    // 6. sustain
+    {
+        thumpstenApplyPreset(1, p);   // Euphoric
+        p[kParamGlide] = -3.0f;
+        const double fs = 48000;
+        const long held = std::lround(1.0 * fs);   // key down 1 s
+        const std::vector<float> s = live(p, f1, fs, held, 64, true);
+        const int d = KickVoice::latencyFor(fs);
+        const long ah = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * fs);
+        const long len = KickVoice::lengthSamples(p, fs);
+        // level and pitch held between the end of Hold and the note-off
+        const double r1 = rms(s, d + ah + 2400, d + ah + 7200), r2 = rms(s, d + held - 7200, d + held);
+        check(std::fabs(20.0 * std::log10(r2 / r1)) < 0.5, fmt("sustain level: %g then %g", r1, r2));
+        const double fA = zcFrequency(s, fs, (d + ah + 2400) / fs, (d + ah + 12000) / fs);
+        const double fB = zcFrequency(s, fs, (d + held - 9600.0) / fs, (d + held) / fs);
+        check(std::fabs(fB / fA - 1.0) < 2e-3, fmt("sustain pitch: %g then %g Hz", fA, fB));
+        // end: the kick lasts length - (attack + hold) after the note-off
+        const long end = held + (len - ah);
+        long lastNonZero = -1;
+        for (long i = 0; i < static_cast<long>(s.size()); ++i)
+            if (s[i] != 0.0f)
+                lastNonZero = i;
+        check(std::labs(lastNonZero - (end + d)) <= d + 2,
+              fmt("sustain end: last sample %g, want ~%g", lastNonZero, end + d));
+        double tailPeak = 0.0;
+        for (long i = end - 2400; i < end - 480; ++i)
+            tailPeak = std::max(tailPeak, std::fabs(static_cast<double>(s[i + d])));
+        check(tailPeak > 1e-3, fmt("sustain: the release is heard (%g)", tailPeak));
+    }
+
+    // 7. presets at four rates
+    for (const double fs : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+        {
+            thumpstenApplyPreset(pr, p);
+            std::vector<float> x;
+            renderKick(p, f1, fs, x, true);
+            bool finite = true;
+            double peak = 0.0, mean = 0.0;
+            for (const float v : x)
+            {
+                finite = finite && std::isfinite(v);
+                peak = std::max(peak, std::fabs(static_cast<double>(v)));
+                mean += v;
+            }
+            mean /= x.size();
+            const std::string what = std::string(kThumpstenPresets[pr].name) + fmt(" at %g Hz", fs);
+            check(finite, "finite: " + what);
+            check(peak <= 1.0 && peak > 0.1, fmt("peak %g: ", peak) + what);
+            check(std::fabs(mean) < 0.01, fmt("DC %g: ", mean) + what);
+            check(std::fabs(x.back()) < 1e-4, fmt("last sample %g: ", x.back()) + what);
+        }
+
+    // 8. rate independence of the level envelope (10 ms windows above -40 dBFS)
+    for (int pr = 1; pr < kThumpstenPresetCount; ++pr)
+    {
+        thumpstenApplyPreset(pr, p);
+        std::vector<float> a, b;
+        renderKick(p, f1, 48000, a, true);
+        renderKick(p, f1, 96000, b, true);
+        double worst = 0.0;
+        for (long w = 0; (w + 1) * 480 <= static_cast<long>(a.size()) - 480; ++w)
+        {
+            const double ra = rms(a, w * 480, (w + 1) * 480), rb = rms(b, w * 960, (w + 1) * 960);
+            if (ra > 0.01)
+                worst = std::max(worst, std::fabs(20.0 * std::log10(rb / ra)));
+        }
+        check(worst < 0.5, fmt("48 vs 96 kHz, preset %g: %g dB", pr, worst));
+    }
+
+    // 9. click level: kick with the click minus kick without
+    for (const float level : { -6.0f, -20.0f })
+    {
+        defaults(p);
+        p[kParamClipper] = 0.0f;
+        p[kParamClickLevel] = level;
+        std::vector<float> with, without;
+        renderKick(p, f1, 48000, with, true);
+        p[kParamClickLevel] = -60.0f;
+        renderKick(p, f1, 48000, without, true);
+        double peak = 0.0;
+        for (size_t i = 0; i < with.size(); ++i)
+            peak = std::max(peak, std::fabs(static_cast<double>(with[i]) - without[i]));
+        const double db = 20.0 * std::log10(peak);
+        check(std::fabs(db - level) < 0.5, fmt("click level %g dB: %g dB", level, db));
+    }
+
+    // 11. head + live tail
+    for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+        for (const bool sustain : { false, true })
+        {
+            thumpstenApplyPreset(pr, p);
+            p[kParamSustain] = sustain ? 1.0f : 0.0f;
+            RenderedKick rk;
+            renderKickAndTail(p, f1, 48000, rk);
+            std::vector<float> r;
+            renderKick(p, f1, 48000, r, false);
+            check(rk.samples == r, fmt("renderKickAndTail samples == renderKick, preset %g, sustain %g", pr, sustain));
+            const long ah = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * 48000);
+            check(rk.tailStart <= ah, fmt("tail start %g <= attack + hold %g", rk.tailStart, ah));
+            const double t = rk.tailStart / 48000.0;
+            const double fe = f1 * std::pow(2.0, p[kParamGlide] * t / (p[kParamLength] * 1e-3) / 12.0);
+            const double ratio = KickVoice::oscillatorFrequency(p, f1, t) / fe;
+            check(rk.tailStart == ah || std::fabs(12.0 * std::log2(ratio)) <= 1.0 + 1e-9,
+                  fmt("pitch at the tail start: %g semitones", 12.0 * std::log2(ratio)));
+            for (const long held : { rk.tailStart / 2, rk.tailStart + 3000, 40000L })
+            {
+                const std::vector<float> full = live(p, f1, 48000, held, 37, sustain);
+                std::vector<float> hyb(rk.samples.begin(), rk.samples.begin() + rk.tailStart);
+                KickVoice v = rk.tail;
+                long done = rk.tailStart;
+                std::vector<float> buf(37);
+                while (v.active())
+                {
+                    long n = 37;
+                    if (done < held && done + n > held)
+                        n = held - done;
+                    if (done >= held)
+                        v.release();
+                    v.process(buf.data(), n);
+                    hyb.insert(hyb.end(), buf.begin(), buf.begin() + n);
+                    done += n;
+                }
+                check(sameKick(hyb, full), fmt("head + live tail == live, preset %g, sustain %g, note-off %g", pr, sustain, held));
+            }
+        }
+
+    // 12. bend
+    {
+        thumpstenApplyPreset(1, p);   // Euphoric
+        p[kParamGlide] = 0.0f;
+        p[kParamSustain] = 1.0f;
+        p[kParamMode] = kModeLive;
+        const double fs = 48000;
+        for (const double bend : { 12.0, -12.0, 0.0 })
+        {
+            KickVoice v, ref;
+            v.start(p, f1, fs);
+            ref.start(p, f1, fs);
+            std::vector<float> a(96000), b(96000);
+            v.process(a.data(), 24000);       // 0.5 s held, then the bend
+            ref.process(b.data(), 24000);
+            v.setBend(bend);
+            v.process(a.data() + 24000, 72000);
+            ref.process(b.data() + 24000, 72000);
+            if (bend == 0.0)
+            {
+                check(a == b, "setBend(0) changes nothing");
+                continue;
+            }
+            const double f0 = zcFrequency(a, fs, 0.3, 0.5), fb = zcFrequency(a, fs, 0.55, 1.5);
+            const double want = std::pow(2.0, bend / 12.0);
+            check(std::fabs(fb / f0 / want - 1.0) < 2e-3, fmt("bend %g: ratio %g, want %g", bend, fb / f0, want));
+            // halfway after ~3.5 ms (time constant 5 ms: 50 % at 3.47 ms): measured over 2 periods
+            // later than that, the frequency is past 90 % of the change by 12 ms
+            const double f12 = zcFrequency(a, fs, 0.5 + 0.012, 0.5 + 0.012 + 2.0 / (f0 * std::max(1.0, want)));
+            const double done = std::log2(f12 / f0) / std::log2(want);
+            check(done > 0.9, fmt("bend %g: %g of the change after 12 ms", bend, done));
+        }
+    }
+
+    // 10. FPU mode restored
+#ifdef THUMPSTEN_HAS_SSE
+    {
+        const unsigned before = _mm_getcsr();
+        defaults(p);
+        std::vector<float> x;
+        renderKick(p, f1, 48000, x, true);
+        check(_mm_getcsr() == before, "FPU mode restored");
+    }
+#endif
+
+    std::printf("%d checks, %d failures\n", gChecks, gFailures);
+    return gFailures == 0 ? 0 : 1;
+}
