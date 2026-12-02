@@ -309,7 +309,8 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   écartés, à ne plus proposer (mesure : à sonie égale, le maximiseur distord plus que monter OUTPUT).
 - **Enveloppes faites** (2026-12-02 : volume de la sortie, dry/wet des trois étages) : vues sous
   Wine (captures), pas maniées à la souris (glisser, double-clic, clic droit, sélecteur à essayer
-  dans un vrai hôte) ; à écouter.
+  dans un vrai hôte) ; à écouter. Proposés sans décision : enveloppes calculées tous les
+  8 échantillons internes (quatre enveloppes courbées : +9 à +15 %), Length au tempo de l'hôte.
 - **RELEASE fait** (2026-12-02) : à écouter sur `test1` (Live, Sustain) ; préréglages d'usine au
   minimum (inchangés) ; coût non mesuré (un test par échantillon interne).
 - Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si
