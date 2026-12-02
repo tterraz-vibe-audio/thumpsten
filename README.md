@@ -39,7 +39,7 @@ and a noise **click**.
 - **Standalone program**: the same window, WASAPI audio and MIDI inputs on Windows, JACK or ALSA on
   Linux.
 
-![Steel theme, Raw preset, Live mode](doc/captures/steel_raw_live.png)
+![Steel theme, Raw preset, Live mode, dry/wet envelope of stage 2](doc/captures/steel_raw_live.png)
 
 ## Formats
 

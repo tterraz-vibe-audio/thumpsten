@@ -278,8 +278,9 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   -DTHUMPSTEN_UI_DEMO_ENVSEL=<0..3>]"`, puis
   `[SIZE=1510x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
   = numéro de bouton, ou 100 + zone ; -1 : aucune ; en démonstration, le survol ne la change plus).
-  `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (22 = RELEASE, 1, 2, Live) ;
-  refaites le 2026-12-02 avec RELEASE. `make` ne recompile pas quand seul `CXXFLAGS` change :
+  `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (22 = RELEASE, 1, 2, Live,
+  ENVSEL 2, ENVELOPE `stage2=0:0.15:0 0.12:0.15:0.6 0.35:1:0 1:1:0|out=0:1:0 0.75:0.8:0.5 1:0:0`) ;
+  refaites le 2026-12-02 avec les enveloppes. `make` ne recompile pas quand seul `CXXFLAGS` change :
   un suffixe neuf par jeu d'options.
 
 ## Exemples (`doc/exports/`)
@@ -306,7 +307,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   écartés, à ne plus proposer (mesure : à sonie égale, le maximiseur distord plus que monter OUTPUT).
 - **Enveloppes faites** (2026-12-02 : volume de la sortie, dry/wet des trois étages) : vues sous
   Wine (captures), pas maniées à la souris (glisser, double-clic, clic droit, sélecteur à essayer
-  dans un vrai hôte) ; captures de `doc/captures/` non refaites (plates) ; à écouter.
+  dans un vrai hôte) ; à écouter.
 - **RELEASE fait** (2026-12-02) : à écouter sur `test1` (Live, Sustain) ; préréglages d'usine au
   minimum (inchangés) ; coût non mesuré (un test par échantillon interne).
 - Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si
