@@ -48,6 +48,10 @@
  *   out low cut (2nd order high-pass), Output gain, soft clipper (linear to -3 dBFS, tanh
  *     shoulder to 0 dBFS) if Clipper, fade-out (te) over the last Fade ms of Length (raised
  *     cosine; zero after Length; Length is at least Attack + Fade, lengthSamples)
+ *   envelopes drawn by the user (KickEnvelopes, setEnvelopes), at te / Length (frozen with the
+ *     sustain; after the note-off of a held tail, their rest is stretched like the rest of
+ *     Length); flat: skipped (kicks identical to the bit): the volume of the output multiplies
+ *     the signal before the clipper; the wet w of stage s mixes x + w (stage(x) - x)
  *   Release (live, Sustain on, above its minimum): at the note-off of a held tail, the decay
  *     takes Release (time to -60 dB) instead of Decay, and the rest of Length and Fade are
  *     stretched by Release / Decay (the end of the kick stays where it was on the envelope); a
@@ -69,6 +73,7 @@
 #ifndef THUMPSTEN_KICK_ENGINE_HPP_INCLUDED
 #define THUMPSTEN_KICK_ENGINE_HPP_INCLUDED
 
+#include "UserEnvelope.hpp"
 #include "ThumpstenParams.hpp"
 
 #include <algorithm>
@@ -484,10 +489,14 @@ public:
         fF = 0.0; fDf = 0.0; fFNext = frequencyAt(0);
         fGate = true;
         fTailOut = 0;
+        setupEnvelopes();
         fActive = true;
     }
 
     void release() { fGate = false; }
+    // envelopes of the user (output volume, wet of the stages), for the next start() (flat by default)
+    void setEnvelopes(const KickEnvelopes& e) { fEnvs = e; }
+    const KickEnvelopes& envelopes() const { return fEnvs; }
     void setBend(const double semitones) { fBendTarget = semitones; }
 
     // legato: the tail moves to noteHz (the MIDI note; Tune is added) in Portamento ms, linearly in
@@ -778,8 +787,38 @@ private:
         const long rest = fLength - fTe;
         if (rest <= 0)
             return;
+        const double x = envelopePosition();
         fLength = fTe + std::max(1L, std::lround(rest * fRelRatio));
         fFade = std::max(1L, std::lround(fFade * fRelRatio));
+        fEnvU0 = x;
+        fEnvT0 = fTe;
+        fEnvScale = (1.0 - x) / static_cast<double>(fLength - fTe);
+        for (EnvelopeRunner& r : fRun)
+            r.steps(fEnvScale);
+    }
+
+    void setupEnvelopes()
+    {
+        fEnvU0 = 0.0;
+        fEnvT0 = 0;
+        fEnvScale = 1.0 / static_cast<double>(fLength);
+        fEnvOn = false;
+        for (int k = 0; k < kEnvCount; ++k)
+        {
+            fRun[k].setup(fEnvs.e[k], fEnvScale);
+            fEnvOn = fEnvOn || fRun[k].on;
+        }
+    }
+
+    // position in the envelopes (fraction of the length)
+    double envelopePosition() const { return fEnvU0 + static_cast<double>(fTe - fEnvT0) * fEnvScale; }
+
+    // stage s, mixed with its input by its wet envelope (x: position in the envelopes)
+    double stage(const int s, const double in, const double x)
+    {
+        const double y = fStage[s].process(in);
+        EnvelopeRunner& r = fRun[kEnvStage1 + s];
+        return r.on ? in + r.gain(x, fTe) * (y - in) : y;
     }
 
     double internalSample()
@@ -843,7 +882,8 @@ private:
                 x += punch;
         }
 
-        x = fStage[0].process(x);
+        const double ex = fEnvOn ? envelopePosition() : 0.0;
+        x = stage(0, x, ex);
         if (fSweep)
         {
             if ((fI & 7) == 0)
@@ -852,8 +892,8 @@ private:
             x = fSw.process(x);
             fGs *= fDsw;
         }
-        x = fStage[1].process(x);
-        x = fStage[2].process(x);
+        x = stage(1, x, ex);
+        x = stage(2, x, ex);
 
         if (fClickOn && fI < fClickLen)
             x += fClickGain * clickSample();
@@ -861,6 +901,8 @@ private:
             x += punch;
 
         x = fGain * fOutHp.process(x);
+        if (fRun[kEnvOutput].on)
+            x *= fRun[kEnvOutput].gain(ex, fTe);
         if (fClip)
         {
             const double t = 0.70794578438413791, r = 1.0 - t;   // -3 dBFS
@@ -918,6 +960,12 @@ private:
     double fPunchE = 0, fPunchG = 0, fPunchPhase = 0;
     Biquad fPunchLp;
 
+    KickEnvelopes fEnvs;
+    EnvelopeRunner fRun[kEnvCount];
+    bool fEnvOn = false;   // one of them is not flat
+    double fEnvU0 = 0, fEnvScale = 0;
+    long fEnvT0 = 0;
+
     long fI = 0, fTe = 0, fTailOut = 0;
     double fPhase = 0, fDecay = 1, fF = 0, fDf = 0, fFNext = 0;
     double fBendTarget = 0, fBendCur = 0, fBendMul = 1, fBendK = 0;
@@ -929,9 +977,12 @@ private:
 // otherwise the samples are those of a live voice from its start, latency included (what the
 // plugin replays).
 static inline void renderKick(const float* const p, const double noteHz, const double fs,
-                              std::vector<float>& out, const bool compensate, const unsigned factor = 0)
+                              std::vector<float>& out, const bool compensate, const unsigned factor = 0,
+                              const KickEnvelopes* const env = nullptr)
 {
     KickVoice v;
+    if (env != nullptr)
+        v.setEnvelopes(*env);
     float q[kParamCount];
     std::memcpy(q, p, sizeof(q));
     q[kParamSustain] = 0.0f;
@@ -955,12 +1006,15 @@ struct RenderedKick
 };
 
 static inline void renderKickAndTail(const float* const p, const double noteHz, const double fs,
-                                     RenderedKick& r, const unsigned factor = 0)
+                                     RenderedKick& r, const unsigned factor = 0,
+                                     const KickEnvelopes* const env = nullptr)
 {
     float q[kParamCount];
     std::memcpy(q, p, sizeof(q));
     q[kParamMode] = kModeLive;
     KickVoice v;
+    if (env != nullptr)
+        v.setEnvelopes(*env);
     v.start(q, noteHz, fs, factor);
     r.samples.assign(KickVoice::lengthSamples(p, fs, v.factor()) + v.latency() + 2, 0.0f);
     // a Length shorter than the head: the whole kick is in the buffer (the tail never plays)

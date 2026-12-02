@@ -11,8 +11,10 @@
  * Parameters: those of ThumpstenParams.hpp (same order, same symbols), then the output level
  * (output parameter, dBFS, peak with a 250 ms fall).  A thread of the plugin renders the kicks of
  * the notes played (KickPlayer::serviceWorker every 5 ms).  Factory presets set the sound, not
- * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept).  States: those of the
- * interface (A / B set, note of the display), kept for the host only.
+ * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept) and flatten the envelopes.
+ * States: those of the interface (A / B set, note of the display), kept for the host only; the
+ * envelopes drawn by the user (state "envelopes": output volume, wet of the stages), handed to
+ * the audio thread.
  */
 
 #include "DistrhoPlugin.hpp"
@@ -119,15 +121,17 @@ protected:
         name = kThumpstenPresets[index].name;
     }
 
-    // states of the interface (A / B set, note of the display), kept for the host
+    // states: those of the interface (A / B set, note of the display), kept for the host; the
+    // envelopes drawn by the user
     void initState(const uint32_t index, State& state) override
     {
         if (index >= static_cast<uint32_t>(kStateCount))
             return;
         state.key = kStateKeys[index];
         state.defaultValue = "";
-        state.label = index == kStateAB ? "A/B comparison" : "Note of the display";
-        state.hints = kStateIsOnlyForUI;
+        state.label = index == kStateAB ? "A/B comparison" : index == kStateNote ? "Note of the display"
+                                                                                 : "Envelopes";
+        state.hints = index == kStateEnvelopes ? 0 : kStateIsOnlyForUI;
     }
 
     void setState(const char* const key, const char* const value) override
@@ -135,6 +139,12 @@ protected:
         for (int i = 0; i < kStateCount; ++i)
             if (std::strcmp(key, kStateKeys[i]) == 0)
                 fStates[i] = value;
+        if (std::strcmp(key, kStateKeys[kStateEnvelopes]) == 0)
+        {
+            KickEnvelopes e;
+            e.fromString(value);
+            setPendingEnvelopes(e);
+        }
     }
 
     String getState(const char* const key) const override
@@ -154,6 +164,8 @@ protected:
         for (int i = 0; i < kParamCount; ++i)
             if (thumpstenIsPresetParam(i))
                 fPlayer.setParam(i, p[i]);
+        fStates[kStateEnvelopes] = "";
+        setPendingEnvelopes(KickEnvelopes());
     }
 
     float getParameterValue(const uint32_t index) const override
@@ -186,6 +198,16 @@ protected:
     void run(const float**, float** outputs, const uint32_t frames,
              const MidiEvent* midiEvents, const uint32_t midiEventCount) override
     {
+        // the envelopes set by setState (another thread): taken if not being written
+        if (fEnvMutex.try_lock())
+        {
+            if (fEnvPending)
+            {
+                fPlayer.setEnvelopes(fEnvNext);
+                fEnvPending = false;
+            }
+            fEnvMutex.unlock();
+        }
         uint32_t n = 0;
         for (uint32_t i = 0; i < midiEventCount && n < kMaxEvents; ++i)
         {
@@ -234,6 +256,13 @@ private:
         p.enumValues.values = v;
     }
 
+    void setPendingEnvelopes(const KickEnvelopes& e)
+    {
+        std::lock_guard<std::mutex> lock(fEnvMutex);
+        fEnvNext = e;
+        fEnvPending = true;
+    }
+
     void workerLoop()
     {
         std::unique_lock<std::mutex> wake(fWakeMutex);
@@ -251,6 +280,9 @@ private:
 
     KickPlayer fPlayer;
     String fStates[kStateCount];
+    std::mutex fEnvMutex;          // fEnvNext, fEnvPending: setState -> run (try_lock there)
+    KickEnvelopes fEnvNext;
+    bool fEnvPending = false;
     KickPlayer::Event fEvents[kMaxEvents];
     float fLevel = 0.0f, fLevelDb = -60.0f;
 

@@ -3,7 +3,8 @@
  * (a setting of the computer, like the theme; the host only sees the factory presets).
  *
  * Folder: presets/ next to thumpsten.conf (ThumpstenPrefs.hpp), one file "<name>.preset" per
- * preset, "key=value" lines (keys: symbols of the parameters).  Numbers are written and read by streams
+ * preset, "key=value" lines (keys: symbols of the parameters; "envelopes": the envelopes drawn
+ * by the user, KickEnvelopes::toString, absent: flat).  Numbers are written and read by streams
  * in the classic locale: the same file whatever the locale of the host (decimal point).  Missing keys take the
  * default value, unknown lines are ignored, values are clamped to their range.
  * Names: printable ASCII, no character forbidden in a Windows file name, 1..kMaxNameLength
@@ -16,6 +17,7 @@
 #ifndef THUMPSTEN_USER_PRESETS_HPP_INCLUDED
 #define THUMPSTEN_USER_PRESETS_HPP_INCLUDED
 
+#include "UserEnvelope.hpp"
 #include "ThumpstenParams.hpp"
 #include "ThumpstenPrefs.hpp"
 
@@ -215,7 +217,10 @@ static inline std::vector<std::string> list()
 }
 
 // reads a preset; false if the file cannot be read (values then unchanged)
-static inline bool load(const std::string& name, float values[kParamCount])
+static const char kEnvelopeKey[] = "envelopes";
+
+static inline bool load(const std::string& name, float values[kParamCount],
+                        thumpsten::KickEnvelopes* const envelope = nullptr)
 {
     if (!validName(name))
         return false;
@@ -224,7 +229,9 @@ static inline bool load(const std::string& name, float values[kParamCount])
         return false;
     for (int i = 0; i < kParamCount; ++i)
         values[i] = kThumpstenParams[i].def;
-    char line[256];
+    if (envelope != nullptr)
+        *envelope = thumpsten::KickEnvelopes();
+    char line[8192];   // envelopes: up to about 4 x 1 000 characters
     while (std::fgets(line, sizeof(line), f) != nullptr)
     {
         line[std::strcspn(line, "\r\n")] = '\0';
@@ -232,6 +239,12 @@ static inline bool load(const std::string& name, float values[kParamCount])
         if (eq == nullptr)
             continue;
         const size_t keyLength = static_cast<size_t>(eq - line);
+        if (keyLength == sizeof(kEnvelopeKey) - 1 && std::strncmp(line, kEnvelopeKey, keyLength) == 0)
+        {
+            if (envelope != nullptr)
+                envelope->fromString(eq + 1);
+            continue;
+        }
         for (int i = 0; i < kParamCount; ++i)
         {
             if (!thumpstenIsPresetParam(i) || std::strlen(key(i)) != keyLength || std::strncmp(line, key(i), keyLength) != 0)
@@ -271,7 +284,8 @@ static inline std::string number(const float v)
 
 // writes a preset (replaces a preset of the same name); false if the name is invalid, is the
 // name of a factory preset, or the file cannot be written
-static inline bool save(const std::string& name, const float values[kParamCount])
+static inline bool save(const std::string& name, const float values[kParamCount],
+                        const thumpsten::KickEnvelopes& envelope = thumpsten::KickEnvelopes())
 {
     if (!validName(name) || isFactoryName(name))
         return false;
@@ -288,6 +302,8 @@ static inline bool save(const std::string& name, const float values[kParamCount]
         if (thumpstenIsPresetParam(i))
             ok = ok && std::fprintf(f, "%s=%s\n", key(i), number(values[i]).c_str()) > 0;
     }
+    if (!envelope.flat())
+        ok = ok && std::fprintf(f, "%s=%s\n", kEnvelopeKey, envelope.toString().c_str()) > 0;
     return std::fclose(f) == 0 && ok;
 }
 

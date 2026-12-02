@@ -159,6 +159,17 @@ boutons sans effet avec les autres réglages sont grisés.
 \item \textbf{KICK} : le kick à \ctl{NOTE}, calculé par le moteur à la fréquence de l'hôte :
   forme d'onde (orange) et hauteur de l'oscillateur (bleu, échelle de droite en Hz). Pointillés :
   fin de \ctl{HOLD} ; tirets : début de la queue en direct (mode Live).
+\item \textbf{Enveloppes} (courbe dorée sur le kick), choisies par \ctl{OUT}, \ctl{S1}, \ctl{S2},
+  \ctl{S3} à gauche : \ctl{OUT} est le volume de la sortie, appliqué avant l'écrêteur ;
+  \ctl{S1} à \ctl{S3}, le dry/wet de chaque étage de distorsion (en haut : l'étage seul ; en bas :
+  son entrée, sans distorsion). De 0 (en bas) à 1 (en haut) sur toute la longueur du kick ; ce que
+  l'enveloppe retire est assombri ; les autres enveloppes actives sont tracées en fin, un point
+  marque leur bouton. Glissez un point (\textsf{Maj} : fin ; les deux bouts ne bougent qu'en hauteur) ;
+  glissez le petit losange d'un segment pour le courber (vers le haut : il se bombe vers le haut) ;
+  double-cliquez pour ajouter un point ; double-clic ou clic droit sur un point : il est retiré ;
+  double-clic sur un bout : enveloppe plate ; double-clic sur un losange : segment droit.
+  Elles suivent \ctl{LENGTH} (les points sont en fraction de la longueur), se figent pendant
+  \ctl{SUSTAIN} et font partie de vos préréglages et des jeux A/B.
 \item \textbf{TAIL SPECTRUM} : spectre des 200 premières ms de la queue, les harmoniques faites
   par la distorsion.
 \item \ctl{NOTE} : la note de l'affichage, de \ctl{PLAY} et d'\ctl{EXPORT WAV} (clic à gauche ou à
@@ -294,7 +305,9 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 Formes par défaut : SOFT, HARD, OFF. Les filtres d'un étage décident de ce que l'étage suivant
 saturera : une bosse vers 110\,Hz dans l'étage~1 nourrit le corps, un creux vers 1\,kHz dans
 l'étage~2 enlève de la dureté, un \ctl{HIGH CUT} calme la « friture ». C'est la recette du kick
-hardstyle : distordre, égaliser, redistordre (figure~\ref{fig:spectres}).
+hardstyle : distordre, égaliser, redistordre (figure~\ref{fig:spectres}). L'enveloppe dry/wet
+d'un étage (\ctl{S1} à \ctl{S3} sous le kick) dit quand on l'entend : par exemple un « tok » propre
+puis une queue distordue. Avec des filtres actifs dans l'étage, un wet partiel adoucit leur effet.
 
 \begin{figure}[htbp]
 \centering
@@ -347,7 +360,8 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 
 \medskip
 L'écrêteur est linéaire jusqu'à $-3$\dBFS puis arrondit les crêtes jusqu'à 0\dBFS. Sans lui, le
-niveau peut dépasser 0\dBFS. \ctl{LEVEL} montre la crête de la sortie du greffon. La vélocité MIDI
+niveau peut dépasser 0\dBFS. L'enveloppe de volume dessinée sur le kick agit juste avant
+l'écrêteur. \ctl{LEVEL} montre la crête de la sortie du greffon. La vélocité MIDI
 règle le niveau du kick (127 : plein niveau, linéaire en amplitude).
 
 \subsection{PLAY : la façon de jouer}\label{sec:modes}
@@ -422,14 +436,14 @@ s'additionnent.
 \item \textsf{Clean sub} : une sinusoïde presque pure.
 \end{itemize}
 Ils sont posés d'après des recettes connues et ne sont pas encore réglés à l'oreille : prenez-les
-comme points de départ.
+comme points de départ. Ils remettent les enveloppes à plat.
 
 \subsection{Vos préréglages}
 Dans la liste, \textsf{Save current settings\ldots} enregistre les réglages du son sous un nom (\textsf{Entrée}
 pour valider) ; la croix d'une ligne le supprime. Ils sont communs à toutes les instances et à
 tous les projets de l'ordinateur, dans le dossier \texttt{presets} à côté de
 \texttt{thumpsten.conf} (section~\ref{sec:fichiers}), un fichier texte \texttt{.preset} par
-préréglage. Un préréglage garde le son, pas la façon de jouer : \ctl{RENDERED | LIVE},
+préréglage. Un préréglage garde le son, enveloppes comprises, pas la façon de jouer : \ctl{RENDERED | LIVE},
 \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} et \ctl{BEND} restent.
 
 % ==============================================================================================
@@ -495,11 +509,14 @@ interne se replient, sous $-60$\dB dans la bande audible même pour un départ �
 
 \subsection{Étages, balayage, clic et sortie}
 Chaque étage applique sa forme à $\text{DRIVE}\times x$ (sorties dans $[-1, 1]$), puis un
-passe-haut, une cloche et un passe-bas (filtres biquadratiques de l'\emph{Audio EQ Cookbook}). Le
+passe-haut, une cloche et un passe-bas (filtres biquadratiques de l'\emph{Audio EQ Cookbook}) ;
+son enveloppe dry/wet $w$ donne $x + w\,(\text{étage}(x) - x)$. Le
 balayage est une cloche dont la fréquence vaut $f_\text{end}\,(f_\text{start}/f_\text{end})^{e^{-t/\tau}}$.
 Le clic est un bruit blanc (graine fixe) sous une exponentielle, passé dans un passe-bande
 ($Q = 0{,}7$) à \ctl{TONE} et limité à 18\,kHz, mis à l'échelle pour que sa crête vaille
-\ctl{LEVEL}. En sortie : passe-haut d'ordre 2, gain, écrêteur doux (linéaire jusqu'à $-3$\dBFS,
+\ctl{LEVEL}. En sortie : passe-haut d'ordre 2, gain, enveloppe de volume (comme les autres, segments
+$g_0 + (g_1 - g_0)\,(e^{a v} - 1)/(e^{a} - 1)$, $a = 10\,t$ au signe près, au temps de
+l'enveloppe rapporté à \ctl{LENGTH}), écrêteur doux (linéaire jusqu'à $-3$\dBFS,
 épaule en tangente hyperbolique jusqu'à 0\dBFS), fondu en cosinus pendant \ctl{FADE} avant
 \ctl{LENGTH}, et plafond dur à 0\dBFS après le retour à la fréquence de l'hôte (dépassement des
 filtres seulement).
@@ -525,8 +542,8 @@ filtres seulement).
 % ==============================================================================================
 \section{Fichiers, projets et compatibilité}\label{sec:fichiers}
 \begin{itemize}
-\item Le projet de votre logiciel de musique garde les réglages, le jeu A/B inactif et la note de
-  l'affichage.
+\item Le projet de votre logiciel de musique garde les réglages, les enveloppes, le jeu A/B
+  inactif et la note de l'affichage.
 \item Préférences de l'ordinateur (thème, clavier à l'écran montré ou replié), dans le fichier
   \begin{itemize}
   \item sous Windows : \texttt{\%APPDATA\%\textbackslash Thumpsten\textbackslash thumpsten.conf} ;

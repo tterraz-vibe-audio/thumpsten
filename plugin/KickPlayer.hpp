@@ -31,6 +31,8 @@
  *     to the new note (setNote, in Portamento); its note-off goes back to the previous held note,
  *     the last note-off releases.  A note-on during the head is applied when the tail starts;
  *   velocity: gain velocity / 127 after the voice (linear in amplitude);
+ *   envelopes of the user (setEnvelopes): a setting of the sound like the parameters (a new
+ *     generation); a kick already sounding keeps the envelope it started with;
  *   all notes off (CC 123): release; all sound off (CC 120): every kick fades out as above.
  * Output: mono (the caller copies it to both channels), latency KickVoice::latencyFor(rate).
  */
@@ -105,6 +107,7 @@ public:
         thumpstenDefaults(fP);
         for (int i = 0; i < kParamCount; ++i)
             fShared[i].store(fP[i], std::memory_order_relaxed);
+        shareEnvelopes();
         for (int n = 0; n < 128; ++n)
             fDelivered[n] = ~0u;
     }
@@ -146,6 +149,18 @@ public:
     }
 
     float param(const int i) const { return fP[i]; }
+
+    // audio thread (or the host's, never at the same time as process)
+    void setEnvelopes(const KickEnvelopes& e)
+    {
+        if (e == fEnvs)
+            return;
+        fEnvs = e;
+        shareEnvelopes();
+        fGen.fetch_add(1, std::memory_order_release);
+    }
+
+    const KickEnvelopes& envelopes() const { return fEnvs; }
 
     // audio thread: events sorted by frame; out: `frames` mono samples (overwritten)
     void process(const Event* const events, const int count, float* const out, const uint32_t frames)
@@ -214,14 +229,28 @@ public:
             float p[kParamCount];
             for (int i = 0; i < kParamCount; ++i)
                 p[i] = fShared[i].load(std::memory_order_relaxed);
+            KickEnvelopes env;
+            for (int k = 0; k < kEnvCount; ++k)
+            {
+                UserEnvelope& e = env.e[k];
+                e.count = fEnvCount[k].load(std::memory_order_relaxed);
+                for (int i = 0; i < UserEnvelope::kMaxPoints; ++i)
+                {
+                    e.u[i] = fEnvShared[k][0][i].load(std::memory_order_relaxed);
+                    e.g[i] = fEnvShared[k][1][i].load(std::memory_order_relaxed);
+                    e.t[i] = fEnvShared[k][2][i].load(std::memory_order_relaxed);
+                }
+            }
             const double fs = fSharedRate.load(std::memory_order_relaxed);
             if (fGen.load(std::memory_order_acquire) != g)
                 return did;   // changed while copying: later
+            for (UserEnvelope& e : env.e)
+                e.sanitize();   // valid as given (no change when it was not torn)
             CachedKick* const k = new CachedKick;
             k->note = n;
             k->gen = g;
             k->rate = fs;
-            renderKickAndTail(p, midiToHz(n), fs, k->k);
+            renderKickAndTail(p, midiToHz(n), fs, k->k, 0, &env);
             if (!fFresh.push(k))
             {
                 delete k;
@@ -236,6 +265,22 @@ public:
     }
 
 private:
+    // copy of the envelopes read by the worker
+    void shareEnvelopes()
+    {
+        for (int k = 0; k < kEnvCount; ++k)
+        {
+            const UserEnvelope& e = fEnvs.e[k];
+            fEnvCount[k].store(e.count, std::memory_order_relaxed);
+            for (int i = 0; i < UserEnvelope::kMaxPoints; ++i)
+            {
+                fEnvShared[k][0][i].store(e.u[i], std::memory_order_relaxed);
+                fEnvShared[k][1][i].store(e.g[i], std::memory_order_relaxed);
+                fEnvShared[k][2][i].store(e.t[i], std::memory_order_relaxed);
+            }
+        }
+    }
+
     struct Voice
     {
         bool on = false;
@@ -506,6 +551,7 @@ private:
             q[kParamMode] = kModeLive;
         else
             q[kParamSustain] = 0.0f;
+        v.v.setEnvelopes(fEnvs);
         v.v.start(q, midiToHz(note), fRate);
         if (!v.liveMode)
             v.v.release();
@@ -609,6 +655,9 @@ private:
 
     // shared
     std::atomic<float> fShared[kParamCount];
+    KickEnvelopes fEnvs;   // audio side
+    std::atomic<int> fEnvCount[kEnvCount];
+    std::atomic<float> fEnvShared[kEnvCount][3][UserEnvelope::kMaxPoints];   // u, g, t: for the worker
     std::atomic<double> fSharedRate { 48000.0 };
     std::atomic<unsigned> fGen { 1 };
     SpscRing<CachedKick*, 256> fFresh;    // worker -> audio

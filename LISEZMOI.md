@@ -28,7 +28,9 @@ Restent aussi les préréglages à l'oreille et l'essai dans un vrai hôte.
   `process`, `setBend`, `setNote`, `setLiveParams`), `renderKick` (le kick entier dans un tampon),
   `renderKickAndTail` (de plus, la voix copiée au début de la queue). Chaîne et lois détaillées dans
   l'en-tête.
-- `tests/test_engine.cpp` : 311 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `plugin/UserEnvelope.hpp` : les enveloppes dessinées par l'utilisateur (volume de la sortie,
+  dry/wet des étages ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
+- `tests/test_engine.cpp` : 400 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
@@ -124,6 +126,29 @@ dur à 0 dBFS après la décimation (dépassement des filtres seulement).
     un cœur, préréglages d'usine) : proportionnel à Length, 14 ms à 450 ms, 58 ms à 2 s (machine au
     repos), environ 6 fois celui de 450 ms à 3 s. Cache du greffon : jusqu'à 16 kicks de 3 s,
     environ 9 Mo à 48 kHz, 37 Mo à 192 kHz.
+  - **Enveloppes dessinées** (`KickEnvelopes`) : **volume de la sortie** (demande de l'utilisateur
+    du 2026-12-02 ; ses choix : avant le Clipper, temps en fraction de Length, gain 0 à 100 %, figée
+    pendant le Sustain) et **dry/wet de chaque étage** (demande du même jour, à la place d'enveloppes
+    de gain entre les étages : niveau prévisible ; x + w (étage(x) - x) autour de l'étage entier,
+    forme et filtres ; w = 0 : étage non entendu, identique au bit à l'étage OFF ; pas de dry/wet
+    pour SWEEP, qu'un gain de cloche fait déjà ; avec des filtres d'étage actifs, un wet partiel
+    adoucit leur effet, petit creux possible près de la coupure). Chacune : points (u, g) de 0 à 1 (u en fraction de la longueur réelle, `lengthSamples`),
+    32 au plus, les bouts à u = 0 et 1 ; tension par segment, -1 à 1 :
+    g0 + (g1 - g0) (e^{a v} - 1) / (e^a - 1), a = 10 t signe(g0 - g1) (t > 0 : le segment se
+    bombe vers le haut quel que soit son sens). Le volume multiplie le signal après Output, avant
+    l'écrêteur doux ; toutes au temps te / Length (te figé par le Sustain ; au relâchement d'une
+    queue tenue avec Release, leur reste est étiré comme le reste de Length). Plates (défaut) :
+    sautées, **kicks identiques au bit**. e^{a v} suivi par un produit par échantillon (une
+    exponentielle par segment ; une par échantillon coûtait +15 à +18 % pour la seule sortie).
+    Coût mesuré (options du greffon, un cœur, médiane de 15, Euphoric et Raw) : la sortie seule à
+    4 segments tendus, -2 à +3 % (bruit) ; les quatre enveloppes tendues à la fois, +9 à +15 %.
+    Texte d'une enveloppe « u:g:t u:g:t … » (9 chiffres : relu au bit) ; du jeu
+    « out=…|stage1=…|stage2=…|stage3=… », plates omises. Transmis au greffon par l'état DPF
+    `envelopes` (pas réservé à l'interface ; vide : plates), confié au fil audio par un `try_lock`
+    dans `run` ; dans le lecteur, réglage du son comme un paramètre (nouvelle génération du cache) ;
+    un kick qui sonne garde les siennes. Font partie des préréglages de l'utilisateur (ligne
+    `envelopes=`, absente : plates) et des jeux A/B ; préréglages d'usine (menu ou programme de
+    l'hôte) : plates ; RANDOM les garde. `render -e` (une enveloppe seule : le volume).
   - **Glide** (demi-tons, **Sustain seulement**, décision du 2026-12-02) : la queue glisse de Glide
     demi-tons, linéairement, en **Glide time** (ms) **depuis le début de la queue**
     (`tailStartSamples`), tant que la touche est tenue ; elle s'arrête au relâchement et garde sa
@@ -219,8 +244,19 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   RELEASE dans PLAY (GLIDE, GLIDE TIME, RELEASE, PORTAMENTO, BEND), « = decay » au minimum ;
   étiquette de PLAY « glide, release: in the presets » (avant : « not in the presets », faux pour
   Glide et Glide time).
+- **Enveloppes** dessinées sur le kick (courbe dorée ; 0 en bas, 1 en haut, comme une automation ;
+  la longueur du kick en travers ; au-dessus de la courbe, ce qu'elle retire, assombri). Sélecteur
+  OUT | S1 | S2 | S3 dans la colonne de gauche (« env ») : l'enveloppe éditée ; un point sur celles
+  qui font quelque chose ; les autres tracées fines ; celle d'un étage OFF en gris. Gestes :
+  glisser un point (Maj = fin ; les bouts ne bougent qu'en hauteur), glisser le losange d'un segment
+  = tension (vers le haut : il se bombe vers le haut ; losange caché sur un segment plat ou de moins
+  de 18 logiques), double-clic = point ajouté, double-clic ou clic droit sur un point = retiré,
+  double-clic sur un bout = enveloppe plate, double-clic sur un losange = tension 0 ; date et gain
+  (dB, ou wet en % pour un étage) du point survolé. Une enveloppe changée compte dans le « * » du
+  préréglage.
 - En-tête : préréglages (usine puis utilisateur, sauvegarde, suppression, *), A | B et copie (état
-  `ab` : `slot=<0|1>;other=<symbole>:<valeur>,...`, les réglages du son seulement), thèmes FORGE
+  `ab` : `slot=<0|1>;env=<enveloppes>;other=<symbole>:<valeur>,...`, les réglages du son
+  seulement), thèmes FORGE
   (sombre, orange de filament) | STEEL (clair), RANDOM (réglages du son, Clipper gardé). NOTE
   enregistrée avec le projet (état `note`).
 - **Clavier à l'écran** (bouton KEYS de l'en-tête) : C0 à C5 sous la fenêtre, qui grandit de 108
@@ -238,7 +274,8 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 - Captures : `make -C plugin jack BUILD_DIR_SUFFIX=-demo-<x> DPF_TARGET_DIR=../build-demo-<x>/bin`
   avec les variables MinGW de `build.sh` et `CXXFLAGS="-DTHUMPSTEN_UI_DEMO=<bulle> -DTHUMPSTEN_UI_DEMO_THEME=<0|1>
   -DTHUMPSTEN_UI_DEMO_PRESET=<n> [-DTHUMPSTEN_UI_DEMO_LIVE=1] [-DTHUMPSTEN_UI_DEMO_KEYS=<0|1>]
-  [-DTHUMPSTEN_UI_DEMO_PUNCH=<dB>]"`, puis
+  [-DTHUMPSTEN_UI_DEMO_PUNCH=<dB>] [-DTHUMPSTEN_UI_DEMO_ENVELOPE='\"out=u:g:t ...|stage1=...\"'
+  -DTHUMPSTEN_UI_DEMO_ENVSEL=<0..3>]"`, puis
   `[SIZE=1510x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
   = numéro de bouton, ou 100 + zone ; -1 : aucune ; en démonstration, le survol ne la change plus).
   `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (22 = RELEASE, 1, 2, Live) ;
@@ -265,6 +302,9 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   sous Windows (son WASAPI, clavier MIDI), installateur sur un vrai Windows, puis publication
   (décision du 2026-12-02 : attendre ces essais).
 - Non essayé : un vrai hôte (seuls le validateur, `clap_host` et les captures sous Wine).
+- **Enveloppes faites** (2026-12-02 : volume de la sortie, dry/wet des trois étages) : vues sous
+  Wine (captures), pas maniées à la souris (glisser, double-clic, clic droit, sélecteur à essayer
+  dans un vrai hôte) ; captures de `doc/captures/` non refaites (plates) ; à écouter.
 - **RELEASE fait** (2026-12-02) : à écouter sur `test1` (Live, Sustain) ; préréglages d'usine au
   minimum (inchangés) ; coût non mesuré (un test par échantillon interne).
 - Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si

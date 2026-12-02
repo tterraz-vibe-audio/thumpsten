@@ -30,6 +30,8 @@ and a noise **click**.
   samples, to the bit, when nothing of that is used.
 - **Oversampling** to at least 352.8 kHz (8x at 44.1 and 48 kHz) and linear-phase half-band
   decimation: no audible aliasing from the saturations; 57 samples of latency at 48 kHz, reported to the host.
+- **Envelopes drawn on the kick**: the volume of the output and the dry/wet of each distortion
+  stage; points, tension of each segment, held by the sustain.
 - **Interface**: sections numbered in the order of the signal, the kick drawn with its pitch, the
   spectrum of its tail, **PLAY**, **EXPORT WAV** (the kick at a note, to a file), an on-screen
   keyboard (**KEYS**); factory and user presets, **A/B** comparison, **RANDOM**, dark (Forge) and

@@ -78,6 +78,20 @@ int main()
           && sameValues(b, r), "same name with another case replaces the preset");
 
     check(erase("Calm") && list().size() == 2 && !load("Calm", r), "delete");
+
+    // volume envelope: saved when not flat, read back to the bit; absent: flat
+    {
+        thumpsten::KickEnvelopes e, back;
+        e.e[thumpsten::kEnvOutput].insert(0.3f, 0.25f);
+        e.e[thumpsten::kEnvOutput].t[0] = -0.4f;
+        e.e[thumpsten::kEnvOutput].g[2] = 0.0f;
+        e.e[thumpsten::kEnvStage3].g[1] = 0.0f;
+        back.e[thumpsten::kEnvStage1].insert(0.5f, 0.5f);
+        check(save("Shaped", a, e) && load("Shaped", r, &back) && back == e && sameValues(a, r),
+              "envelope read back exactly");
+        check(load("bright", r, &back) && back.flat(), "no envelope saved: flat");
+        check(erase("Shaped"), "delete the preset with an envelope");
+    }
     check(!erase("Calm"), "delete a missing preset fails");
 
     // hand-written file: missing keys take the default, unknown lines are ignored, values are

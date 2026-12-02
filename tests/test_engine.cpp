@@ -26,6 +26,9 @@
  * 11. Head pre-rendered + live tail (renderKickAndTail) == a voice live from the start, to the
  *     bit, with and without sustain, note-off before and after the start of the tail; its
  *     samples == renderKick.  Tail start: within Attack + Hold, pitch within a semitone there.
+ *     11b-d. Length below the start of the tail: the tail start in the buffer; Length below
+ *     Attack + Hold + Fade: Hold ends where the fade-out starts, the sustain holds; Length below
+ *     Attack + Fade: the kick lasts Attack + Fade, held at full level.
  * 12. Bend of the live tail: +12 / -12 semitones double / halve the frequency (0.2 %), reached
  *     in ~5 ms; setBend(0) changes nothing (to the bit).
  * 13. Glide of a sustain: -12 semitones in Glide time from the start of the tail (halfway at
@@ -52,6 +55,14 @@
  *     after a sustain: -30 dB half a Release after the note-off (0.5 dB), the kick ends
  *     4 x (Length - Attack - Hold) after it; Release Decay / 4: ends a quarter of that after it,
  *     the level falling all the way (no step at the note-off, last sample of the fade ~ 0).
+ * 19. Volume envelope (UserEnvelope): points, insertion, tension bowing up or down, text read
+ *     back to the bit, invalid text flat, sanitized; flat: kicks identical to the bit; at 0:
+ *     silence; clipper off: the kick times the envelope (ramp and curved segments over 3 s, 1 %);
+ *     head + live tail == live and == renderKick, held by the sustain (0.5 dB); stretched and
+ *     continuous after the note-off of a held tail with Release; with stage envelopes too.
+ * 20. Dry/wet of the stages (KickEnvelopes): text read back, unknown key ignored, invalid: flat;
+ *     wet 0 on a stage == the stage OFF (to the bit); wet 0.5, the rest linear: the mean of the
+ *     kicks with and without the stage (1e-5).
  */
 #include "KickEngine.hpp"
 
@@ -82,6 +93,14 @@ static std::string fmt(const char* f, double a, double b = 0.0, double c = 0.0)
 }
 
 static void defaults(float* p) { thumpstenDefaults(p); }
+
+// envelopes with only the volume of the output set
+static KickEnvelopes outputOnly(const UserEnvelope& e)
+{
+    KickEnvelopes k;
+    k.e[kEnvOutput] = e;
+    return k;
+}
 
 // clean sine kick: no stage, no click, no clipper
 static void clean(float* p)
@@ -952,6 +971,245 @@ int main()
         check(jump <= 1.5 * step, fmt("Release 50 ms: no step at the note-off (%g, held %g)", jump, step));
         const long e = lastNonZero(fast) - d - 1;
         check(std::fabs(fast[e]) < 1e-3, fmt("Release 50 ms: end of the fade %g", fast[e]));
+    }
+
+    // 19. volume envelope of the output
+    {
+        // the envelope itself
+        UserEnvelope e;
+        check(e.flat() && e.at(0.3) == 1.0, "default envelope: flat at 1");
+        check(e.insert(0.25f, 0.5f) == 1 && e.insert(0.6f, 0.0f) == 2 && e.count == 4, "points inserted in order");
+        check(e.insert(0.2504f, 1.0f) < 0 && e.insert(1.0f, 1.0f) < 0, "point too close or at an end refused");
+        check(std::fabs(e.at(0.25) - 0.5) < 1e-6 && std::fabs(e.at(0.125) - 0.75) < 1e-6 && std::fabs(e.at(0.8) - 0.5) < 1e-6,
+              "linear between the points");
+        e.t[0] = 0.8f;    // 1 -> 0.5, falling: bows up
+        e.t[1] = 0.8f;    // 0.5 -> 0
+        e.g[3] = 1.0f;
+        e.t[2] = 0.8f;    // 0 -> 1, rising: bows up too
+        check(e.at(0.125) > 0.75 && e.at(0.425) > 0.25 && e.at(0.8) > 0.5, "positive tension bows up either way");
+        e.t[2] = -0.8f;
+        check(e.at(0.8) < 0.5, "negative tension bows down");
+        UserEnvelope back;
+        check(back.fromString(e.toString().c_str()) && back == e, "text read back to the bit: " + e.toString());
+        check(!back.fromString("0:1:0 0.5:x:0 1:1:0") && back.flat(), "invalid text: flat");
+        check(back.fromString("") && back.flat(), "empty text: flat");
+        check(back.fromString("0.3:0.5:2 0.6:-1:0 0.4:7:0 0.9:1:0") && back.count == 3 && back.u[0] == 0.0f
+              && back.u[1] == 0.6f && back.g[1] == 0.0f && back.u[2] == 1.0f && back.t[0] == 1.0f,
+              "sanitized: ends at 0 and 1, increasing, ranges: " + back.toString());
+        UserEnvelope d = e;
+        d.erase(1);
+        check(d.count == 3 && d.u[1] == 0.6f, "inner point removed");
+        d.erase(0);
+        check(d.count == 3, "end not removed");
+
+        // flat: kicks identical to the bit; given or not
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+        {
+            thumpstenApplyPreset(pr, p);
+            std::vector<float> a, b;
+            const KickEnvelopes flat;
+            renderKick(p, f1, 48000, a, false);
+            renderKick(p, f1, 48000, b, false, 0, &flat);
+            check(a == b, fmt("flat envelope: identical, preset %g", pr));
+        }
+
+        // zero: silence
+        {
+            defaults(p);
+            UserEnvelope z;
+            z.g[0] = z.g[1] = 0.0f;
+            std::vector<float> a;
+            const KickEnvelopes zs = outputOnly(z);
+            renderKick(p, f1, 48000, a, false, 0, &zs);
+            double m = 0.0;
+            for (const float v : a)
+                m = std::max(m, static_cast<double>(std::fabs(v)));
+            check(m == 0.0, fmt("envelope at 0: silence (%g)", m));
+        }
+
+        // linear in the signal without the clipper: the kick times the envelope at te / Length
+        {
+            clean(p);
+            p[kParamShape3] = kShapeOff;
+            p[kParamDecay] = 3000.0f;
+            p[kParamLength] = 400.0f;
+            UserEnvelope ramp;
+            ramp.g[1] = 0.0f;   // 1 -> 0 across the kick
+            const double fs = 48000;
+            std::vector<float> a, b;
+            renderKick(p, f1, fs, a, true);
+            const KickEnvelopes rs = outputOnly(ramp);
+            renderKick(p, f1, fs, b, true, 0, &rs);
+            const double len = KickVoice::lengthSamples(p, fs);
+            for (const double u : { 0.25, 0.5, 0.75 })
+            {
+                const long c = std::lround(u * len), w = 1200;
+                const double ratio = rms(b, c - w, c + w) / rms(a, c - w, c + w);
+                check(std::fabs(ratio - (1.0 - u)) < 0.01, fmt("ramp: gain %g at %g of the length", ratio, u));
+            }
+            // curved segments over 3 s (the exponential followed by products): the exact curve
+            p[kParamLength] = 3000.0f;
+            UserEnvelope curved;
+            curved.insert(0.5f, 0.2f);
+            curved.g[2] = 0.9f;
+            curved.t[0] = 0.9f;
+            curved.t[1] = -0.7f;
+            renderKick(p, f1, fs, a, true);
+            const KickEnvelopes cs = outputOnly(curved);
+            renderKick(p, f1, fs, b, true, 0, &cs);
+            const double len3 = KickVoice::lengthSamples(p, fs);
+            for (const double u : { 0.1, 0.3, 0.45, 0.6, 0.8, 0.95 })
+            {
+                const long c = std::lround(u * len3), w = 240;
+                const double ratio = rms(b, c - w, c + w) / rms(a, c - w, c + w);
+                check(std::fabs(ratio / curved.at(u) - 1.0) < 0.01,
+                      fmt("curved: gain %g, curve %g at %g of the length", ratio, curved.at(u), u));
+            }
+        }
+
+        // Live: head + tail == rendered, and == the live voice; sustain: the envelope is held
+        KickEnvelopes env;
+        env.e[kEnvOutput].insert(0.3f, 0.4f);
+        env.e[kEnvOutput].g[2] = 0.1f;
+        env.e[kEnvOutput].t[0] = 0.6f;
+        env.e[kEnvStage1].g[0] = 0.0f;   // stage 1: dry, then wet from 40 %
+        env.e[kEnvStage1].insert(0.4f, 1.0f);
+        env.e[kEnvStage2].insert(0.5f, 0.2f);
+        env.e[kEnvStage2].t[0] = -0.5f;
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+            for (const bool sustain : { false, true })
+            {
+                thumpstenApplyPreset(pr, p);
+                p[kParamSustain] = sustain ? 1.0f : 0.0f;
+                RenderedKick rk;
+                renderKickAndTail(p, f1, 48000, rk, 0, &env);
+                std::vector<float> r;
+                renderKick(p, f1, 48000, r, false, 0, &env);
+                check(rk.samples == r, fmt("envelope: renderKickAndTail == renderKick, preset %g, sustain %g", pr, sustain));
+                float q[kParamCount];
+                std::memcpy(q, p, sizeof(q));
+                q[kParamMode] = kModeLive;
+                const long held = 30000;
+                KickVoice v;
+                v.setEnvelopes(env);
+                v.start(q, f1, 48000);
+                std::vector<float> full, buf(37);
+                long done = 0;
+                while (v.active())
+                {
+                    long n = 37;
+                    if (done < held && done + n > held)
+                        n = held - done;
+                    if (done >= held)
+                        v.release();
+                    v.process(buf.data(), n);
+                    full.insert(full.end(), buf.begin(), buf.begin() + n);
+                    done += n;
+                }
+                std::vector<float> hyb(rk.samples.begin(), rk.samples.begin() + rk.tailStart);
+                KickVoice t = rk.tail;
+                done = rk.tailStart;
+                while (t.active())
+                {
+                    long n = 37;
+                    if (done < held && done + n > held)
+                        n = held - done;
+                    if (done >= held)
+                        t.release();
+                    t.process(buf.data(), n);
+                    hyb.insert(hyb.end(), buf.begin(), buf.begin() + n);
+                    done += n;
+                }
+                check(sameKick(hyb, full), fmt("envelope: head + live tail == live, preset %g, sustain %g", pr, sustain));
+                if (sustain)
+                {
+                    const int d = KickVoice::latencyFor(48000);
+                    const long ah = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * 48000);
+                    const double r1 = rms(full, d + ah + 4800, d + ah + 9600), r2 = rms(full, d + held - 4800, d + held);
+                    check(std::fabs(20.0 * std::log10(r2 / r1)) < 0.5,
+                          fmt("envelope held with the sustain: %g then %g, preset %g", r1, r2, pr));
+                }
+            }
+
+        // after the note-off of a held tail with Release: the rest of the envelope, stretched;
+        // continuous at the note-off
+        {
+            sustained(p);
+            p[kParamRelease] = 600.0f;
+            UserEnvelope fall;
+            fall.g[1] = 0.0f;
+            float q[kParamCount];
+            std::memcpy(q, p, sizeof(q));
+            q[kParamMode] = kModeLive;
+            KickVoice v;
+            v.setEnvelopes(outputOnly(fall));
+            v.start(q, f1, 48000);
+            const long held = 24000;
+            std::vector<float> out, buf(64);
+            long done = 0;
+            while (v.active() && done < 48000 * 20)
+            {
+                long n = 64;
+                if (done < held && done + n > held)
+                    n = held - done;
+                if (done >= held)
+                    v.release();
+                v.process(buf.data(), n);
+                out.insert(out.end(), buf.begin(), buf.begin() + n);
+                done += n;
+            }
+            const int d = KickVoice::latencyFor(48000);
+            const double before = rms(out, d + held - 2400, d + held), after = rms(out, d + held, d + held + 2400);
+            check(!v.active() && before > 0.0 && after / before > 0.5 && after / before < 1.2,
+                  fmt("envelope after the release: %g then %g, ended %g", before, after, !v.active()));
+        }
+    }
+
+    // 20. dry/wet of the stages
+    {
+        KickEnvelopes k;
+        check(k.flat() && k.toString().empty(), "envelopes: flat, empty text");
+        k.e[kEnvStage2].insert(0.5f, 0.25f);
+        k.e[kEnvOutput].g[1] = 0.5f;
+        KickEnvelopes back;
+        check(back.fromString(k.toString().c_str()) && back == k, "envelopes read back: " + k.toString());
+        check(back.fromString("other=0:1:0 1:0:0|stage3=0:0.5:0 1:0.5:0") && back.e[kEnvStage3].g[0] == 0.5f
+              && back.e[kEnvOutput].flat(), "unknown key ignored");
+        check(!back.fromString("stage1=0:x:0 1:1:0") && back.flat(), "invalid envelope: all flat");
+
+        // wet at 0 all along: the stage is not heard (== its shape OFF, to the bit)
+        for (int s = 0; s < 3; ++s)
+        {
+            thumpstenApplyPreset(1, p);   // Euphoric: stages 1 and 2 on
+            p[kParamShape3] = kShapeHard;
+            KickEnvelopes dry;
+            dry.e[kEnvStage1 + s].g[0] = dry.e[kEnvStage1 + s].g[1] = 0.0f;
+            std::vector<float> a, b;
+            renderKick(p, f1, 48000, a, false, 0, &dry);
+            static const int shapes[3] = { kParamShape1, kParamShape2, kParamShape3 };
+            p[shapes[s]] = kShapeOff;
+            renderKick(p, f1, 48000, b, false);
+            check(a == b, fmt("wet 0 on stage %g == stage off", s + 1));
+        }
+
+        // wet 0.5 all along on stage 3 (HARD, 12 dB), the rest linear (clean, clipper off): the
+        // kick is the mean of the kick with the stage and of the kick without it, within the rounding
+        {
+            clean(p);
+            p[kParamShape3] = kShapeHard;
+            p[kParamDrive3] = 12.0f;
+            KickEnvelopes half;
+            half.e[kEnvStage3].g[0] = half.e[kEnvStage3].g[1] = 0.5f;
+            std::vector<float> a, b, m;
+            renderKick(p, f1, 48000, m, false, 0, &half);
+            renderKick(p, f1, 48000, a, false);
+            p[kParamShape3] = kShapeOff;
+            renderKick(p, f1, 48000, b, false);
+            double err = 0.0;
+            for (size_t i = 0; i < m.size(); ++i)
+                err = std::max(err, std::fabs(m[i] - 0.5 * (static_cast<double>(a[i]) + b[i])));
+            check(err < 1e-5, fmt("wet 0.5: the mean of the stage and of its input (%g)", err));
+        }
     }
 
     // 10. FPU mode restored

@@ -13,7 +13,12 @@
  *   middle: 4 STAGE 1 -> 5 SWEEP -> 6 STAGE 2 -> 7 STAGE 3 (distortion chain);
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
  *           60 ms while a setting moves), the spectrum of its tail, NOTE, PLAY (sends the note to
- *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, mono);
+ *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, mono); the
+ *           envelopes drawn on the kick (UserEnvelope.hpp; OUT volume of the output, S1-S3
+ *           dry/wet of the stages, chosen at the left, the others drawn thin): drag a point,
+ *           drag the small diamond of a segment for its tension, double-click to add a point,
+ *           double-click or right-click a point to remove it, double-click an end: flat; state
+ *           "envelopes" (the plugin plays them), part of the presets and of the A / B sets;
  *   KEYS (header): an on-screen keyboard, C0 to C5, folded under the window (the window grows by
  *           kKeysH; a preference of the user, ThumpstenPrefs.hpp): notes sent as MIDI while held,
  *           velocity from the height of the click, a drag goes from key to key (legato in Live).
@@ -147,6 +152,7 @@ static const Rect kSpec      = { 1102, 640, 226, 112 };  // spectrum of the tail
 static const Rect kNoteBox   = { 1354, 642, 124, 26 };
 static const Rect kAudition  = { 1354, 682, 124, 30 };   // PLAY (the note while held)
 static const Rect kExport    = { 1354, 722, 124, 30 };   // EXPORT WAV
+static const Rect kEnvSel    = { 24, 742, 48, 59 };      // envelope edited: OUT, S1, S2, S3
 
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
 static const float kRow2a = 452.0f, kRow2b = 550.0f;     // middle sections
@@ -313,7 +319,8 @@ static const int kNumKnobs = sizeof(kKnobs) / sizeof(kKnobs[0]);
 enum {
     kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
-    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kNumZones
+    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneEnvSel,
+    kNumZones
 };
 
 struct Zone {
@@ -347,7 +354,11 @@ static const Zone kZones[kNumZones] = {
     { { kMeterX - 6, kMeterY - 16, 150, 26 }, "LEVEL", "Peak level at the output of the plugin, dBFS." },
     { kWave, "KICK",
       "The kick at NOTE, at the sample rate of the host: waveform and pitch of the oscillator (right "
-      "scale, Hz). Dashed line: where the live tail starts (Live mode); dotted: end of HOLD." },
+      "scale, Hz). Dashed line: where the live tail starts (Live mode); dotted: end of HOLD. "
+      "Gold: the envelope chosen at the left (OUT: volume of the output, before the clipper; S1-S3: "
+      "dry/wet of a stage), from 0 (bottom) to 1 (top), across LENGTH, held with SUSTAIN. "
+      "Drag a point (Shift: fine); drag a diamond: tension of the segment; double-click: add a point; "
+      "double-click or right-click a point: remove it; double-click an end: flat." },
     { kSpec, "SPECTRUM OF THE TAIL",
       "Spectrum of the first 200 ms of the tail: the harmonics made by the distortion stages. dB below "
       "the highest point." },
@@ -379,6 +390,10 @@ static const Zone kZones[kNumZones] = {
     { kPunchRoute, "PUNCH ROUTE",
       "PRE: the punch goes into stage 1 with the body and is distorted with it (a saturated tok). "
       "POST: it is added after stage 3, clean, like the click." },
+    { { kEnvSel.x - 1, kEnvSel.y, kEnvSel.w + 2, kEnvSel.h }, "ENVELOPES",
+      "The envelope drawn on the kick: OUT, the volume of the output (before the clipper); S1, S2, "
+      "S3, the dry/wet of each distortion stage (top: the stage alone; bottom: its input, dry; "
+      "dim when the stage is OFF). The others that do something are drawn thin." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -447,6 +462,17 @@ protected:
     {
         if (std::strcmp(key, kStateKeys[kStateAB]) == 0)
             readABState(value);
+        else if (std::strcmp(key, kStateKeys[kStateEnvelopes]) == 0)
+        {
+            thumpsten::KickEnvelopes e;
+            e.fromString(value);
+            if (e != fEnvs)
+            {
+                fEnvs = e;
+                fKickDirty = true;
+                repaint();
+            }
+        }
         else if (std::strcmp(key, kStateKeys[kStateNote]) == 0 && value[0] != '\0')
         {
             const int n = std::atoi(value);
@@ -471,6 +497,7 @@ protected:
         for (int i = 0; i < kParamCount; ++i)
             if (thumpstenIsPresetParam(i))
                 fValues[i] = fPresetValues[i] = p[i];
+        fEnvs = fPresetEnvs = thumpsten::KickEnvelopes();   // the plugin flattened them too
         fKickDirty = true;
         repaint();
     }
@@ -492,6 +519,18 @@ protected:
             applyPreset(THUMPSTEN_UI_DEMO_PRESET);
 # ifdef THUMPSTEN_UI_DEMO_PUNCH
             setOnce(kParamPunchLevel, THUMPSTEN_UI_DEMO_PUNCH);   // screenshots: the punch on (dB)
+# endif
+        }
+#endif
+#ifdef THUMPSTEN_UI_DEMO_ENVELOPE
+        if (!fDemoEnvelopeDone)
+        {
+            fDemoEnvelopeDone = true;   // screenshots: envelopes (text of KickEnvelopes)
+            thumpsten::KickEnvelopes e;
+            e.fromString(THUMPSTEN_UI_DEMO_ENVELOPE);
+            setEnvelopes(e);
+# ifdef THUMPSTEN_UI_DEMO_ENVSEL
+            fEnvSel = THUMPSTEN_UI_DEMO_ENVSEL;
 # endif
         }
 #endif
@@ -584,6 +623,13 @@ protected:
                 repaint();
                 return true;
             }
+            if (ev.button == kMouseButtonLeft && fEnvDragKind != kEnvNone)
+            {
+                fEnvDragKind = kEnvNone;
+                fEnvDragIndex = -1;
+                repaint();
+                return true;
+            }
             if (ev.button == kMouseButtonLeft && fDrag >= 0)
             {
                 editParameter(kKnobs[fDrag].param, false);
@@ -604,6 +650,10 @@ protected:
             menuClick(x, y, ev.button == kMouseButtonLeft);
             return true;
         }
+
+        const Rect envArea = { kWave.x - 8, kWave.y - 8, kWave.w + 16, kWave.h + 16 };
+        if (envArea.contains(x, y) && envelopeMouse(x, y, ev))
+            return true;
 
         const int k = knobAt(x, y);
 
@@ -659,6 +709,13 @@ protected:
             return true;
         }
         if (kExport.contains(x, y)) { browseExport(); return true; }
+        if (kEnvSel.contains(x, y))
+        {
+            fEnvSel = std::min(thumpsten::kEnvCount - 1, std::max(0, static_cast<int>((y - kEnvSel.y) / 15.0f)));
+            fEnvHoverKind = kEnvNone;
+            repaint();
+            return true;
+        }
 
         if (k < 0)
             return false;
@@ -717,6 +774,22 @@ protected:
                 repaint();
             }
             return true;
+        }
+
+        if (fEnvDragKind != kEnvNone)
+        {
+            envelopeDrag(x, y, (ev.mod & kModifierShift) != 0);
+            return true;
+        }
+        {
+            int index = -1;
+            const int kind = fDrag < 0 ? envelopeHit(x, y, index) : kEnvNone;
+            if (kind != fEnvHoverKind || (kind != kEnvNone && index != fEnvHoverIndex))
+            {
+                fEnvHoverKind = kind;
+                fEnvHoverIndex = index;
+                repaint();
+            }
         }
 
         if (fDrag >= 0)
@@ -1047,6 +1120,269 @@ private:
         std::snprintf(buf, size, "%s%d", names[n % 12], n / 12 - 1);
     }
 
+    // ---- volume envelope of the output, drawn on the kick (kWave: a gain, 1 near the top, 0 near
+    // the bottom, like an automation lane; the length of the kick across)
+
+    // the envelope edited: the one chosen by the selector (kEnvSel)
+    const thumpsten::UserEnvelope& cur() const { return fEnvs.e[fEnvSel]; }
+
+    void setEnvelopes(thumpsten::KickEnvelopes e)
+    {
+        for (thumpsten::UserEnvelope& x : e.e)
+            x.sanitize();
+        if (e == fEnvs)
+            return;
+        fEnvs = e;
+        setState(kStateKeys[kStateEnvelopes], fEnvs.toString().c_str());
+        fKickDirty = true;
+        repaint();
+    }
+
+    // the envelope edited replaced
+    void setEnvelope(const thumpsten::UserEnvelope& e)
+    {
+        thumpsten::KickEnvelopes all = fEnvs;
+        all.e[fEnvSel] = e;
+        setEnvelopes(all);
+    }
+
+    // a stage off: its wet envelope does nothing (drawn dim)
+    bool envelopeActive(const int k) const
+    {
+        return k == thumpsten::kEnvOutput || std::lround(fValues[kShapeParam[k - thumpsten::kEnvStage1]]) != kShapeOff;
+    }
+
+    static Rect envSelRow(const int k) { return { kEnvSel.x, kEnvSel.y + 15.0f * k, kEnvSel.w, 14.0f }; }
+
+    bool envelopeShown() const { return fKick.size() >= 2 && fEnvLength > 0.0; }
+    float envSpan() const   // width of the envelope, logical pixels
+    {
+        return kWave.w * static_cast<float>(fEnvLength / (fKick.size() / sampleRate()));
+    }
+    float envBottom() const { return kWave.y + kWave.h - 6.0f; }
+    float envAmp() const { return kWave.h - 12.0f; }
+    float envX(const double u) const { return kWave.x + envSpan() * static_cast<float>(u); }
+    float envY(const double g) const { return envBottom() - envAmp() * static_cast<float>(g); }
+
+    // the handle under (x, y): a point (kEnvPoint) or the tension diamond of a segment (kEnvTension,
+    // only where the two ends differ: elsewhere the tension does nothing)
+    int envelopeHit(const float x, const float y, int& index) const
+    {
+        index = -1;
+        if (!envelopeShown())
+            return kEnvNone;
+        float best = 8.0f * 8.0f;
+        int kind = kEnvNone;
+        for (int i = 0; i < cur().count; ++i)
+        {
+            const float dx = x - envX(cur().u[i]), dy = y - envY(cur().g[i]);
+            if (dx * dx + dy * dy <= best)
+            {
+                best = dx * dx + dy * dy;
+                kind = kEnvPoint;
+                index = i;
+            }
+        }
+        if (kind != kEnvNone)
+            return kind;
+        for (int i = 0; i + 1 < cur().count; ++i)
+        {
+            if (!tensionShown(i))
+                continue;
+            const double um = 0.5 * (cur().u[i] + cur().u[i + 1]);
+            const float dx = x - envX(um), dy = y - envY(cur().at(um));
+            if (dx * dx + dy * dy <= 7.0f * 7.0f)
+            {
+                index = i;
+                return kEnvTension;
+            }
+        }
+        return kEnvNone;
+    }
+
+    bool tensionShown(const int i) const
+    {
+        return cur().g[i] != cur().g[i + 1] && envSpan() * (cur().u[i + 1] - cur().u[i]) > 18.0f;
+    }
+
+    // a click on the view of the kick: true if handled
+    bool envelopeMouse(const float x, const float y, const MouseEvent& ev)
+    {
+        if (!envelopeShown())
+            return false;
+        int index;
+        const int kind = envelopeHit(x, y, index);
+        thumpsten::UserEnvelope e = cur();
+        if (ev.button == kMouseButtonRight)
+        {
+            if (kind != kEnvPoint)
+                return false;
+            e.erase(index);
+            setEnvelope(e);
+            fEnvHoverKind = kEnvNone;
+            return true;
+        }
+        if (ev.button != kMouseButtonLeft)
+            return false;
+        const bool doubleClick = kind == fEnvClickKind && index == fEnvClickIndex && ev.time - fEnvClickTime < 350;
+        fEnvClickKind = kind;
+        fEnvClickIndex = index;
+        fEnvClickTime = ev.time;
+        if (doubleClick)
+        {
+            fEnvClickKind = kEnvNone - 1;   // a third click is a new first one
+            if (kind == kEnvPoint && (index == 0 || index == e.count - 1))
+                e = thumpsten::UserEnvelope();   // an end: flat
+            else if (kind == kEnvPoint)
+                e.erase(index);
+            else if (kind == kEnvTension)
+                e.t[index] = 0.0f;
+            else
+            {
+                const float u = (x - kWave.x) / envSpan();
+                const float g = (envBottom() - y) / envAmp();
+                if (u <= 0.0f || u >= 1.0f || e.insert(u, g) < 0)
+                    return true;
+            }
+            setEnvelope(e);
+            fEnvHoverKind = kEnvNone;
+            return true;
+        }
+        if (kind == kEnvNone)
+            return true;
+        fEnvDragKind = kind;
+        fEnvDragIndex = index;
+        fEnvLastX = x;
+        fEnvLastY = y;
+        repaint();
+        return true;
+    }
+
+    // dragging a handle (Shift: fine)
+    void envelopeDrag(const float x, const float y, const bool fine)
+    {
+        const float k = fine ? 0.2f : 1.0f;
+        const float dx = (x - fEnvLastX) * k, dy = (y - fEnvLastY) * k;
+        fEnvLastX = x;
+        fEnvLastY = y;
+        thumpsten::UserEnvelope e = cur();
+        const int i = fEnvDragIndex;
+        if (fEnvDragKind == kEnvPoint)
+        {
+            if (i > 0 && i < e.count - 1)
+                e.u[i] = std::fmin(std::fmax(e.u[i] + dx / envSpan(), e.u[i - 1] + 2.0f * e.kMinGap),
+                                   e.u[i + 1] - 2.0f * e.kMinGap);
+            e.g[i] = std::fmin(std::fmax(e.g[i] - dy / envAmp(), 0.0f), 1.0f);
+        }
+        else
+        {
+            // up: the segment bows up, whatever its direction
+            e.t[i] = std::fmin(std::fmax(e.t[i] - dy / 60.0f, -1.0f), 1.0f);
+        }
+        setEnvelope(e);
+    }
+
+    void drawEnvelope()
+    {
+        if (!envelopeShown())
+            return;
+        const Rect& r = kWave;
+        const float x0 = envX(0.0), x1 = envX(1.0);
+        save();
+        scissor(r.x - 8, r.y - 8, r.w + 16, r.h + 16);
+        const auto curve = [&](const thumpsten::UserEnvelope& e) {
+            std::vector<float> c;
+            for (float x = x0; x <= x1 + 0.5f; x += 1.0f)
+                c.push_back(envY(e.at(std::fmin(1.0, (x - x0) / (x1 - x0)))));
+            return c;
+        };
+        // the other envelopes that do something, thin and faint
+        for (int k = 0; k < thumpsten::kEnvCount; ++k)
+        {
+            if (k == fEnvSel || fEnvs.e[k].flat())
+                continue;
+            const std::vector<float> c = curve(fEnvs.e[k]);
+            beginPath();
+            moveTo(x0, c[0]);
+            for (size_t i = 1; i < c.size(); ++i)
+                lineTo(x0 + i, c[i]);
+            strokeWidth(1.0f);
+            strokeColor(Color(fT->gold, transparent(fT->gold), envelopeActive(k) ? 0.6f : 0.8f));
+            stroke();
+        }
+        // the envelope edited; above it, what it takes off (shaded); dim on a stage that is off
+        const Color line = envelopeActive(fEnvSel) ? fT->gold : fT->faint;
+        const float top = envY(1.0);
+        const std::vector<float> ys = curve(cur());
+        if (!cur().flat())
+        {
+            beginPath();
+            moveTo(x0, top);
+            for (size_t c = 0; c < ys.size(); ++c)
+                lineTo(x0 + c, ys[c]);
+            lineTo(x0 + ys.size() - 1, top);
+            closePath();
+            fillColor(Color(fT->bg0.red, fT->bg0.green, fT->bg0.blue, 0.4f));   // dimmed towards the background
+            fill();
+        }
+        beginPath();
+        for (size_t c = 0; c < ys.size(); ++c)
+            if (c == 0)
+                moveTo(x0, ys[c]);
+            else
+                lineTo(x0 + c, ys[c]);
+        lineJoin(ROUND);
+        strokeWidth(1.8f);
+        strokeColor(line);
+        stroke();
+        // tension diamonds, then the points
+        for (int i = 0; i + 1 < cur().count; ++i)
+        {
+            if (!tensionShown(i))
+                continue;
+            const double um = 0.5 * (cur().u[i] + cur().u[i + 1]);
+            const float cx = envX(um), cy = envY(cur().at(um));
+            const bool on = (fEnvDragKind == kEnvTension && fEnvDragIndex == i)
+                         || (fEnvDragKind == kEnvNone && fEnvHoverKind == kEnvTension && fEnvHoverIndex == i);
+            const float d = on ? 5.0f : 3.5f;
+            beginPath();
+            moveTo(cx, cy - d); lineTo(cx + d, cy); lineTo(cx, cy + d); lineTo(cx - d, cy); closePath();
+            fillColor(fT->well);
+            fill();
+            strokeWidth(1.2f);
+            strokeColor(line);
+            stroke();
+        }
+        for (int i = 0; i < cur().count; ++i)
+        {
+            const bool on = (fEnvDragKind == kEnvPoint && fEnvDragIndex == i)
+                         || (fEnvDragKind == kEnvNone && fEnvHoverKind == kEnvPoint && fEnvHoverIndex == i);
+            beginPath();
+            circle(envX(cur().u[i]), envY(cur().g[i]), on ? 5.5f : 4.0f);
+            fillColor(on ? fT->hot : line);
+            fill();
+            strokeWidth(1.0f);
+            strokeColor(fT->well);
+            stroke();
+        }
+        if (fEnvDragKind == kEnvPoint || (fEnvDragKind == kEnvNone && fEnvHoverKind == kEnvPoint))
+        {
+            const int i = fEnvDragKind == kEnvPoint ? fEnvDragIndex : fEnvHoverIndex;
+            char b[48];
+            const double g = cur().g[i];
+            const double ms = cur().u[i] * fEnvLength * 1000.0;
+            if (fEnvSel != thumpsten::kEnvOutput)
+                std::snprintf(b, sizeof(b), "%.0f ms  wet %.0f %%", ms, 100.0 * g);
+            else if (g > 0.0)
+                std::snprintf(b, sizeof(b), "%.0f ms  %.1f dB", ms, 20.0 * std::log10(g));
+            else
+                std::snprintf(b, sizeof(b), "%.0f ms  -inf dB", ms);
+            const float lx = std::fmin(envX(cur().u[i]) + 8.0f, r.x + r.w - 80.0f);
+            label(lx, std::fmax(envY(g) - 10.0f, r.y + 8.0f), 9, line, ALIGN_LEFT | ALIGN_MIDDLE, b);
+        }
+        restore();
+    }
+
     // ---- A / B: the active set is the live parameters, the other one is kept here
 
     void storeSlot(const int slot)
@@ -1057,6 +1393,8 @@ private:
             s.values[i] = fValues[i];
             s.presetValues[i] = fPresetValues[i];
         }
+        s.envs = fEnvs;
+        s.presetEnvs = fPresetEnvs;
         s.preset = fPreset;
         s.user = fPresetUser;
         s.name = fPresetName;
@@ -1075,6 +1413,8 @@ private:
         loadValues(s.values);
         for (int i = 0; i < kParamCount; ++i)
             fPresetValues[i] = s.presetValues[i];
+        setEnvelopes(s.envs);
+        fPresetEnvs = s.presetEnvs;
         fPreset = s.preset;
         fPresetUser = s.user;
         fPresetName = s.name;
@@ -1092,7 +1432,8 @@ private:
     void writeABState()
     {
         const Slot& other = fSlots[1 - fSlot];
-        std::string text = "slot=" + std::to_string(fSlot) + ";other=";
+        std::string text = "slot=" + std::to_string(fSlot) + ";env=" + (other.set ? other.envs : fEnvs).toString()
+                         + ";other=";
         bool first = true;
         for (int i = 0; i < kParamCount; ++i)
         {
@@ -1105,7 +1446,8 @@ private:
         setState(kStateKeys[kStateAB], text.c_str());
     }
 
-    // "slot=<0|1>;other=<symbol>:<value>,..." (symbols: the set survives parameters added later)
+    // "slot=<0|1>;env=<envelope>;other=<symbol>:<value>,..." (symbols: the set survives parameters
+    // added later; no env: flat)
     void readABState(const char* const value)
     {
         const char* const slot = std::strstr(value, "slot=");
@@ -1131,10 +1473,14 @@ private:
             if (in >> v && std::isfinite(v))
                 values[i] = clampValue(i, v);
         }
+        thumpsten::KickEnvelopes env;
+        if (const char* const e = std::strstr(value, "env="))
+            env.fromString(std::string(e + 4, std::strcspn(e + 4, ";")).c_str());
         fSlot = slot[5] - '0';
         Slot& s = fSlots[1 - fSlot];
         for (int i = 0; i < kParamCount; ++i)
             s.values[i] = s.presetValues[i] = values[i];
+        s.envs = s.presetEnvs = env;
         s.preset = -1;
         s.user = false;
         s.name = fSlot == 0 ? "Set B" : "Set A";
@@ -1175,6 +1521,7 @@ private:
             }
         }
         loadValues(values);
+        fPresetEnvs = fEnvs;   // the envelopes are kept
         fPreset = -1;
         fPresetUser = false;
         fPresetName = "Random";
@@ -1185,6 +1532,8 @@ private:
         float p[kParamCount];
         thumpstenApplyPreset(index, p);
         loadValues(p);
+        setEnvelopes(thumpsten::KickEnvelopes());   // factory presets: flat
+        fPresetEnvs = fEnvs;
         fPreset = index;
         fPresetUser = false;
         fPresetName = kThumpstenPresets[index].name;
@@ -1193,9 +1542,12 @@ private:
     void applyUserPreset(const std::string& name)
     {
         float values[kParamCount];
-        if (!ThumpstenUserPresets::load(name, values))
+        thumpsten::KickEnvelopes env;
+        if (!ThumpstenUserPresets::load(name, values, &env))
             return;
         loadValues(values);
+        setEnvelopes(env);
+        fPresetEnvs = env;
         fPreset = -1;
         fPresetUser = true;
         fPresetName = name;
@@ -1366,7 +1718,7 @@ private:
         float values[kParamCount];
         for (int i = 0; i < kParamCount; ++i)
             values[i] = fValues[i];
-        if (!ThumpstenUserPresets::save(name, values))
+        if (!ThumpstenUserPresets::save(name, values, fEnvs))
         {
             fNameError = true;
             repaint();
@@ -1374,6 +1726,7 @@ private:
         }
         for (int i = 0; i < kParamCount; ++i)
             fPresetValues[i] = values[i];
+        fPresetEnvs = fEnvs;
         fNaming = false;
         fPreset = -1;
         fPresetUser = true;
@@ -1405,7 +1758,7 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             if (thumpstenIsPresetParam(i) && std::fabs(fValues[i] - fPresetValues[i]) > 1e-4f)
                 return true;
-        return false;
+        return fEnvs != fPresetEnvs;
     }
 
     void commitEdit(const bool apply)
@@ -2093,12 +2446,13 @@ private:
         float p[kParamCount];
         for (int i = 0; i < kParamCount; ++i)
             p[i] = fValues[i];
-        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, fKick, true);
+        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, fKick, true, 0, &fEnvs);
         fTailStart = std::min(thumpsten::KickVoice::tailStartSamples(p, thumpsten::midiToHz(fNote), fs),
                               static_cast<long>(fKick.size()));   // Length shorter than the head
         const unsigned factor = thumpsten::KickVoice::oversamplingFor(fs);
         fHoldEnd = (std::lround(p[kParamAttack] * 1e-3 * fs * factor)
                     + thumpsten::KickVoice::holdSamples(p, fs, factor)) / (fs * factor);
+        fEnvLength = thumpsten::KickVoice::lengthSamples(p, fs, factor) / fs;
         fPeak = 0.0f;
         for (const float v : fKick)
             fPeak = std::fmax(fPeak, std::fabs(v));
@@ -2171,6 +2525,19 @@ private:
         label(kBottom.x + 12, kBottom.y + 50, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
         legend(kBottom.y + 80, fT->waveLine, "wave");
         legend(kBottom.y + 96, fT->pitch, "pitch");
+        legend(kBottom.y + 112, fT->gold, "env");
+        static const char* const names[thumpsten::kEnvCount] = { "OUT", "S1", "S2", "S3" };
+        for (int k = 0; k < thumpsten::kEnvCount; ++k)
+        {
+            button(envSelRow(k), k == fEnvSel, names[k], 8.5f);
+            if (!fEnvs.e[k].flat())   // a dot: this envelope does something
+            {
+                beginPath();
+                circle(kEnvSel.x + kEnvSel.w - 5, envSelRow(k).y + 7, 1.8f);
+                fillColor(k == fEnvSel ? fT->onAccent : fT->gold);
+                fill();
+            }
+        }
         drawWave();
         drawSpectrum();
 
@@ -2358,6 +2725,7 @@ private:
             label(r.x + r.w + 5, py(f), 8, Color(fT->pitch, fT->faint, 0.4f), ALIGN_LEFT | ALIGN_MIDDLE, b);
         }
         label(r.x + r.w + 5, r.y + 4, 8, Color(fT->pitch, fT->faint, 0.4f), ALIGN_LEFT | ALIGN_MIDDLE, "Hz");
+        drawEnvelope();
     }
 
     void dashedLine(const float x, const Rect& r, const float dash, const float gap)
@@ -2492,7 +2860,7 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             p[i] = fValues[i];
         std::vector<float> x;
-        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, x, true);
+        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, x, true, 0, &fEnvs);
 #ifdef _WIN32
         std::FILE* const f = _wfopen(widen(path.c_str()).c_str(), L"wb");
 #else
@@ -2752,6 +3120,16 @@ private:
     std::vector<float> fKick;
     long fTailStart = 0;
     double fHoldEnd = 0.0;   // end of Attack + Hold as played, s
+    double fEnvLength = 0.0; // length of the kick, s: the span of the volume envelope
+    // volume envelope of the output, its value when the preset was loaded (for the "*"), editing
+    thumpsten::KickEnvelopes fEnvs, fPresetEnvs;
+    int fEnvSel = thumpsten::kEnvOutput;   // the envelope edited
+    enum { kEnvNone, kEnvPoint, kEnvTension };
+    int fEnvDragKind = kEnvNone, fEnvDragIndex = -1;
+    int fEnvHoverKind = kEnvNone, fEnvHoverIndex = -1;
+    int fEnvClickKind = kEnvNone, fEnvClickIndex = -1;
+    uint fEnvClickTime = 0;
+    float fEnvLastX = 0.0f, fEnvLastY = 0.0f;
     float fPeak = 0.0f;
     std::vector<float> fSpecDb;
     double fSpecBin = 1.0;
@@ -2780,6 +3158,7 @@ private:
     struct Slot {
         float values[kParamCount];
         float presetValues[kParamCount];
+        thumpsten::KickEnvelopes envs, presetEnvs;
         int preset = 0;
         bool user = false;
         std::string name;
@@ -2802,6 +3181,9 @@ private:
 #endif
 #ifdef THUMPSTEN_UI_DEMO_EXPORT
     bool fDemoExportDone = false;
+#endif
+#ifdef THUMPSTEN_UI_DEMO_ENVELOPE
+    bool fDemoEnvelopeDone = false;
 #endif
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ThumpstenUI)

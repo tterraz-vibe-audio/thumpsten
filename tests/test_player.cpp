@@ -227,6 +227,46 @@ int main()
                       + (mode > 0.5f ? ", live" : ", rendered") + (sustain > 0.5f ? ", sustain" : ""));
             }
 
+    // 1c. volume envelope: played by a voice live from the start and from the cache; a new
+    // envelope is a new generation (the kick cached before is not replayed)
+    {
+        thumpstenApplyPreset(1, p);
+        KickEnvelopes env;
+        env.e[kEnvOutput].insert(0.4f, 0.3f);
+        env.e[kEnvOutput].g[2] = 0.0f;
+        env.e[kEnvOutput].t[1] = 0.5f;
+        env.e[kEnvStage2].g[0] = 0.0f;   // stage 2 comes in
+        renderKick(p, midiToHz(kNote), kFs, r, false, 0, &env);
+        const long total = static_cast<long>(r.size()) + 3000;
+        for (const bool cached : { false, true })
+        {
+            KickPlayer pl;
+            pl.setRate(kFs);
+            setAll(pl, p);
+            if (cached)
+            {
+                play(pl, { { 5, KickPlayer::kNoteOn, kNote, 127 } }, 100);   // rendered without the envelope
+                pl.serviceWorker(0.0);
+                play(pl, { { 0, KickPlayer::kAllSoundOff, 0, 0 } }, 1000);
+            }
+            pl.setEnvelopes(env);
+            if (cached)
+            {
+                pl.serviceWorker(0.0);
+                play(pl, { { 0, KickPlayer::kAllSoundOff, 0, 0 } }, 100);   // installs it
+            }
+            const std::vector<float> y = play(pl, { { 1000, KickPlayer::kNoteOn, kNote, 127 } }, total);
+            check(same(y, placed(r, 1000, total)), std::string("envelope, ") + (cached ? "cached" : "live"));
+            if (cached)
+            {
+                KickPlayer::Event e { 0, KickPlayer::kNoteOn, kNote, 127 };
+                float b[16];
+                pl.process(&e, 1, b, 16);
+                check(pl.playingFromCache(), "envelope: played from the cache");
+            }
+        }
+    }
+
     // 2. live mode, sustain
     for (const int pr : { 1, 2 })
     {

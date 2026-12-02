@@ -156,6 +156,16 @@ the other settings are greyed out.
 \item \textbf{KICK}: the kick at \ctl{NOTE}, computed by the engine at the rate of the host:
   waveform (orange) and pitch of the oscillator (blue, right scale in Hz). Dotted: end of
   \ctl{HOLD}; dashed: start of the live tail (Live mode).
+\item \textbf{Envelopes} (gold curve on the kick), chosen with \ctl{OUT}, \ctl{S1}, \ctl{S2},
+  \ctl{S3} at the left: \ctl{OUT} is the volume of the output, applied before the clipper;
+  \ctl{S1} to \ctl{S3}, the dry/wet of each distortion stage (top: the stage alone; bottom: its
+  input, undistorted). From 0 (bottom) to 1 (top) across the whole kick; what the envelope takes off
+  is shaded; the other active envelopes are drawn thin, a dot marks their button. Drag a
+  point (\textsf{Shift}: fine; the two ends only move up and down); drag the small diamond of a
+  segment to bend it (up: it bows upwards); double-click to add a point; double-click or
+  right-click a point to remove it; double-click an end: flat envelope; double-click a diamond:
+  straight segment. They follow \ctl{LENGTH} (the points are fractions of the length), freeze
+  during \ctl{SUSTAIN} and are part of your presets and of the A/B sets.
 \item \textbf{TAIL SPECTRUM}: spectrum of the first 200\,ms of the tail, the harmonics made by the
   distortion.
 \item \ctl{NOTE}: the note of the display, of \ctl{PLAY} and of \ctl{EXPORT WAV} (click left or
@@ -287,7 +297,9 @@ Knob & Range & Default & Role \\ \midrule
 Default shapes: SOFT, HARD, OFF. The filters of a stage decide what the next stage will saturate:
 a bump around 110\,Hz in stage~1 feeds the body, a dip around 1\,kHz in stage~2 takes some
 harshness away, a \ctl{HIGH CUT} tames the fizz. This is the recipe of the hardstyle kick:
-distort, equalise, distort again (figure~\ref{fig:spectra}).
+distort, equalise, distort again (figure~\ref{fig:spectra}). The dry/wet envelope of a stage
+(\ctl{S1} to \ctl{S3} under the kick) says when it is heard: for instance a clean tok, then a
+distorted tail. With filters on in the stage, a partial wet softens their effect.
 
 \begin{figure}[htbp]
 \centering
@@ -340,7 +352,8 @@ Knob & Range & Default & Role \\ \midrule
 
 \medskip
 The clipper is linear up to $-3$\dBFS, then rounds the peaks up to 0\dBFS. Without it, the level
-may go over 0\dBFS. \ctl{LEVEL} shows the peak at the output of the plugin. The MIDI velocity sets
+may go over 0\dBFS. The volume envelope drawn on the kick acts just before the clipper.
+\ctl{LEVEL} shows the peak at the output of the plugin. The MIDI velocity sets
 the level of the kick (127: full level, linear in amplitude).
 
 \subsection{PLAY: the way of playing}\label{sec:modes}
@@ -413,14 +426,15 @@ same samples. In Live mode:
 \item \textsf{Tok}: short and punchy, little tail, marked click.
 \item \textsf{Clean sub}: an almost pure sine.
 \end{itemize}
-They are set from known recipes and not tuned by ear yet: take them as starting points.
+They are set from known recipes and not tuned by ear yet: take them as starting points. They make
+the envelopes flat.
 
 \subsection{Your presets}
 In the list, \textsf{Save current settings\ldots} saves the settings of the sound under a name
 (\textsf{Enter} to confirm); the cross of a line deletes it. They are shared by all instances and
 all projects of the computer, in the \texttt{presets} folder next to \texttt{thumpsten.conf}
 (section~\ref{sec:files}), one \texttt{.preset} text file per preset. A preset holds the sound,
-not the way of playing: \ctl{RENDERED | LIVE}, \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} and
+envelopes included, not the way of playing: \ctl{RENDERED | LIVE}, \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} and
 \ctl{BEND} stay.
 
 % ==============================================================================================
@@ -485,11 +499,13 @@ back, below $-60$\dB in the audible band even for a 10\,kHz start.
 
 \subsection{Stages, sweep, click and output}
 Each stage applies its shape to $\text{DRIVE}\times x$ (outputs within $[-1, 1]$), then a
-high-pass, a bell and a low-pass (biquad filters of the \emph{Audio EQ Cookbook}). The sweep is a
+high-pass, a bell and a low-pass (biquad filters of the \emph{Audio EQ Cookbook}); its dry/wet
+envelope $w$ gives $x + w\,(\text{stage}(x) - x)$. The sweep is a
 bell of frequency $f_\text{end}\,(f_\text{start}/f_\text{end})^{e^{-t/\tau}}$. The click is white
 noise (fixed seed) under an exponential, through a band-pass ($Q = 0.7$) at \ctl{TONE} and limited
 to 18\,kHz, scaled so that its peak is \ctl{LEVEL}. At the output: second-order high-pass, gain,
-soft clipper (linear up to $-3$\dBFS, hyperbolic tangent shoulder up to 0\dBFS), raised-cosine
+volume envelope (as the others, segments $g_0 + (g_1 - g_0)\,(e^{a v} - 1)/(e^{a} - 1)$, $a = 10\,t$ up to its
+sign, at the time of the envelope over \ctl{LENGTH}), soft clipper (linear up to $-3$\dBFS, hyperbolic tangent shoulder up to 0\dBFS), raised-cosine
 fade over \ctl{FADE} before \ctl{LENGTH}, and a hard ceiling at 0\dBFS after the return to the
 rate of the host (overshoot of the filters only).
 
@@ -514,8 +530,8 @@ rate of the host (overshoot of the filters only).
 % ==============================================================================================
 \section{Files, projects and compatibility}\label{sec:files}
 \begin{itemize}
-\item The project of your music program keeps the settings, the inactive A/B set and the note of
-  the display.
+\item The project of your music program keeps the settings, the envelopes, the inactive A/B
+  set and the note of the display.
 \item Preferences of the computer (theme, on-screen keyboard shown or folded), in the file
   \begin{itemize}
   \item on Windows: \texttt{\%APPDATA\%\textbackslash Thumpsten\textbackslash thumpsten.conf};

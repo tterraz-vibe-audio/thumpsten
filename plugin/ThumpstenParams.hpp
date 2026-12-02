@@ -88,10 +88,12 @@ enum { kParamLevel = kParamCount, kParamTotal };
 
 static const int kStageParamCount = kParamHighCut1 - kParamShape1 + 1;   // 7
 
-// states of the plugin, saved with the project, used by the interface only: the inactive A / B
-// set ("slot=<0|1>;other=<values>") and the note of the display, PLAY and EXPORT (MIDI number)
-enum { kStateAB = 0, kStateNote, kStateCount };
-static const char* const kStateKeys[kStateCount] = { "ab", "note" };
+// states of the plugin, saved with the project: used by the interface only, the inactive A / B
+// set ("slot=<0|1>;env=<envelope>;other=<values>") and the note of the display, PLAY and EXPORT
+// (MIDI number); used by the sound, the envelopes drawn by the user (output volume, wet of the
+// stages: KickEnvelopes::toString, empty: flat)
+enum { kStateAB = 0, kStateNote, kStateEnvelopes, kStateCount };
+static const char* const kStateKeys[kStateCount] = { "ab", "note", "envelopes" };
 
 // settings of the sound, part of the presets (factory and user) and of the A / B sets; the
 // others are the way of playing, kept when a preset is loaded
