@@ -325,6 +325,14 @@ private:
 
 // ------------------------------------------------------------------------------------------------
 
+// parameters followed by a playing voice (KickVoice::setLiveParams); namespace scope: DPF builds
+// in C++11, where a static constexpr array member would need a definition outside the class
+static const int kLiveParams[] = {
+    kParamDrive1, kParamLowCut1, kParamPeakFreq1, kParamPeakGain1, kParamPeakQ1, kParamHighCut1,
+    kParamDrive2, kParamLowCut2, kParamPeakFreq2, kParamPeakGain2, kParamPeakQ2, kParamHighCut2,
+    kParamDrive3, kParamLowCut3, kParamPeakFreq3, kParamPeakGain3, kParamPeakQ3, kParamHighCut3,
+    kParamOutLowCut, kParamOutput };
+
 class KickVoice
 {
 public:
@@ -569,13 +577,6 @@ private:
             return x;
         }
     };
-
-    // parameters followed by a playing voice (setLiveParams)
-    static constexpr int kLiveParams[] = {
-        kParamDrive1, kParamLowCut1, kParamPeakFreq1, kParamPeakGain1, kParamPeakQ1, kParamHighCut1,
-        kParamDrive2, kParamLowCut2, kParamPeakFreq2, kParamPeakGain2, kParamPeakQ2, kParamHighCut2,
-        kParamDrive3, kParamLowCut3, kParamPeakFreq3, kParamPeakGain3, kParamPeakQ3, kParamHighCut3,
-        kParamOutLowCut, kParamOutput };
 
     // smoothing domain: octaves for the frequencies, the value itself otherwise
     static double liveDomain(const int k, const double v)

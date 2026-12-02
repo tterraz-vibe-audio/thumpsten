@@ -1,0 +1,240 @@
+/*
+ * Thumpsten - DSP of the plugin: MIDI in, kicks out (KickPlayer.hpp), mono on both channels.
+ *
+ * Copyright (C) 2026 Thumpsten authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.  See COPYING.
+ *
+ * Parameters: those of ThumpstenParams.hpp (same order, same symbols), then the output level
+ * (output parameter, dBFS, peak with a 250 ms fall).  A thread of the plugin renders the kicks of
+ * the notes played (KickPlayer::serviceWorker every 5 ms).  Factory presets set the sound, not
+ * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept).
+ */
+
+#include "DistrhoPlugin.hpp"
+#include "KickPlayer.hpp"
+
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+START_NAMESPACE_DISTRHO
+
+using namespace thumpsten;
+
+enum { kParamLevel = kParamCount, kParamTotal };
+
+static const char* const kModeNames[2] = { "Rendered", "Live" };
+
+class ThumpstenPlugin : public Plugin
+{
+public:
+    ThumpstenPlugin()
+        : Plugin(kParamTotal, kThumpstenPresetCount, 0)
+    {
+        setLatency(static_cast<uint32_t>(KickVoice::latencyFor(getSampleRate())));
+        if (isDummyInstance())
+            return;   // asked for its description only: no thread
+        fPlayer.setRate(getSampleRate());
+        fWorker = std::thread([this] { workerLoop(); });
+    }
+
+    ~ThumpstenPlugin() override
+    {
+        if (fWorker.joinable())
+        {
+            {
+                std::lock_guard<std::mutex> lock(fWakeMutex);
+                fQuit = true;
+            }
+            fWake.notify_all();
+            fWorker.join();
+        }
+    }
+
+protected:
+    const char* getLabel() const override { return "Thumpsten"; }
+    const char* getDescription() const override
+    {
+        return "Kick generator (hardstyle and more): pitch drop, three distortion stages, resonant sweep, click.";
+    }
+    const char* getMaker() const override { return "Thumpsten"; }
+    const char* getLicense() const override { return "GPL-3.0-or-later"; }
+    uint32_t getVersion() const override { return d_version(0, 1, 0); }
+
+    void initParameter(const uint32_t index, Parameter& p) override
+    {
+        if (index == kParamLevel)
+        {
+            p.hints = kParameterIsOutput;
+            p.name = "Output level";
+            p.symbol = "level";
+            p.unit = "dB";
+            p.ranges.min = -60.0f;
+            p.ranges.max = 6.0f;
+            p.ranges.def = -60.0f;
+            return;
+        }
+        const ThumpstenParamInfo& q = kThumpstenParams[index];
+        p.name = q.name;
+        p.symbol = q.symbol;
+        p.unit = q.unit;
+        p.ranges.min = q.min;
+        p.ranges.max = q.max;
+        p.ranges.def = q.def;
+        p.hints = kParameterIsAutomatable;
+        if (q.integer)
+            p.hints |= kParameterIsInteger;
+        else if (q.min > 0.0f && q.max / q.min >= 20.0f)
+            p.hints |= kParameterIsLogarithmic;   // frequencies, Q, long times
+        switch (index)
+        {
+        case kParamShape1:
+        case kParamShape2:
+        case kParamShape3:
+            enumeration(p, kShapeNames, kShapeCount);
+            break;
+        case kParamMode:
+            enumeration(p, kModeNames, 2);
+            break;
+        case kParamClipper:
+        case kParamSustain:
+        case kParamLegato:
+            p.hints |= kParameterIsBoolean;
+            break;
+        }
+    }
+
+    void initProgramName(const uint32_t index, String& name) override
+    {
+        name = kThumpstenPresets[index].name;
+    }
+
+    void loadProgram(const uint32_t index) override
+    {
+        if (index >= static_cast<uint32_t>(kThumpstenPresetCount))
+            return;
+        float p[kParamCount];
+        thumpstenApplyPreset(static_cast<int>(index), p);
+        for (int i = 0; i < kParamCount; ++i)
+            if (i != kParamMode && i != kParamSustain && i != kParamLegato && i != kParamPortamento
+                && i != kParamBend)
+                fPlayer.setParam(i, p[i]);
+    }
+
+    float getParameterValue(const uint32_t index) const override
+    {
+        if (index == kParamLevel)
+            return fLevelDb;
+        return fPlayer.param(static_cast<int>(index));
+    }
+
+    void setParameterValue(const uint32_t index, const float value) override
+    {
+        if (index < static_cast<uint32_t>(kParamCount))
+            fPlayer.setParam(static_cast<int>(index), value);
+    }
+
+    void activate() override
+    {
+        if (isDummyInstance())
+            return;
+        std::lock_guard<std::mutex> lock(fWorkerMutex);   // the worker is not inside the player
+        fPlayer.setRate(getSampleRate());
+        fLevel = 0.0f;
+    }
+
+    void sampleRateChanged(const double rate) override
+    {
+        setLatency(static_cast<uint32_t>(KickVoice::latencyFor(rate)));
+    }
+
+    void run(const float**, float** outputs, const uint32_t frames,
+             const MidiEvent* midiEvents, const uint32_t midiEventCount) override
+    {
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < midiEventCount && n < kMaxEvents; ++i)
+        {
+            const MidiEvent& m = midiEvents[i];
+            if (m.size < 1 || m.size > MidiEvent::kDataSize)
+                continue;
+            const uint8_t status = m.data[0] & 0xF0;
+            KickPlayer::Event& e = fEvents[n];
+            e.frame = std::min(m.frame, frames);
+            e.note = m.size > 1 ? m.data[1] & 0x7F : 0;
+            e.velocity = m.size > 2 ? m.data[2] & 0x7F : 0;
+            if (status == 0x90 && e.velocity > 0)
+                e.type = KickPlayer::kNoteOn;
+            else if (status == 0x80 || status == 0x90)
+                e.type = KickPlayer::kNoteOff;
+            else if (status == 0xB0 && e.note == 123)
+                e.type = KickPlayer::kAllNotesOff;
+            else if (status == 0xB0 && e.note == 120)
+                e.type = KickPlayer::kAllSoundOff;
+            else
+                continue;
+            ++n;
+        }
+        fPlayer.process(fEvents, static_cast<int>(n), outputs[0], frames);
+        std::memcpy(outputs[1], outputs[0], frames * sizeof(float));
+
+        const float fall = std::exp(-static_cast<float>(frames) / (0.25f * static_cast<float>(getSampleRate())));
+        fLevel = std::max(fPlayer.peak(), fLevel * fall);
+        fLevelDb = fLevel > 0.0f ? std::max(20.0f * std::log10(fLevel), -60.0f) : -60.0f;
+    }
+
+private:
+    static const uint32_t kMaxEvents = 1024;
+
+    static void enumeration(Parameter& p, const char* const* names, const int count)
+    {
+        p.hints |= kParameterIsInteger;
+        ParameterEnumerationValue* const v = new ParameterEnumerationValue[count];
+        for (int i = 0; i < count; ++i)
+        {
+            v[i].value = static_cast<float>(i);
+            v[i].label = names[i];
+        }
+        p.enumValues.count = static_cast<uint8_t>(count);
+        p.enumValues.restrictedMode = true;
+        p.enumValues.values = v;
+    }
+
+    void workerLoop()
+    {
+        std::unique_lock<std::mutex> wake(fWakeMutex);
+        while (!fQuit)
+        {
+            wake.unlock();
+            {
+                std::lock_guard<std::mutex> lock(fWorkerMutex);
+                fPlayer.serviceWorker();
+            }
+            wake.lock();
+            fWake.wait_for(wake, std::chrono::milliseconds(5), [this] { return fQuit; });
+        }
+    }
+
+    KickPlayer fPlayer;
+    KickPlayer::Event fEvents[kMaxEvents];
+    float fLevel = 0.0f, fLevelDb = -60.0f;
+
+    std::thread fWorker;
+    std::mutex fWorkerMutex;   // serviceWorker() against setRate()
+    std::mutex fWakeMutex;
+    std::condition_variable fWake;
+    bool fQuit = false;        // under fWakeMutex
+
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ThumpstenPlugin)
+};
+
+Plugin* createPlugin()
+{
+    return new ThumpstenPlugin();
+}
+
+END_NAMESPACE_DISTRHO

@@ -1,21 +1,28 @@
 #!/bin/sh
-# Thumpsten - build from Linux.
-#   ./build.sh            engine tests (strict options, then those of DPF), tools
+# Thumpsten - build everything from Linux.
+#   ./build.sh            engine and player tests (strict options, then those of DPF), tools,
+#                         plugin for Windows (VST3, CLAP) and Linux (VST3, CLAP, LV2)
+#   ./build.sh tests      tests and tools only
+#   ./build.sh windows    tests, tools, Windows only
 #   BENCH=1 ./build.sh    also the cost of each preset (tests/bench_cpu.cpp)
-# Step 1: engine only; the plugin (DPF, VST3/CLAP/LV2, installer) comes at step 2.
 # Copyright (C) 2026 Thumpsten authors - SPDX-License-Identifier: GPL-3.0-or-later
 set -e
 cd "$(dirname "$0")"
+JOBS=${JOBS:-7}
 mkdir -p build
 FAST="-O3 -ffast-math -mtune=generic -msse -msse2 -mfpmath=sse"   # options DPF gives the plugin
 WARN="-Wall -Wextra"
 
-echo "== Engine tests, strict floating point"
+echo "== Engine and player tests, strict floating point"
 g++ -O2 -std=gnu++17 $WARN -Iplugin tests/test_engine.cpp -o build/test_engine
 ./build/test_engine
-echo "== Engine tests, options of the plugin (-O3 -ffast-math)"
-g++ $FAST -std=gnu++17 $WARN -Iplugin tests/test_engine.cpp -o build/test_engine_fast
+g++ -O2 -std=gnu++17 $WARN -Iplugin tests/test_player.cpp -o build/test_player -lpthread
+./build/test_player
+echo "== Engine and player tests, options of the plugin (-O3 -ffast-math, C++11 like DPF)"
+g++ $FAST -std=gnu++11 $WARN -Iplugin tests/test_engine.cpp -o build/test_engine_fast
 ./build/test_engine_fast
+g++ $FAST -std=gnu++11 $WARN -Iplugin tests/test_player.cpp -o build/test_player_fast -lpthread
+./build/test_player_fast
 
 echo "== Tools"
 g++ -O2 -std=gnu++17 $WARN -Iplugin tools/render.cpp -o build/render
@@ -26,3 +33,26 @@ if [ -n "$BENCH" ]; then
     g++ $FAST -std=gnu++17 $WARN -Iplugin tests/bench_cpu.cpp -o build/bench_cpu
     ./build/bench_cpu
 fi
+[ "$1" = tests ] && exit 0
+
+[ -d dpf/dgl ] || git clone --recursive https://github.com/DISTRHO/DPF.git dpf
+# DPF version used and tested (that of the other plugins); local fixes in patches/ (applied once)
+git -C dpf checkout -q 4238e1c7f0351bbe488d79f0899c540543ac7583 2>/dev/null || true
+for p in patches/*.patch; do
+    git -C dpf apply --reverse --check "../$p" 2>/dev/null || git -C dpf apply "../$p"
+done
+
+echo "== Windows (MinGW-w64)"
+make -j"$JOBS" -C plugin BUILD_DIR_SUFFIX=-win DPF_TARGET_DIR=../bin/windows \
+     CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix AR=x86_64-w64-mingw32-ar
+
+if [ "$1" != windows ]; then
+    echo "== Linux"
+    make -j"$JOBS" -C plugin BUILD_DIR_SUFFIX=-linux DPF_TARGET_DIR=../bin/linux
+    make -C dpf utils/lv2_ttl_generator >/dev/null
+    bash dpf/utils/generate-ttl.sh bin/linux   # LV2 description files (.ttl)
+    echo "== End-to-end check (CLAP plugin in a minimal host)"
+    g++ -O2 -std=gnu++17 $WARN -Iplugin tools/clap_host.cpp -o build/clap_host -ldl
+    python3 tools/check_plugin.py
+fi
+ls bin/*

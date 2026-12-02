@@ -1,0 +1,30 @@
+/*
+ * Thumpsten - DPF plugin description.
+ *
+ * Copyright (C) 2026 Thumpsten authors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#ifndef DISTRHO_PLUGIN_INFO_H_INCLUDED
+#define DISTRHO_PLUGIN_INFO_H_INCLUDED
+
+#define DISTRHO_PLUGIN_BRAND   "Thumpsten"
+#define DISTRHO_PLUGIN_NAME    "Thumpsten"
+#define DISTRHO_PLUGIN_URI     "urn:thumpsten"
+#define DISTRHO_PLUGIN_CLAP_ID "thumpsten"
+
+#define DISTRHO_PLUGIN_BRAND_ID  Thmp
+#define DISTRHO_PLUGIN_UNIQUE_ID Tkck
+
+#define DISTRHO_PLUGIN_HAS_UI        0   // step 2b-1: the host's generic controls
+#define DISTRHO_PLUGIN_IS_RT_SAFE    1
+#define DISTRHO_PLUGIN_IS_SYNTH      1   // MIDI in
+#define DISTRHO_PLUGIN_NUM_INPUTS    0
+#define DISTRHO_PLUGIN_NUM_OUTPUTS   2   // mono kick on both channels
+#define DISTRHO_PLUGIN_WANT_LATENCY  1   // decimation filters: 57 samples at 44.1 and 48 kHz
+#define DISTRHO_PLUGIN_WANT_PROGRAMS 1
+
+#define DISTRHO_PLUGIN_VST3_CATEGORIES "Instrument|Drum"
+#define DISTRHO_PLUGIN_CLAP_FEATURES   "instrument", "drum", "mono"
+#define DISTRHO_PLUGIN_LV2_CATEGORY    "lv2:InstrumentPlugin"
+
+#endif

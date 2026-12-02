@@ -1,3 +1,6 @@
 # compilations, binaires et exemples WAV (refaits par build.sh et tools/render)
 build*/
 __pycache__/
+bin/
+# clone de DPF portant le correctif de patches/ (refait par build.sh)
+dpf/

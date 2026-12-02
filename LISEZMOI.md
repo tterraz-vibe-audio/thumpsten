@@ -6,8 +6,10 @@ Générateur de kicks (hardstyle en particulier), instrument VST3/CLAP prévu po
 (`COPYING`).
 
 **État : étape 1 faite** (moteur, tests, outils ; 2026-12-01) ; **étape 2a faite** (2026-12-02 :
-legato, Glide de la tenue, automation dans la queue). Pas encore de greffon (étape 2b : DPF, MIDI,
-interface, préréglages réglés, validateur) ni d'installateur (étape 3).
+legato, Glide de la tenue, automation dans la queue) ; **étape 2b-1 faite** (2026-12-02 : greffon
+DPF VST3/CLAP Windows et Linux, LV2 Linux, MIDI, cache des kicks, **sans interface propre** :
+réglages génériques de l'hôte ; validateur VST3 47/47 Linux et Windows). Restent l'interface
+(2b-2), les préréglages à l'oreille, l'installateur (étape 3).
 
 ## Fichiers
 - `plugin/ThumpstenParams.hpp` : paramètres (symbole, nom, unité, bornes, défaut), formes de
@@ -18,6 +20,17 @@ interface, préréglages réglés, validateur) ni d'installateur (étape 3).
   l'en-tête.
 - `tests/test_engine.cpp` : 266 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
+- `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
+  3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
+- `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
+  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 49
+  paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie).
+- `tests/test_player.cpp` : 49 vérifications du lecteur (liste en tête ; aucune allocation dans
+  `process()`, `operator new` compté).
+- `tools/clap_host.cpp` → `build/clap_host` : hôte CLAP minimal (notes, réglages datés, WAV) ;
+  `tools/check_plugin.py` : le greffon Linux joue le kick de `render` (à 1e-6), lancé par
+  `build.sh` ; `tools/validate_vst3.sh` : validateur VST3 de Steinberg (SDK déjà dans
+  `../noise_padifier_vst3/build/vst3val`).
 - `tools/render.cpp` → `build/render` : kick en WAV (flottant 32 bits, mono).
   `render -l` liste paramètres et préréglages ; `render -p Raw -n 31 drive1=30 kick.wav` ;
   mode Live tel que le joue le greffon : `-s 900` (Sustain, touche tenue 900 ms), `-b 12@500`
@@ -27,8 +40,11 @@ interface, préréglages réglés, validateur) ni d'installateur (étape 3).
   spectre de la queue, harmoniques, spectrogrammes ; plusieurs fichiers superposés
   (`analyse_kick.py ref.wav rendu.wav -o fig.png --tail 100 300`). Lit les WAV PCM 16/24/32 bits et
   flottants.
-- `build.sh` : tests (options strictes, puis celles de DPF `-O3 -ffast-math`), outils ;
-  `BENCH=1 ./build.sh` ajoute le coût des préréglages.
+- `build.sh` : tests (options strictes, puis celles de DPF : `-O3 -ffast-math`, C++11), outils,
+  greffon Windows (`bin/windows/`) et Linux (`bin/linux/`), essai de bout en bout ;
+  `./build.sh tests` : tests et outils seuls ; `BENCH=1 ./build.sh` ajoute le coût des
+  préréglages. DPF : même version et même correctif (`patches/`) que les autres greffons, clone
+  dans `dpf/` (ignoré).
 
 ## Moteur
 Une voix calculée échantillon par échantillon à F fois la fréquence de l'hôte (F = 8 à 44,1 et
@@ -97,6 +113,25 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   de la FFT, bande 0-20 kHz) : **-104 dB** de l'énergie hors harmoniques avec suréchantillonnage,
   -65 dB sans (F = 1).
 
+## Greffon (étape 2b-1)
+- Un fil du greffon appelle `KickPlayer::serviceWorker` toutes les 5 ms : il rend les kicks des 16
+  dernières notes jouées (`renderKickAndTail`), une fois les réglages stables depuis 30 ms (pas de
+  rendus inutiles pendant une automation), et libère ceux qui ne servent plus. Tout changement de
+  réglage sauf Mode et Bend invalide le cache ; note pas encore rendue : voix en direct depuis le
+  début (mêmes échantillons).
+- Monophonique : nouvelle note = nouveau kick ; le précédent s'éteint linéairement **dans la
+  latence** (57 échantillons à 48 kHz = 1,2 ms ; 55 à 96 kHz = 0,57 ms ; 47 à 192 kHz = 0,25 ms) :
+  il a disparu quand le nouveau sort des filtres de décimation, les deux ne s'additionnent pas
+  (décision du 2026-12-02, choix (b)). Avec un fondu de 3 ms, la somme montait jusqu'à +4 dBFS
+  pendant moins de 1 ms (Hardcore, presque toute relance pendant un kick). Prix mesuré : la plus
+  grande marche du kick qui s'éteint vaut jusqu'à 2,2 fois celles du kick à 48 kHz, 4,3 fois à
+  96 kHz, 9,5 fois à 192 kHz (fondu plus court), juste avant l'attaque du nouveau kick ; à écouter.
+  Vélocité : gain v/127. CC 123 relâche, CC 120 éteint (même fondu). Molette ignorée (décision).
+- Préréglages d'usine (programmes de l'hôte) : le son seulement ; Mode, Sustain, Legato,
+  Portamento, Bend gardés.
+- Paramètres à plage de rapport ≥ 20 (fréquences, Q, temps longs) en logarithmique ; formes et
+  Mode en listes ; Clipper, Sustain, Legato en booléens.
+
 ## Préréglages
 Default, Euphoric, Raw, Hardcore, Tok, Clean sub : posés d'après des recettes, **pas réglés à
 l'oreille** ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
@@ -104,14 +139,11 @@ changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayag
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
-- **Étape 2b** : greffon DPF instrument (`DISTRHO_PLUGIN_IS_SYNTH`, MIDI, catégorie
-  `Instrument|Drum`), latence déclarée (`latencyFor`), modes Rendered/Live, Sustain, Glide, Legato
-  (pile de notes, `setNote`), Bend, automation (`setLiveParams` à chaque bloc) ; `RenderedKick` par
-  note calculé dans un fil (mécanisme de Noise Padifier) ; note pas encore calculée au note-on :
-  **voix en direct depuis le début** le temps du calcul (mêmes échantillons au bit, test 11) ;
-  coupure du kick précédent par un fondu de 3 ms ; vélocité = niveau après la voix (K-D4) ;
-  interface (forme d'onde et courbe de hauteur, `oscillatorFrequency`, EXPORT WAV, écoute), RANDOM,
-  A/B, thème, préférences, préréglages de l'utilisateur ; validateur VST3 Linux et Windows.
+- **Étape 2b-2** : interface NanoVG (`DISTRHO_PLUGIN_HAS_UI` à 1, `Makefile` : `FILES_UI`,
+  `lv2_sep`) : forme d'onde et courbe de hauteur (`oscillatorFrequency`), EXPORT WAV, écoute,
+  RANDOM, A/B, thème, préférences, préréglages de l'utilisateur (reprendre Noise Padifier) ;
+  captures sous Wine ; puis préréglages à l'oreille (kicks de référence de l'utilisateur).
+- Non essayé : un vrai hôte (seuls le validateur et `clap_host`).
 - **Étape 3** : installateur, manuels FR/EN, dépôt GitHub `tterraz-vibe-audio/thumpsten` (public),
   release.
 - Dépôt git local (`master`, sans distant).
