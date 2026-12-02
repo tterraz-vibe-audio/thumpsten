@@ -39,6 +39,13 @@
  *     drives swept on and off while the tail plays: finite, no burst (peak <= 1.05 x that
  *     without automation); high cut 20 kHz -> 800 Hz: no zipper (energy above 8 kHz over the
  *     move below that without automation).
+ * 16. Punch (kick with the punch minus kick without, clipper off): Post, peak == Punch level
+ *     (0.5 dB), sine and triangle, Start 500 Hz, Decay 500 ms (Level: the envelope at the start;
+ *     the corners of the triangle within the band kept); the same for two notes and with a sustain held (independent of
+ *     the note, not held); pitch near Punch start at the start (3 %) and at Punch end later (1 %);
+ *     level -30 dB half a Punch decay later (0.5 dB); Tone 500 Hz: -20 dB at least on a 5 kHz
+ *     start; level at its minimum: the other punch settings change nothing (to the bit).  Pre,
+ *     every preset: finite, peak <= 0 dBFS, rendered == live and head + live tail == live (bit).
  */
 #include "KickEngine.hpp"
 
@@ -670,6 +677,142 @@ int main()
             check(eAuto < eRef, fmt("high cut moving: energy above 8 kHz %g dB re without automation",
                                     10.0 * std::log10(eAuto / eRef)));
             check(peak <= 1.05 * peakRef, fmt("automation of filters and drives: peak %g, without %g", peak, peakRef));
+        }
+    }
+
+    // 16. punch
+    {
+        // the punch alone (Post: added after the stages, linear without the clipper)
+        auto punchAlone = [&](float* q, const double hz, const long held) {
+            q[kParamClipper] = 0.0f;
+            q[kParamPunchRoute] = kPunchPost;
+            std::vector<float> with, without;
+            if (held < 0)
+                renderKick(q, hz, 48000, with, true);
+            else
+                with = live(q, hz, 48000, held, 64, true);
+            const float level = q[kParamPunchLevel];
+            q[kParamPunchLevel] = kThumpstenParams[kParamPunchLevel].min;
+            if (held < 0)
+                renderKick(q, hz, 48000, without, true);
+            else
+                without = live(q, hz, 48000, held, 64, true);
+            q[kParamPunchLevel] = level;
+            std::vector<float> d(std::min(with.size(), without.size()));
+            for (size_t i = 0; i < d.size(); ++i)
+                d[i] = static_cast<float>(static_cast<double>(with[i]) - without[i]);
+            if (held >= 0)   // live: latency not removed
+                d.erase(d.begin(), d.begin() + KickVoice::latencyFor(48000));
+            return d;
+        };
+        auto peakOf = [](const std::vector<float>& x) {
+            double m = 0.0;
+            for (const float v : x)
+                m = std::max(m, std::fabs(static_cast<double>(v)));
+            return m;
+        };
+
+        for (const int wave : { kPunchSine, kPunchTriangle })
+            for (const float level : { -6.0f, -20.0f })
+            {
+                defaults(p);
+                p[kParamPunchLevel] = level;
+                p[kParamPunchWave] = static_cast<float>(wave);
+                p[kParamPunchStart] = 500.0f;   // the corners of the triangle within the band kept
+                p[kParamPunchDecay] = 500.0f;   // the level is that of the envelope at the start
+                const double db = 20.0 * std::log10(peakOf(punchAlone(p, f1, -1)));
+                check(std::fabs(db - level) < 0.5, fmt("punch level %g dB, wave %g: %g dB", level, wave, db));
+            }
+
+        defaults(p);
+        p[kParamPunchLevel] = -6.0f;
+        const std::vector<float> a = punchAlone(p, f1, -1);
+        const std::vector<float> b = punchAlone(p, midiToHz(41), -1);
+        const std::vector<float> h = punchAlone(p, f1, 30000);
+        double dn = 0.0, ds = 0.0;
+        for (size_t i = 0; i < 4800; ++i)
+        {
+            dn = std::max(dn, std::fabs(static_cast<double>(a[i]) - b[i]));
+            ds = std::max(ds, std::fabs(static_cast<double>(a[i]) - h[i]));
+        }
+        check(dn < 1e-5, fmt("punch independent of the note: %g", dn));
+        check(ds < 1e-5, fmt("punch not held by a sustain: %g", ds));
+
+        // pitch: slow fall to measure the start, then the end
+        defaults(p);
+        p[kParamPunchLevel] = -6.0f;
+        p[kParamPunchTime] = 100.0f;
+        p[kParamPunchDecay] = 500.0f;
+        const std::vector<float> slow = punchAlone(p, f1, -1);
+        const double want0 = 150.0 * std::pow(2000.0 / 150.0, std::exp(-0.0015 / 0.1));
+        const double got0 = zcFrequency(slow, 48000, 0.0005, 0.0025);
+        check(std::fabs(got0 / want0 - 1.0) < 0.03, fmt("punch start: %g Hz, want %g", got0, want0));
+        p[kParamPunchTime] = 3.0f;
+        const double gotEnd = zcFrequency(punchAlone(p, f1, -1), 48000, 0.05, 0.15);
+        check(std::fabs(gotEnd / 150.0 - 1.0) < 0.01, fmt("punch end: %g Hz, want 150", gotEnd));
+
+        // decay: -60 dB at Punch decay, so -30 dB between windows 100 ms apart (decay 200 ms)
+        p[kParamPunchDecay] = 200.0f;
+        const std::vector<float> dec = punchAlone(p, f1, -1);
+        const double fall = 20.0 * std::log10(rms(dec, 2400, 4800) / rms(dec, 7200, 9600));
+        check(std::fabs(fall - 30.0) < 0.5, fmt("punch decay: %g dB in 100 ms, want 30", fall));
+
+        // tone
+        defaults(p);
+        p[kParamPunchLevel] = -6.0f;
+        p[kParamPunchStart] = 5000.0f;
+        p[kParamPunchTime] = 100.0f;
+        const double open = rms(punchAlone(p, f1, -1), 24, 144);
+        p[kParamPunchTone] = 500.0f;
+        const double shut = rms(punchAlone(p, f1, -1), 24, 144);
+        check(20.0 * std::log10(shut / open) < -20.0, fmt("punch tone 500 Hz: %g dB", 20.0 * std::log10(shut / open)));
+
+        // off: the other punch settings change nothing
+        {
+            defaults(p);
+            std::vector<float> x, y;
+            renderKick(p, f1, 48000, x, false);
+            p[kParamPunchWave] = kPunchTriangle; p[kParamPunchRoute] = kPunchPost;
+            p[kParamPunchStart] = 900.0f; p[kParamPunchEnd] = 60.0f; p[kParamPunchTime] = 20.0f;
+            p[kParamPunchDecay] = 100.0f; p[kParamPunchTone] = 1000.0f;
+            renderKick(p, f1, 48000, y, false);
+            check(x == y, "punch off: its settings change nothing");
+        }
+
+        // Pre, every preset: sound, rendered == live, head + live tail == live
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+        {
+            thumpstenApplyPreset(pr, p);
+            p[kParamPunchLevel] = 0.0f;
+            p[kParamPunchDecay] = 300.0f;   // still there where the live tail starts
+            p[kParamSustain] = 1.0f;        // renderKick ignores it
+            std::vector<float> r;
+            renderKick(p, f1, 48000, r, false);
+            bool finite = true;
+            for (const float v : r)
+                finite = finite && std::isfinite(v);
+            check(finite && peakOf(r) <= 1.0, fmt("punch pre, preset %g: finite, peak %g", pr, peakOf(r)));
+            check(sameKick(live(p, f1, 48000, 1000, 37, false), r), fmt("punch pre, preset %g: rendered == live", pr));
+            RenderedKick rk;
+            renderKickAndTail(p, f1, 48000, rk);
+            check(rk.samples == r, fmt("punch pre, preset %g: renderKickAndTail == renderKick", pr));
+            const std::vector<float> full = live(p, f1, 48000, 20000, 37, true);
+            std::vector<float> hyb(rk.samples.begin(), rk.samples.begin() + rk.tailStart);
+            KickVoice v = rk.tail;
+            long done = rk.tailStart;
+            std::vector<float> buf(37);
+            while (v.active())
+            {
+                long n = 37;
+                if (done < 20000 && done + n > 20000)
+                    n = 20000 - done;
+                if (done >= 20000)
+                    v.release();
+                v.process(buf.data(), n);
+                hyb.insert(hyb.end(), buf.begin(), buf.begin() + n);
+                done += n;
+            }
+            check(sameKick(hyb, full), fmt("punch pre, preset %g: head + live tail == live", pr));
         }
     }
 

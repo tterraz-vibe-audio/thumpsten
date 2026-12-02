@@ -5,7 +5,7 @@
 # window (SIZE) is viewable and keeps the image only if it has that size: Wine first makes a
 # temporary window of the same name, and import on a vanished window grabs the whole screen.
 # Copyright (C) 2026 Thumpsten authors - SPDX-License-Identifier: GPL-3.0-or-later
-EXE=$1; OUT=$2; SIZE=${SIZE:-1240x840}   # 1240x948 with the keyboard shown
+EXE=$1; OUT=$2; SIZE=${SIZE:-1510x840}   # 1510x948 with the keyboard shown
 export WINEPREFIX="$PWD/build/wineprefix"
 WINEDEBUG=-all wine "$EXE" >/dev/null 2>&1 &
 sleep 4

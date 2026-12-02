@@ -10,7 +10,7 @@ legato, Glide de la tenue, automation dans la queue) ; **étape 2b-1 faite** (20
 DPF VST3/CLAP Windows et Linux, LV2 Linux, MIDI, cache des kicks ; validateur VST3 47/47 Linux et
 Windows) ; **étape 2b-2 faite** (2026-12-02 : interface NanoVG, captures `doc/captures/`) ;
 programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme autonome » et
-« Interface »).
+« Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface »).
 Restent les préréglages à l'oreille, l'essai dans un vrai hôte, l'installateur et les manuels
 (étape 3).
 
@@ -21,12 +21,12 @@ Restent les préréglages à l'oreille, l'essai dans un vrai hôte, l'installate
   `process`, `setBend`, `setNote`, `setLiveParams`), `renderKick` (le kick entier dans un tampon),
   `renderKickAndTail` (de plus, la voix copiée au début de la queue). Chaîne et lois détaillées dans
   l'en-tête.
-- `tests/test_engine.cpp` : 266 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `tests/test_engine.cpp` : 301 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
-  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 49
+  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 57
   paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie).
 - `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
@@ -64,7 +64,16 @@ Chaîne : sinus dont la hauteur tombe de Pitch start à la note (+ Tune), courbe
 chute exponentielle en Hz et en octaves (Pitch curve) ; amplitude
 Attack (cosinus), Hold, Decay (exponentielle, -60 dB) ; **trois étages de distorsion** (Off, Soft
 tanh, Hard, Fold sinusoïdal, Asym tanh biaisé ; Drive ; puis coupe-bas, cloche, coupe-haut) ; entre
-les étages 1 et 2, une **cloche résonante balayée** (Sweep) ; + **clic** (bruit sous enveloppe,
+les étages 1 et 2, une **cloche résonante balayée** (Sweep) ; **punch** (décision du 2026-12-02) :
+second oscillateur, sinus ou triangle, indépendant de la note (ni Tune, ni legato, glide, bend),
+hauteur Punch end × (Punch start / Punch end)^exp(−t / Punch time), niveau Punch level au départ puis
+-60 dB à Punch decay, passe-bas Punch tone (12 dB/octave, coupé au maximum), arrêté à -120 dB, en
+temps réel (le Sustain ne le tient pas) ; ajouté **avant l'étage 1** (Pre : distordu avec le corps,
+niveau relatif au sinus du corps) ou **après l'étage 3** (Post : propre, avec le clic, en dBFS) ;
+Punch level au minimum (défaut, tous les préréglages) : coupé, kicks identiques au bit à ceux d'avant
+(288 rendus comparés, 6 préréglages, 44,1 à 192 kHz, modes Rendered et Live, deux jeux d'options).
+Triangle naïf : son repliement reste < -60 dB dans la bande gardée pour un départ à 10 kHz ;
++ **clic** (bruit sous enveloppe,
 passe-bande à Click tone, limité à 18 kHz, crête = Click level) ; coupe-bas de sortie, Output,
 écrêteur doux (linéaire jusqu'à -3 dBFS, épaule tanh jusqu'à 0 dBFS), fondu de fin (Fade), plafond
 dur à 0 dBFS après la décimation (dépassement des filtres seulement).
@@ -105,8 +114,10 @@ dur à 0 dBFS après la décimation (dépassement des filtres seulement).
 Sans sustain, legato, bend ni automation, les deux modes donnent **les mêmes échantillons au bit
 près** (test 3), et
 tête + queue en direct ceux d'une voix en direct depuis le début (test 11), y compris avec
-`-ffast-math` : `start()` et `process()` ne sont jamais intégrés (`THUMPSTEN_NOINLINE`), sinon le
-compilateur arrondit différemment chaque copie ; la voix (sans pointeur) se copie telle quelle.
+`-ffast-math` : `start()` et `process()` ne sont jamais intégrés ni clonés (`THUMPSTEN_NOINLINE` :
+`noinline, noclone` sous GCC), sinon le compilateur arrondit différemment chaque copie (2026-12-02 :
+un clone `.constprop` de `process()` pour une longueur de bloc constante faisait échouer le test 6
+du lecteur) ; la voix (sans pointeur) se copie telle quelle.
 
 Déterministe (graine fixe du clic) ; `start()` et `process()` n'allouent pas (`start()` refait la
 crête du clic quand ses réglages changent, ≤ 1 ms) ; dénormaux mis à zéro pendant `process()`
@@ -157,10 +168,12 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   clavier MIDI).
 
 ## Interface (étape 2b-2)
-- 1240 × 840 logiques, redimensionnable (proportions gardées). Sections numérotées dans l'ordre du
-  signal : en haut 1 PITCH → 2 AMP, 7 CLICK → 8 OUTPUT (CLIPPER, niveau de sortie) et PLAY (MODE
-  RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE TIME, PORTAMENTO, BEND : la façon de jouer, hors
-  préréglages) ; au milieu la chaîne 3 STAGE 1 → 4 SWEEP → 5 STAGE 2 → 6 STAGE 3 (forme en
+- 1510 × 840 logiques (1240 avant le PUNCH), redimensionnable (proportions gardées). Sections
+  numérotées dans l'ordre du signal : en haut 1 PITCH → 2 AMP, 3 PUNCH (sélecteurs SINE | TRI et
+  PRE | POST, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 8 CLICK →
+  9 OUTPUT (CLIPPER, niveau de sortie) et PLAY (MODE RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE
+  TIME, PORTAMENTO, BEND : la façon de jouer, hors préréglages) ; au milieu la chaîne 4 STAGE 1 →
+  5 SWEEP → 6 STAGE 2 → 7 STAGE 3 (forme en
   sélecteur OFF | SOFT | HARD | FOLD | ASYM, six boutons) ; en bas le kick à NOTE (forme d'onde
   min/max remplie, hauteur de l'oscillateur en échelle log, fin de Hold en pointillé, début de la
   queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, PLAY
@@ -175,7 +188,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   (sombre, orange de filament) | STEEL (clair), RANDOM (réglages du son, Clipper gardé). NOTE
   enregistrée avec le projet (état `note`).
 - **Clavier à l'écran** (bouton KEYS de l'en-tête) : C0 à C5 sous la fenêtre, qui grandit de 108
-  logiques (1240 × 948) et revient à 1240 × 840 replié (contraintes de taille refaites, largeur
+  logiques (1510 × 948) et revient à 1510 × 840 replié (contraintes de taille refaites, largeur
   gardée). Touche tenue = note MIDI (`sendNote`), vélocité 40 en haut de la touche à 127 en bas ;
   glisser passe d'une touche à l'autre (nouvelle note puis relâche de l'ancienne : legato en Live) ;
   point sur la touche de NOTE ; NOTE n'est pas changé par le clavier. Montré ou replié : préférence
@@ -188,10 +201,11 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   Windows = `render` à 3e-8 ; validateur VST3 47/47 Linux et Windows avec l'interface.
 - Captures : `make -C plugin jack BUILD_DIR_SUFFIX=-demo-<x> DPF_TARGET_DIR=../build-demo-<x>/bin`
   avec les variables MinGW de `build.sh` et `CXXFLAGS="-DTHUMPSTEN_UI_DEMO=<bulle> -DTHUMPSTEN_UI_DEMO_THEME=<0|1>
-  -DTHUMPSTEN_UI_DEMO_PRESET=<n> [-DTHUMPSTEN_UI_DEMO_LIVE=1] [-DTHUMPSTEN_UI_DEMO_KEYS=<0|1>]"`, puis
-  `[SIZE=1240x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
+  -DTHUMPSTEN_UI_DEMO_PRESET=<n> [-DTHUMPSTEN_UI_DEMO_LIVE=1] [-DTHUMPSTEN_UI_DEMO_KEYS=<0|1>]
+  [-DTHUMPSTEN_UI_DEMO_PUNCH=<dB>]"`, puis
+  `[SIZE=1510x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
   = numéro de bouton, ou 100 + zone ; -1 : aucune). `doc/captures/forge_euphoric.png` (-1, 0, 1),
-  `steel_raw_live.png` (14 = GLIDE, 1, 2, Live).
+  `steel_raw_live.png` (20 = GLIDE, 1, 2, Live).
 
 ## Exemples (`doc/exports/`)
 - `Thumpsten Euphoric F1.wav`, `Thumpsten Raw F1.wav` (2026-12-02) : les préréglages d'usine à F1,
@@ -202,7 +216,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 
 ## Préréglages
 Default, Euphoric, Raw, Hardcore, Tok, Clean sub : posés d'après des recettes, **pas réglés à
-l'oreille** ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
+l'oreille** (PUNCH coupé partout) ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
 changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayage) est très chaotique. À reprendre à l'étape 2, avec l'outil
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
@@ -215,6 +229,10 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 - Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si
   gênant : fondu en cosinus, durée réglable. Écartés : une ADSR (n'agit pas à la relance), la
   relance dans la même voix (le kick ne serait plus identique à chaque coup, cache inutile).
+- **PUNCH fait** (2026-12-02) : à écouter, réglages par défaut (2 kHz → 150 Hz, 6 ms, 40 ms) et
+  place dans les préréglages à régler à l'oreille ; coût non mesuré (`BENCH=1`, préréglages sans
+  punch). Punch en WAV importé (K-D2) ensuite. Gate rythmique de la queue proposé (sans décision).
 - **Étape 3** : installateur, manuels FR/EN, dépôt GitHub `tterraz-vibe-audio/thumpsten` (public),
-  release.
+  release. L'installateur Windows porte aussi le programme autonome `thumpsten.exe` (décision du
+  2026-12-02).
 - Dépôt git local (`master`, sans distant).

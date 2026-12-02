@@ -4,11 +4,12 @@
  * Copyright (C) 2026 Thumpsten authors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Everything is drawn in a logical 1240 x 840 space, scaled to the window size (resizable,
+ * Everything is drawn in a logical 1510 x 840 space, scaled to the window size (resizable,
  * aspect ratio kept).  Sections numbered in the order of the signal:
- *   top:    1 PITCH (fall to the note) -> 2 AMP (envelope), 7 CLICK -> 8 OUTPUT, and PLAY (mode,
- *           sustain, glide, legato, bend: the way of playing, not part of the presets);
- *   middle: 3 STAGE 1 -> 4 SWEEP -> 5 STAGE 2 -> 6 STAGE 3 (distortion chain);
+ *   top:    1 PITCH (fall to the note) -> 2 AMP (envelope), 3 PUNCH (second oscillator, before
+ *           stage 1 or after stage 3), 8 CLICK -> 9 OUTPUT, and PLAY (mode, sustain, glide,
+ *           legato, bend: the way of playing, not part of the presets);
+ *   middle: 4 STAGE 1 -> 5 SWEEP -> 6 STAGE 2 -> 7 STAGE 3 (distortion chain);
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
  *           60 ms while a setting moves), the spectrum of its tail, NOTE, PLAY (sends the note to
  *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, mono);
@@ -47,7 +48,7 @@ START_NAMESPACE_DISTRHO
 
 using DGL_NAMESPACE::Color;
 
-static const float kW = 1240.0f;
+static const float kW = 1510.0f;
 static const float kH = 840.0f;
 static const float kKeysH = 108.0f;   // height added by the on-screen keyboard
 static const float kPi = 3.14159265358979f;
@@ -133,40 +134,44 @@ struct Rect {
 // sections
 static const Rect kSecPitch  = { 20, 68, 180, 262 };    // 1 PITCH
 static const Rect kSecAmp    = { 210, 68, 250, 262 };   // 2 AMP
-static const Rect kSecClick  = { 470, 68, 170, 262 };   // 7 CLICK
-static const Rect kSecOut    = { 650, 68, 180, 262 };   // 8 OUTPUT
-static const Rect kSecPlay   = { 840, 68, 380, 262 };   // PLAY
-static const Rect kSecStage[3] = { { 20, 340, 280, 272 }, { 650, 340, 280, 272 }, { 940, 340, 280, 272 } };
-static const Rect kSecSweep  = { 310, 340, 330, 272 };  // 4 SWEEP
-static const Rect kBottom    = { 20, 622, 1200, 206 };
-static const Rect kWave      = { 76, 640, 684, 156 };    // the kick: waveform and pitch
-static const Rect kSpec      = { 832, 640, 226, 112 };   // spectrum of the tail
-static const Rect kNoteBox   = { 1084, 642, 124, 26 };
-static const Rect kAudition  = { 1084, 682, 124, 30 };   // PLAY (the note while held)
-static const Rect kExport    = { 1084, 722, 124, 30 };   // EXPORT WAV
+static const Rect kSecPunch  = { 470, 68, 260, 262 };   // 3 PUNCH
+static const Rect kSecClick  = { 740, 68, 170, 262 };   // 8 CLICK
+static const Rect kSecOut    = { 920, 68, 180, 262 };   // 9 OUTPUT
+static const Rect kSecPlay   = { 1110, 68, 380, 262 };  // PLAY
+static const Rect kSecStage[3] = { { 20, 340, 350, 272 }, { 780, 340, 350, 272 }, { 1140, 340, 350, 272 } };
+static const Rect kSecSweep  = { 380, 340, 390, 272 };  // 5 SWEEP
+static const Rect kBottom    = { 20, 622, 1470, 206 };
+static const Rect kWave      = { 76, 640, 954, 156 };    // the kick: waveform and pitch
+static const Rect kSpec      = { 1102, 640, 226, 112 };  // spectrum of the tail
+static const Rect kNoteBox   = { 1354, 642, 124, 26 };
+static const Rect kAudition  = { 1354, 682, 124, 30 };   // PLAY (the note while held)
+static const Rect kExport    = { 1354, 722, 124, 30 };   // EXPORT WAV
 
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
 static const float kRow2a = 452.0f, kRow2b = 550.0f;     // middle sections
+static const float kRowPa = 168.0f, kRowPb = 266.0f;     // PUNCH: under its selectors
 
 // segmented selector of the shape of a stage, under its title
 static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStage[s].w - 28, 24 }; }
 
-static const Rect kMode    = { 856, 104, 170, 26 };      // RENDERED | LIVE
-static const Rect kSustain = { 1034, 104, 84, 26 };
-static const Rect kLegato  = { 1126, 104, 80, 26 };
-static const Rect kClipper = { 670, 236, 140, 24 };
-static const float kMeterX = 670.0f, kMeterY = 292.0f, kMeterW = 108.0f, kMeterH = 9.0f;
+static const Rect kPunchWave  = { 484, 98, 112, 22 };   // SINE | TRI
+static const Rect kPunchRoute = { 604, 98, 112, 22 };   // PRE | POST
+static const Rect kMode    = { 1126, 104, 170, 26 };     // RENDERED | LIVE
+static const Rect kSustain = { 1304, 104, 84, 26 };
+static const Rect kLegato  = { 1396, 104, 80, 26 };
+static const Rect kClipper = { 940, 236, 140, 24 };
+static const float kMeterX = 940.0f, kMeterY = 292.0f, kMeterW = 108.0f, kMeterH = 9.0f;
 
-static const Rect kPreset  = { 520, 16, 230, 26 };     // drop-down box; the list opens below it
-static const Rect kAB      = { 758, 17, 50, 24 };      // A | B
-static const Rect kCopy    = { 812, 17, 34, 24 };      // copy the current set to the other
-static const Rect kTheme   = { 856, 17, 100, 24 };
-static const Rect kRandom  = { 964, 17, 64, 24 };
-static const Rect kKeysBtn = { 1036, 17, 56, 24 };     // shows or folds the keyboard
+static const Rect kPreset  = { 790, 16, 230, 26 };     // drop-down box; the list opens below it
+static const Rect kAB      = { 1028, 17, 50, 24 };     // A | B
+static const Rect kCopy    = { 1082, 17, 34, 24 };     // copy the current set to the other
+static const Rect kTheme   = { 1126, 17, 100, 24 };
+static const Rect kRandom  = { 1234, 17, 64, 24 };
+static const Rect kKeysBtn = { 1306, 17, 56, 24 };     // shows or folds the keyboard
 
 // on-screen keyboard, under the window when shown: C0 (MIDI 12) to C5 (72)
-static const Rect kKeysPanel = { 20, kH - 2, 1200, 98 };
-static const Rect kKeys      = { 32, kH + 6, 1176, 80 };
+static const Rect kKeysPanel = { 20, kH - 2, 1470, 98 };
+static const Rect kKeys      = { 32, kH + 6, 1446, 80 };
 static const int kKeyLow = 12, kKeyHigh = 72;
 static const int kWhiteKeys = 36;                      // C0 .. C5
 static const float kBlackH = 0.6f;                      // height of the black keys, of the white ones
@@ -205,12 +210,12 @@ static const char* const kHelpPeakGain =
 static const char* const kHelpPeakQ = "Width of the bell: high values, narrow and resonant.";
 
 #define STAGE_KNOBS(n, x)                                                                            \
-    { kParamDrive##n,    (x) + 50.0f,  kRow2a, 22.0f, "DRIVE", kHelpDrive },                         \
-    { kParamLowCut##n,   (x) + 140.0f, kRow2a, 20.0f, "LOW CUT", kHelpLowCut },                      \
-    { kParamHighCut##n,  (x) + 230.0f, kRow2a, 20.0f, "HIGH CUT", kHelpHighCut },                    \
-    { kParamPeakFreq##n, (x) + 50.0f,  kRow2b, 20.0f, "PEAK FREQ", kHelpPeakFreq },                  \
-    { kParamPeakGain##n, (x) + 140.0f, kRow2b, 20.0f, "PEAK GAIN", kHelpPeakGain },                  \
-    { kParamPeakQ##n,    (x) + 230.0f, kRow2b, 20.0f, "PEAK Q", kHelpPeakQ }
+    { kParamDrive##n,    (x) + 62.0f,  kRow2a, 22.0f, "DRIVE", kHelpDrive },                         \
+    { kParamLowCut##n,   (x) + 175.0f, kRow2a, 20.0f, "LOW CUT", kHelpLowCut },                      \
+    { kParamHighCut##n,  (x) + 288.0f, kRow2a, 20.0f, "HIGH CUT", kHelpHighCut },                    \
+    { kParamPeakFreq##n, (x) + 62.0f,  kRow2b, 20.0f, "PEAK FREQ", kHelpPeakFreq },                  \
+    { kParamPeakGain##n, (x) + 175.0f, kRow2b, 20.0f, "PEAK GAIN", kHelpPeakGain },                  \
+    { kParamPeakQ##n,    (x) + 288.0f, kRow2b, 20.0f, "PEAK Q", kHelpPeakQ }
 
 static const KnobDef kKnobs[] = {
     // 1 PITCH
@@ -218,7 +223,7 @@ static const KnobDef kKnobs[] = {
       "Tuning of the tail from the MIDI note, semitones. The display, PLAY and EXPORT use NOTE (bottom "
       "right)." },
     { kParamPitchStart, 155.0f, kRow1a, 20.0f, "START",
-      "Frequency at the start of the kick: the fall from it to the note makes the punch (the tok). "
+      "Frequency at the start of the kick: the fall from it to the note makes the attack (the tok). "
       "Higher: a sharper, clickier attack." },
     { kParamPitchTime, 65.0f, kRow1b, 20.0f, "TIME",
       "Time constant of the fall to the note: short, a tight punch; long, a laser-like zap." },
@@ -237,44 +242,58 @@ static const KnobDef kKnobs[] = {
       "Length of the kick: it ends there, after FADE. Hardstyle: about a beat (400 ms at 150 BPM)." },
     { kParamFade, 375.0f, kRow1b, 20.0f, "FADE",
       "Fade-out at the end of LENGTH (raised cosine): no click when the tail is cut." },
-    // 7 CLICK
-    { kParamClickLevel, 515.0f, kRow1a, 20.0f, "LEVEL",
+    // 3 PUNCH
+    { kParamPunchLevel, 515.0f, kRowPa, 20.0f, "LEVEL",
+      "Level of the punch, a second oscillator whose pitch falls fast, whatever the note: the tok "
+      "of the kick. PRE: against the body (0 dB = its level), distorted with it. POST: dBFS, added "
+      "clean after the stages. Minimum: off." },
+    { kParamPunchStart, 600.0f, kRowPa, 20.0f, "START",
+      "Frequency of the punch at the start of the kick." },
+    { kParamPunchEnd, 685.0f, kRowPa, 20.0f, "END", "Frequency the punch falls to." },
+    { kParamPunchTime, 515.0f, kRowPb, 20.0f, "TIME",
+      "Time constant of the fall of the punch from START to END (even in octaves)." },
+    { kParamPunchDecay, 600.0f, kRowPb, 20.0f, "DECAY",
+      "Fall of the level of the punch to -60 dB (exponential): short, a snap; long, a tone." },
+    { kParamPunchTone, 685.0f, kRowPb, 20.0f, "TONE",
+      "Low-pass on the punch (12 dB/octave): softens it. Maximum: off." },
+    // 8 CLICK
+    { kParamClickLevel, 785.0f, kRow1a, 20.0f, "LEVEL",
       "Peak level of the click, a short noise burst added after the distortion; minimum: off." },
-    { kParamClickDecay, 595.0f, kRow1a, 20.0f, "DECAY",
+    { kParamClickDecay, 865.0f, kRow1a, 20.0f, "DECAY",
       "Decay time constant of the click: short, a tick; long, a burst of noise." },
-    { kParamClickTone, 555.0f, kRow1b, 20.0f, "TONE",
+    { kParamClickTone, 825.0f, kRow1b, 20.0f, "TONE",
       "Centre of the band-pass of the click: low, a thud; high, a tick." },
-    // 8 OUTPUT
-    { kParamOutLowCut, 695.0f, kRow1a, 20.0f, "LOW CUT",
+    // 9 OUTPUT
+    { kParamOutLowCut, 965.0f, kRow1a, 20.0f, "LOW CUT",
       "High-pass at the output (12 dB/octave): removes the sub rumble and the DC of the asymmetric "
       "shaper." },
-    { kParamOutput, 785.0f, kRow1a, 20.0f, "OUTPUT",
+    { kParamOutput, 1055.0f, kRow1a, 20.0f, "OUTPUT",
       "Gain before the clipper. With CLIPPER on, the peaks above -3 dBFS are rounded to 0 dBFS." },
     // PLAY
-    { kParamGlide, 885.0f, 214.0f, 20.0f, "GLIDE",
+    { kParamGlide, 1155.0f, 214.0f, 20.0f, "GLIDE",
       "Live mode with SUSTAIN: the held tail glides by this many semitones, from the start of the tail, "
       "in GLIDE TIME; it stops at the note-off and keeps its pitch in the decay. No effect otherwise." },
-    { kParamGlideTime, 975.0f, 214.0f, 20.0f, "GLIDE TIME",
+    { kParamGlideTime, 1245.0f, 214.0f, 20.0f, "GLIDE TIME",
       "Time of the glide of the held tail (linear in semitones)." },
-    { kParamPortamento, 1075.0f, 214.0f, 20.0f, "PORTAMENTO",
+    { kParamPortamento, 1345.0f, 214.0f, 20.0f, "PORTAMENTO",
       "Live mode with LEGATO: time of the move of the tail to a new note (linear in semitones; 0: a "
       "jump)." },
-    { kParamBend, 1170.0f, 214.0f, 20.0f, "BEND",
+    { kParamBend, 1440.0f, 214.0f, 20.0f, "BEND",
       "Live mode: bends the tail, in semitones (smoothed in 5 ms), for automation. The pre-rendered head "
       "is not bent; a bend left on bends every new tail." },
-    // 3 STAGE 1, 5 STAGE 2, 6 STAGE 3
+    // 4 STAGE 1, 6 STAGE 2, 7 STAGE 3
     STAGE_KNOBS(1, 20.0f),
-    STAGE_KNOBS(2, 650.0f),
-    STAGE_KNOBS(3, 940.0f),
-    // 4 SWEEP
-    { kParamSweepGain, 365.0f, kRow2a, 20.0f, "GAIN",
+    STAGE_KNOBS(2, 780.0f),
+    STAGE_KNOBS(3, 1140.0f),
+    // 5 SWEEP
+    { kParamSweepGain, 445.0f, kRow2a, 20.0f, "GAIN",
       "A resonant peak between stage 1 and stage 2, whose frequency falls from START to END: the "
       "screech of raw kicks, distorted by the next stages. 0: off." },
-    { kParamSweepStart, 475.0f, kRow2a, 20.0f, "START", "Frequency of the peak at the start of the kick." },
-    { kParamSweepEnd, 585.0f, kRow2a, 20.0f, "END", "Frequency the peak falls to." },
-    { kParamSweepTime, 420.0f, kRow2b, 20.0f, "TIME",
+    { kParamSweepStart, 575.0f, kRow2a, 20.0f, "START", "Frequency of the peak at the start of the kick." },
+    { kParamSweepEnd, 705.0f, kRow2a, 20.0f, "END", "Frequency the peak falls to." },
+    { kParamSweepTime, 510.0f, kRow2b, 20.0f, "TIME",
       "Time constant of the fall of the peak from START to END." },
-    { kParamSweepQ, 530.0f, kRow2b, 20.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
+    { kParamSweepQ, 640.0f, kRow2b, 20.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
 };
 
 #undef STAGE_KNOBS
@@ -287,7 +306,7 @@ static const int kNumKnobs = sizeof(kKnobs) / sizeof(kKnobs[0]);
 enum {
     kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
-    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kNumZones
+    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kNumZones
 };
 
 struct Zone {
@@ -349,11 +368,17 @@ static const Zone kZones[kNumZones] = {
       "Shows or folds an on-screen keyboard (C0 to C5) under the window. A key sends its note as MIDI "
       "while held, louder the lower it is clicked; drag to go from key to key (legato in Live mode). "
       "The dot marks NOTE. Kept for all instances and projects." },
+    { kPunchWave, "PUNCH WAVE", "Wave of the punch: SINE, round; TRI (triangle), a little brighter (odd harmonics)." },
+    { kPunchRoute, "PUNCH ROUTE",
+      "PRE: the punch goes into stage 1 with the body and is distorted with it (a saturated tok). "
+      "POST: it is added after stage 3, clean, like the click." },
 };
 
 static const int kHoverZoneBase = 100;
 
 static const char* const kShapeLabels[kShapeCount] = { "OFF", "SOFT", "HARD", "FOLD", "ASYM" };
+static const char* const kPunchWaveLabels[kPunchWaveCount] = { "SINE", "TRI" };
+static const char* const kPunchRouteLabels[kPunchRouteCount] = { "PRE", "POST" };
 static const int kShapeParam[3] = { kParamShape1, kParamShape2, kParamShape3 };
 
 // ------------------------------------------------------------------------------------------------
@@ -458,6 +483,9 @@ protected:
         {
             fDemoPresetDone = true;
             applyPreset(THUMPSTEN_UI_DEMO_PRESET);
+# ifdef THUMPSTEN_UI_DEMO_PUNCH
+            setOnce(kParamPunchLevel, THUMPSTEN_UI_DEMO_PUNCH);   // screenshots: the punch on (dB)
+# endif
         }
 #endif
 #ifdef THUMPSTEN_UI_DEMO_EXPORT
@@ -610,6 +638,8 @@ protected:
                 return true;
             }
         if (kMode.contains(x, y)) { setOnce(kParamMode, segmentAt(kMode, x, 2)); return true; }
+        if (kPunchWave.contains(x, y)) { setOnce(kParamPunchWave, segmentAt(kPunchWave, x, kPunchWaveCount)); return true; }
+        if (kPunchRoute.contains(x, y)) { setOnce(kParamPunchRoute, segmentAt(kPunchRoute, x, kPunchRouteCount)); return true; }
         if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
         if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
         if (kClipper.contains(x, y)) { toggle(kParamClipper); return true; }
@@ -1430,7 +1460,8 @@ private:
         const float v = fValues[p];
         switch (p)
         {
-        case kParamClickLevel: return v <= kThumpstenParams[p].min + 1e-3f;
+        case kParamClickLevel: case kParamPunchLevel: return v <= kThumpstenParams[p].min + 1e-3f;
+        case kParamPunchTone: return v >= kThumpstenParams[p].max - 1e-3f;
         case kParamLowCut1: case kParamLowCut2: case kParamLowCut3:
             return v <= kThumpstenParams[p].min + 1e-3f;
         case kParamHighCut1: case kParamHighCut2: case kParamHighCut3:
@@ -1510,6 +1541,11 @@ private:
         {
         case kParamClickDecay:
         case kParamClickTone: return !isOff(kParamClickLevel);
+        case kParamPunchStart:
+        case kParamPunchEnd:
+        case kParamPunchTime:
+        case kParamPunchDecay:
+        case kParamPunchTone: return !isOff(kParamPunchLevel);
         case kParamSweepStart:
         case kParamSweepEnd:
         case kParamSweepTime:
@@ -1668,7 +1704,7 @@ private:
         fillPaint(radialGradient(kW * 0.5f, h + 80, 40, 600, fT->bgGlow, transparent(fT->bgGlow)));
         fill();
 
-        const Rect* const top[5] = { &kSecPitch, &kSecAmp, &kSecClick, &kSecOut, &kSecPlay };
+        const Rect* const top[6] = { &kSecPitch, &kSecAmp, &kSecPunch, &kSecClick, &kSecOut, &kSecPlay };
         for (const Rect* r : top)
             panel(*r);
         const Rect* const chain[4] = { &kSecStage[0], &kSecSweep, &kSecStage[1], &kSecStage[2] };
@@ -1679,7 +1715,7 @@ private:
                 flowArrow(chain[i]->x + chain[i]->w + 5, chain[i]->y + chain[i]->h * 0.5f);
         }
         flowArrow(kSecPitch.x + kSecPitch.w + 5, kSecPitch.y + kSecPitch.h * 0.5f);   // 1 -> 2
-        flowArrow(kSecClick.x + kSecClick.w + 5, kSecClick.y + kSecClick.h * 0.5f);   // 7 -> 8
+        flowArrow(kSecClick.x + kSecClick.w + 5, kSecClick.y + kSecClick.h * 0.5f);   // 8 -> 9
         panel(kBottom);
         if (fKeysShown)
             panel(kKeysPanel);
@@ -1804,9 +1840,20 @@ private:
         drawKnobs(kParamTune, kParamPitchCurve);
         sectionTitle(kSecAmp, "2", "AMP", "envelope");
         drawKnobs(kParamAttack, kParamFade);
-        sectionTitle(kSecClick, "7", "CLICK", "noise burst");
+        sectionTitle(kSecPunch, "3", "PUNCH", "own oscillator");
+        const bool punchOn = !isOff(kParamPunchLevel);
+        if (!punchOn)
+            globalAlpha(0.35f);
+        segmented(kPunchWave, kPunchWaveLabels, kPunchWaveCount,
+                  static_cast<int>(std::lround(fValues[kParamPunchWave])), 9);
+        segmented(kPunchRoute, kPunchRouteLabels, kPunchRouteCount,
+                  static_cast<int>(std::lround(fValues[kParamPunchRoute])), 9);
+        if (!punchOn)
+            globalAlpha(1.0f);
+        drawKnobs(kParamPunchLevel, kParamPunchTone);
+        sectionTitle(kSecClick, "8", "CLICK", "noise burst");
         drawKnobs(kParamClickLevel, kParamClickTone);
-        sectionTitle(kSecOut, "8", "OUTPUT", "");
+        sectionTitle(kSecOut, "9", "OUTPUT", "");
         drawKnobs(kParamOutLowCut, kParamOutput);
         toggleButton(kClipper, fValues[kParamClipper] > 0.5f, "CLIPPER");
         drawMeter();
@@ -1893,7 +1940,7 @@ private:
 
     void drawChain()
     {
-        static const char* const numbers[3] = { "3", "5", "6" };
+        static const char* const numbers[3] = { "4", "6", "7" };
         static const char* const titles[3] = { "STAGE 1", "STAGE 2", "STAGE 3" };
         static const char* const subs[3] = { "shaper, filters", "after the sweep", "last stage" };
         static const int first[3] = { kParamDrive1, kParamDrive2, kParamDrive3 };
@@ -1904,7 +1951,7 @@ private:
                       static_cast<int>(std::lround(fValues[kShapeParam[s]])), 9);
             drawKnobs(first[s], first[s] + kStageParamCount - 2);
         }
-        sectionTitle(kSecSweep, "4", "SWEEP", "resonant peak");
+        sectionTitle(kSecSweep, "5", "SWEEP", "resonant peak");
         drawKnobs(kParamSweepGain, kParamSweepQ);
         char b[96], f0[24], f1[24], t[24];
         if (isOff(kParamSweepGain))

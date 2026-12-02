@@ -59,7 +59,7 @@ protected:
     const char* getLabel() const override { return "Thumpsten"; }
     const char* getDescription() const override
     {
-        return "Kick generator (hardstyle and more): pitch drop, three distortion stages, resonant sweep, click.";
+        return "Kick generator (hardstyle and more): pitch drop, punch, three distortion stages, resonant sweep, click.";
     }
     const char* getMaker() const override { return "Thumpsten"; }
     const char* getLicense() const override { return "GPL-3.0-or-later"; }
@@ -99,6 +99,12 @@ protected:
             break;
         case kParamMode:
             enumeration(p, kModeNames, 2);
+            break;
+        case kParamPunchWave:
+            enumeration(p, kPunchWaveNames, kPunchWaveCount);
+            break;
+        case kParamPunchRoute:
+            enumeration(p, kPunchRouteNames, kPunchRouteCount);
             break;
         case kParamClipper:
         case kParamSustain:

@@ -33,6 +33,12 @@
  *     computed every 8 internal samples (21 us) and interpolated linearly in between;
  *     amplitude (te): raised cosine over Attack, 1 during Hold (and the sustain), then
  *     exponential, -60 dB after Decay
+ *   punch (t), if Punch level is above its minimum: sine or triangle (naive: its harmonics above
+ *     fi / 2 fold back, < -60 dB in the band kept for a 10 kHz triangle), its frequency
+ *     Punch end * (Punch start / Punch end)^exp(-t / Punch time) (capped at 0.45 fi), times
+ *     Punch level * exp(-60 dB at Punch decay), low-passed at Punch tone (Q 0.707, off at its
+ *     maximum), ended at -120 dB (2 Punch decay); real time t: Sustain does not hold it.
+ *     Pre: added to the body before stage 1; Post: added after stage 3, with the click
  *   stage 1: shaper(Drive * x), then low cut, peak, high cut (RBJ biquads); Off: bypassed
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
@@ -74,13 +80,16 @@
 # define M_PI 3.14159265358979323846
 #endif
 
-// start() and process() are never inlined: with -ffast-math (DPF's options) the compiler may
-// round an inlined copy differently at each call site; one compiled body keeps the rendered and
-// the live modes identical to the bit.
+// start() and process() are never inlined nor cloned: with -ffast-math (DPF's options) the
+// compiler may round an inlined copy, or a clone specialised for a constant argument (GCC's
+// .constprop, seen with a constant block length), differently at each call site; one compiled
+// body keeps the rendered and the live modes identical to the bit.
 #if defined(_MSC_VER)
 # define THUMPSTEN_NOINLINE __declspec(noinline)
-#else
+#elif defined(__clang__)
 # define THUMPSTEN_NOINLINE __attribute__((noinline))
+#else
+# define THUMPSTEN_NOINLINE __attribute__((noinline, noclone))
 #endif
 
 namespace thumpsten {
@@ -425,6 +434,7 @@ public:
         fGs = 1.0;
 
         setupClick();
+        setupPunch();
         fOutHp = Biquad();
         fOutHp.highPass(fP[kParamOutLowCut], M_SQRT1_2, fFi);
         fGain = dbToGain(fP[kParamOutput]);
@@ -673,6 +683,50 @@ private:
         fClickE = 1.0;
     }
 
+    void setupPunch()
+    {
+        fPunchOn = fP[kParamPunchLevel] > kThumpstenParams[kParamPunchLevel].min + 1e-3f;
+        if (!fPunchOn)
+            return;
+        const double decay = fP[kParamPunchDecay] * 1e-3;
+        fPunchLen = static_cast<long>(std::ceil(2.0 * decay * fFi)) + 1;   // -120 dB
+        fPunchDe = std::exp(-std::log(1000.0) / (decay * fFi));
+        fPunchDg = std::exp(-1.0 / (fP[kParamPunchTime] * 1e-3 * fFi));
+        fPunchEnd = fP[kParamPunchEnd];
+        fPunchRatio = std::log(fP[kParamPunchStart] / fPunchEnd);
+        fPunchTri = std::lround(fP[kParamPunchWave]) == kPunchTriangle;
+        fPunchPost = std::lround(fP[kParamPunchRoute]) == kPunchPost;
+        fPunchAmp = dbToGain(fP[kParamPunchLevel]);
+        fPunchE = 1.0; fPunchG = 1.0; fPunchPhase = 0.0;
+        fPunchLp = Biquad();
+        if (fP[kParamPunchTone] < kThumpstenParams[kParamPunchTone].max)
+            fPunchLp.lowPass(std::min(0.45 * fFi, static_cast<double>(fP[kParamPunchTone])), M_SQRT1_2, fFi);
+    }
+
+    // one sample of the punch, at fI (< fPunchLen)
+    double punchSample()
+    {
+        const double f = std::min(fMax, fPunchEnd * std::exp(fPunchRatio * fPunchG));
+        fPunchG *= fPunchDg;
+        double w;
+        if (fPunchTri)
+        {
+            // from 0 upwards, like the sine: phase u in [0, 1)
+            const double u = fPunchPhase * (0.5 / M_PI);
+            w = u < 0.25 ? 4.0 * u : u < 0.75 ? 2.0 - 4.0 * u : 4.0 * u - 4.0;
+        }
+        else
+            w = std::sin(fPunchPhase);
+        fPunchPhase += 2.0 * M_PI * f / fFi;
+        if (fPunchPhase >= 2.0 * M_PI)
+            fPunchPhase -= 2.0 * M_PI;
+        double y = fPunchAmp * fPunchE * w;
+        fPunchE *= fPunchDe;
+        if (fPunchLp.active)
+            y = fPunchLp.process(y);
+        return y;
+    }
+
     double clickSample()
     {
         // SplitMix64 -> uniform in [-1, 1)
@@ -734,6 +788,15 @@ private:
             fPhase -= 2.0 * M_PI;
         fF += fDf;
 
+        double punch = 0.0;
+        const bool punchNow = fPunchOn && fI < fPunchLen;
+        if (punchNow)
+        {
+            punch = punchSample();
+            if (!fPunchPost)
+                x += punch;
+        }
+
         x = fStage[0].process(x);
         if (fSweep)
         {
@@ -748,6 +811,8 @@ private:
 
         if (fClickOn && fI < fClickLen)
             x += fClickGain * clickSample();
+        if (punchNow && fPunchPost)
+            x += punch;
 
         x = fGain * fOutHp.process(x);
         if (fClip)
@@ -798,6 +863,12 @@ private:
     double fClickKeyTau = -1, fClickKeyTone = -1, fClickKeyFi = -1, fClickKeyLp = -1;
     Biquad fClickBp, fClickLp1, fClickLp2;
     uint64_t fRng = 0;
+
+    bool fPunchOn = false, fPunchTri = false, fPunchPost = false;
+    long fPunchLen = 0;
+    double fPunchDe = 0, fPunchDg = 0, fPunchEnd = 0, fPunchRatio = 0, fPunchAmp = 0;
+    double fPunchE = 0, fPunchG = 0, fPunchPhase = 0;
+    Biquad fPunchLp;
 
     long fI = 0, fTe = 0, fTailOut = 0;
     double fPhase = 0, fDecay = 1, fF = 0, fDf = 0, fFNext = 0;
