@@ -302,6 +302,8 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   sous Windows (son WASAPI, clavier MIDI), installateur sur un vrai Windows, puis publication
   (décision du 2026-12-02 : attendre ces essais).
 - Non essayé : un vrai hôte (seuls le validateur, `clap_host` et les captures sous Wine).
+- **Sortie : Clipper seul** (décision du 2026-12-02, K-D11) : maximiseur de Brimstone et compresseur
+  écartés, à ne plus proposer (mesure : à sonie égale, le maximiseur distord plus que monter OUTPUT).
 - **Enveloppes faites** (2026-12-02 : volume de la sortie, dry/wet des trois étages) : vues sous
   Wine (captures), pas maniées à la souris (glisser, double-clic, clic droit, sélecteur à essayer
   dans un vrai hôte) ; captures de `doc/captures/` non refaites (plates) ; à écouter.
