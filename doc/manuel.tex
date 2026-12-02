@@ -1,0 +1,545 @@
+% Thumpsten - manuel d'utilisation.
+% pdflatex manuel.tex (trois passes) ; figures : python3 figures.py (doc/fig_*.pdf).
+% Copyright (C) 2026 Thumpsten authors - SPDX-License-Identifier: GPL-3.0-or-later
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{forge}{HTML}{D66018}
+\definecolor{ink}{HTML}{2A2A30}
+\definecolor{steel}{HTML}{ECEDF0}
+
+\newcommand{\ctl}[1]{\textsf{\textbf{#1}}}   % nom d'un élément de l'interface
+\newcommand{\dB}{\,dB}
+\newcommand{\dBFS}{\,dBFS}
+\setlist{itemsep=1pt,topsep=3pt}
+\emergencystretch=3em
+\graphicspath{{./}{captures/}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\textsf{\textbf{THUMP}}\textcolor{forge}{\textsf{\textbf{STEN}}}\\[4pt]
+\large Générateur de kicks --- manuel d'utilisation et description de l'algorithme}
+\author{Version 1.0.0}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\includegraphics[width=\textwidth]{forge_euphoric.png}
+\end{center}
+
+\newpage
+\tableofcontents
+\newpage
+
+% ==============================================================================================
+\section{Présentation}
+
+Thumpsten est un instrument qui fabrique des \textbf{kicks}, en particulier ceux du hardstyle et
+de ses voisins (rawstyle, hardcore, gabber). Chaque note MIDI joue un kick accordé sur cette note :
+une sinusoïde dont la hauteur tombe très vite d'une fréquence aiguë jusqu'à la note, sous une
+enveloppe de volume, puis distordue par \textbf{trois étages} de saturation séparés par des
+filtres. S'y ajoutent un \textbf{punch} (second oscillateur à chute rapide, indépendant de la note),
+une \textbf{cloche résonante balayée} (le « cri » des kicks raw) et un \textbf{clic} de bruit.
+
+Le kick a deux parties (figure~\ref{fig:kick}) : la \emph{tête}, les premières dizaines de
+millisecondes où la hauteur tombe et qui font l'attaque (le « tok »), et la \emph{queue}, tenue à
+la hauteur de la note, qui porte le grave et le grain de la distorsion.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig_kick.pdf}
+\caption{Le préréglage Euphoric joué à F1. En bleu, la hauteur de l'oscillateur (échelle de
+droite) : 2,5\,kHz au départ, la note (43,65\,Hz) dès 90\,ms. En pointillés, le début de la queue
+calculée en direct en mode Live (section~\ref{sec:modes}).}
+\label{fig:kick}
+\end{figure}
+
+Deux façons de jouer (section~\ref{sec:modes}) :
+\begin{itemize}
+\item \ctl{RENDERED} : chaque kick est calculé d'avance puis rejoué ; il coûte presque rien en
+  calcul et sonne toujours pareil ;
+\item \ctl{LIVE} : la tête est rejouée, la queue est calculée pendant qu'elle sonne : on peut la
+  \emph{tenir} tant que la touche est enfoncée (\ctl{SUSTAIN}), la faire glisser (\ctl{GLIDE},
+  \ctl{LEGATO}), la courber (\ctl{BEND}) et automatiser ses filtres et ses saturations.
+\end{itemize}
+
+Thumpsten est un logiciel libre (licence GPL~3 ou ultérieure). Il existe en greffon VST3 et CLAP
+pour Windows et Linux, en LV2 pour Linux, et en \textbf{programme autonome} qui se joue sans
+logiciel de musique.
+
+% ==============================================================================================
+\section{Installation}
+
+\paragraph{Windows (64 bits).} Lancez \texttt{Thumpsten-1.0.0-setup.exe}. L'installateur propose :
+\begin{itemize}
+\item \textbf{VST3} (obligatoire) : \texttt{C:\textbackslash Program Files\textbackslash Common
+  Files\textbackslash VST3\textbackslash thumpsten.vst3} ;
+\item \textbf{CLAP} : \texttt{C:\textbackslash Program Files\textbackslash Common
+  Files\textbackslash CLAP\textbackslash thumpsten.clap} ;
+\item \textbf{programme autonome} : \texttt{C:\textbackslash Program Files\textbackslash
+  Thumpsten\textbackslash thumpsten.exe}, avec un raccourci dans le menu Démarrer ;
+\item \textbf{manuels} (ce document, en français et en anglais), à côté de la licence, avec des
+  raccourcis dans le menu Démarrer.
+\end{itemize}
+La désinstallation passe par « Applications installées » de Windows. Relancez ensuite l'analyse
+des greffons de votre logiciel de musique ; Thumpsten apparaît comme instrument
+(\emph{Instrument|Drum}).
+
+\paragraph{Linux (x86-64).} Copiez \texttt{thumpsten.vst3} dans \texttt{\textasciitilde/.vst3/},
+\texttt{thumpsten.clap} dans \texttt{\textasciitilde/.clap/}, ou \texttt{thumpsten.lv2} dans
+\texttt{\textasciitilde/.lv2/}. Le programme autonome \texttt{thumpsten} se lance tel quel : il
+prend JACK s'il tourne (ou PipeWire par sa bibliothèque JACK), sinon ALSA.
+
+\paragraph{Programme autonome.} Il ouvre la même fenêtre que le greffon. Le son sort par la carte
+par défaut (WASAPI sous Windows) ; les claviers MIDI branchés jouent les notes. Sans clavier MIDI,
+le bouton \ctl{PLAY} ou le clavier à l'écran (\ctl{KEYS}) suffisent.
+
+% ==============================================================================================
+\section{Prise en main en une minute}
+
+\begin{enumerate}
+\item Chargez Thumpsten sur une piste d'instrument et écrivez des notes autour de F1 (la note
+  MIDI 29, 43,65\,Hz) : un kick par note, accordé sur elle. Choisissez la note dans la tonalité du
+  morceau.
+\item Ouvrez la liste des préréglages (en haut) et essayez \textsf{Euphoric}, \textsf{Raw},
+  \textsf{Hardcore}, \textsf{Tok}, \textsf{Clean sub}.
+\item Réglez la longueur du kick (\ctl{LENGTH}) sur votre tempo : environ un temps (400\,ms à
+  150\,BPM).
+\item Façonnez l'attaque avec \ctl{START} et \ctl{TIME} de PITCH, ou ajoutez un \ctl{PUNCH} ; le
+  grain avec les \ctl{DRIVE} et les filtres des trois étages.
+\item Pour une queue tenue et glissée, passez en \ctl{LIVE}, allumez \ctl{SUSTAIN} et réglez
+  \ctl{GLIDE}.
+\item \ctl{EXPORT WAV} écrit le kick dans un fichier, pour un échantillonneur.
+\end{enumerate}
+
+% ==============================================================================================
+\section{L'interface}
+
+La fenêtre (figure de couverture) se redimensionne en gardant ses proportions. Les sections sont
+numérotées dans l'ordre du signal : en haut \ctl{1 PITCH}, \ctl{2 AMP}, \ctl{3 PUNCH},
+\ctl{8 CLICK}, \ctl{9 OUTPUT} et \ctl{PLAY} ; au milieu la chaîne de distorsion \ctl{4 STAGE 1},
+\ctl{5 SWEEP}, \ctl{6 STAGE 2}, \ctl{7 STAGE 3} ; en bas le kick, son spectre et les boutons
+\ctl{NOTE}, \ctl{PLAY}, \ctl{EXPORT WAV}. Chaque commande a une bulle d'aide (en anglais) ; les
+boutons sans effet avec les autres réglages sont grisés.
+
+\subsection{En-tête}
+\begin{itemize}
+\item \textbf{Liste des préréglages} : préréglages d'usine, puis les vôtres
+  (section~\ref{sec:prereglages}). Un astérisque signale un réglage changé depuis le chargement ;
+  la molette passe au suivant ou au précédent.
+\item \ctl{A | B} : deux jeux de réglages du son à comparer ; \ctl{A>B} (ou \ctl{B>A}) copie le
+  jeu actif dans l'autre. Les deux sont enregistrés avec le projet.
+\item \ctl{FORGE | STEEL} : thème sombre ou clair, gardé pour toutes les instances.
+\item \ctl{RANDOM} : tire au hasard tous les réglages du son sur la course de leur bouton
+  (\ctl{CLIPPER} et la façon de jouer sont gardés). Pour revenir en arrière, copiez d'abord vers
+  l'autre jeu (\ctl{A>B}).
+\item \ctl{KEYS} : montre ou replie un clavier de C0 à C5 sous la fenêtre (la fenêtre grandit).
+  Une touche envoie sa note tant qu'elle est tenue, plus fort quand on clique bas sur la touche ;
+  glisser passe d'une touche à l'autre (legato en mode Live). Le point marque \ctl{NOTE}.
+\end{itemize}
+
+\subsection{Le bas de la fenêtre}
+\begin{itemize}
+\item \textbf{KICK} : le kick à \ctl{NOTE}, calculé par le moteur à la fréquence de l'hôte :
+  forme d'onde (orange) et hauteur de l'oscillateur (bleu, échelle de droite en Hz). Pointillés :
+  fin de \ctl{HOLD} ; tirets : début de la queue en direct (mode Live).
+\item \textbf{TAIL SPECTRUM} : spectre des 200 premières ms de la queue, les harmoniques faites
+  par la distorsion.
+\item \ctl{NOTE} : la note de l'affichage, de \ctl{PLAY} et d'\ctl{EXPORT WAV} (clic à gauche ou à
+  droite, ou molette : un demi-ton). Dans le logiciel de musique, c'est la note MIDI jouée qui
+  compte.
+\item \ctl{PLAY} : joue \ctl{NOTE} tant que le bouton est tenu.
+\item \ctl{EXPORT WAV} : écrit le kick à \ctl{NOTE} dans un fichier WAV (flottant 32 bits, mono,
+  fréquence de l'hôte, latence retirée).
+\end{itemize}
+
+\subsection{Manipuler les boutons}
+\begin{itemize}
+\item glisser verticalement ; avec \textsf{Maj}, réglage fin ;
+\item molette : un petit pas ;
+\item double-clic ou \textsf{Ctrl}+clic : valeur par défaut ;
+\item clic droit : saisie d'une valeur au clavier (\textsf{Entrée} pour valider,
+  \textsf{Échap} pour annuler) ;
+\item sélecteurs (formes, \ctl{SINE | TRI}, \ctl{PRE | POST}, \ctl{RENDERED | LIVE}) : un clic sur
+  la case voulue.
+\end{itemize}
+
+% ==============================================================================================
+\section{Les réglages}
+
+Les tableaux donnent les plages et les valeurs par défaut. « off » : la valeur qui coupe la
+fonction.
+
+\subsection{1 PITCH : la chute de hauteur}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{TUNE} & $\pm 24$ demi-tons & 0 & accord de la queue par rapport à la note MIDI \\
+\ctl{START} & 100\,Hz -- 10\,kHz & 2,5\,kHz & hauteur au départ du kick \\
+\ctl{TIME} & 1 -- 200\,ms & 20\,ms & constante de temps de la chute \\
+\ctl{CURVE} & 0 -- 100\,\% & 60\,\% & forme de la chute \\ \bottomrule
+\end{tabularx}
+
+\medskip
+La chute de \ctl{START} à la note fait l'attaque : rapide (\ctl{TIME} court), un « tok » serré ;
+lente, un « zap » de laser. \ctl{CURVE} choisit entre une chute exponentielle en hertz (0\,\% :
+elle tombe vite puis traîne au-dessus de la note) et une chute exponentielle en octaves (100\,\% :
+une glissade régulière à l'oreille), figure~\ref{fig:pitch}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{fig_pitch.pdf}
+\caption{Effet de \ctl{CURVE} sur la chute de hauteur.}
+\label{fig:pitch}
+\end{figure}
+
+\subsection{2 AMP : l'enveloppe}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{ATTACK} & 0 -- 200\,ms & 0,5\,ms & montée du niveau (cosinus) ; 0 : immédiate \\
+\ctl{HOLD} & 0 -- 1\,000\,ms & 150\,ms & plein niveau : le corps de la queue \\
+\ctl{DECAY} & 10 -- 2\,000\,ms & 300\,ms & chute exponentielle jusqu'à $-60$\dB \\
+\ctl{LENGTH} & 50 -- 2\,000\,ms & 450\,ms & longueur du kick \\
+\ctl{FADE} & 1 -- 100\,ms & 10\,ms & fondu de fin, avant \ctl{LENGTH} \\ \bottomrule
+\end{tabularx}
+
+\medskip
+L'enveloppe (figure~\ref{fig:env}) agit sur la sinusoïde \emph{avant} la distorsion : avec un
+\ctl{DRIVE} fort, la saturation remonte le niveau, et une chute ou une attaque lente s'entendent
+moins. La course d'\ctl{ATTACK} est au carré : sa moitié vaut 50\,ms, les attaques courtes d'un
+kick occupent l'essentiel de la course. \ctl{LENGTH} coupe le kick quoi qu'il arrive ; en
+hardstyle, environ un temps.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_enveloppe.pdf}
+\caption{L'enveloppe d'amplitude.}
+\label{fig:env}
+\end{figure}
+
+\subsection{3 PUNCH : un second oscillateur}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{SINE | TRI} & & SINE & forme d'onde : sinus, ou triangle un peu plus brillant \\
+\ctl{PRE | POST} & & PRE & avant l'étage 1 (distordu) ou après l'étage 3 (propre) \\
+\ctl{LEVEL} & $-60$ -- $+6$\dB & off & niveau au départ ; minimum : coupé \\
+\ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & hauteur au départ \\
+\ctl{END} & 20\,Hz -- 2\,kHz & 150\,Hz & hauteur d'arrivée \\
+\ctl{TIME} & 0,5 -- 100\,ms & 6\,ms & constante de temps de la chute \\
+\ctl{DECAY} & 5 -- 500\,ms & 40\,ms & chute du niveau jusqu'à $-60$\dB \\
+\ctl{TONE} & 200\,Hz -- 20\,kHz & off & passe-bas (12\dB/octave) ; maximum : coupé \\ \bottomrule
+\end{tabularx}
+
+\medskip
+Le punch donne une attaque qui ne dépend pas de la note : sa hauteur tombe de \ctl{START} à
+\ctl{END} quelle que soit la note jouée, sans \ctl{TUNE}, ni glide, ni legato, ni bend. En
+\ctl{PRE}, il entre dans l'étage~1 avec le corps et se fond dans sa saturation (un « tok »
+saturé) ; son niveau se compte par rapport au corps (0\dB = le niveau de la sinusoïde du corps).
+En \ctl{POST}, il s'ajoute après l'étage~3, net, comme le clic, en dBFS. Il est coupé par défaut
+et dans tous les préréglages d'usine (figure~\ref{fig:punch}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_punch.pdf}
+\caption{Les 60 premières ms : le punch seul, puis Euphoric sans punch, avec un punch \ctl{PRE}
+et avec un punch \ctl{POST}.}
+\label{fig:punch}
+\end{figure}
+
+\subsection{4, 6, 7 STAGE 1, 2, 3 : la distorsion}
+
+Chaque étage sature puis filtre. Le sélecteur choisit la forme :
+\begin{itemize}
+\item \ctl{OFF} : l'étage est contourné ;
+\item \ctl{SOFT} : tangente hyperbolique, ronde et chaude ;
+\item \ctl{HARD} : écrêtage net, carré et fort ;
+\item \ctl{FOLD} : repliement de l'onde (sinusoïdal), métallique et instable ;
+\item \ctl{ASYM} : tangente hyperbolique décalée, qui ajoute des harmoniques paires (le décalage
+  continu est retiré par les coupe-bas).
+\end{itemize}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{DRIVE} & 0 -- 48\dB & 18 / 6 / 0\dB & gain avant la saturation \\
+\ctl{LOW CUT} & 10\,Hz -- 1\,kHz & off & passe-haut 12\dB/octave ; minimum : coupé \\
+\ctl{HIGH CUT} & 500\,Hz -- 20\,kHz & off & passe-bas 12\dB/octave ; maximum : coupé \\
+\ctl{PEAK FREQ} & 40\,Hz -- 10\,kHz & 120\,Hz / 1,5 / 3\,kHz & centre de la cloche \\
+\ctl{PEAK GAIN} & $\pm 24$\dB & off & gain de la cloche ; 0 : coupée \\
+\ctl{PEAK Q} & 0,3 -- 10 & 1 & largeur de la cloche (haut : étroite) \\ \bottomrule
+\end{tabularx}
+
+\medskip
+Formes par défaut : SOFT, HARD, OFF. Les filtres d'un étage décident de ce que l'étage suivant
+saturera : une bosse vers 110\,Hz dans l'étage~1 nourrit le corps, un creux vers 1\,kHz dans
+l'étage~2 enlève de la dureté, un \ctl{HIGH CUT} calme la « friture ». C'est la recette du kick
+hardstyle : distordre, égaliser, redistordre (figure~\ref{fig:spectres}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_spectres.pdf}
+\caption{Spectre de la queue de trois préréglages : presque une sinusoïde (Clean sub), deux étages
+doux et un creux dans les médiums (Euphoric), trois étages durs, repliement et balayage (Raw).}
+\label{fig:spectres}
+\end{figure}
+
+\subsection{5 SWEEP : la cloche résonante balayée}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{GAIN} & 0 -- 24\dB & off & gain de la cloche ; 0 : coupée \\
+\ctl{START} & 100\,Hz -- 10\,kHz & 3\,kHz & fréquence au départ \\
+\ctl{END} & 40\,Hz -- 10\,kHz & 300\,Hz & fréquence d'arrivée \\
+\ctl{TIME} & 1 -- 1\,000\,ms & 100\,ms & constante de temps du balayage \\
+\ctl{Q} & 0,5 -- 20 & 5 & acuité (haut : sifflement) \\ \bottomrule
+\end{tabularx}
+
+\medskip
+Entre les étages~1 et~2, une cloche résonante dont la fréquence tombe de \ctl{START} à
+\ctl{END} : distordue par les étages suivants, elle donne le « cri » des kicks raw.
+
+\subsection{8 CLICK : le clic}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-12$\dBFS & crête du clic ; minimum : coupé \\
+\ctl{DECAY} & 0,2 -- 20\,ms & 2\,ms & constante de temps : court, un « tic » ; long, un souffle \\
+\ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre du passe-bande : bas, un choc ; haut, un tic \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+Un bref souffle de bruit blanc filtré, ajouté après les étages pour rester net. Le bruit est le
+même à chaque coup : tous les kicks sont identiques.
+
+\subsection{9 OUTPUT : la sortie}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{LOW CUT} & 10 -- 200\,Hz & 25\,Hz & passe-haut 12\dB/octave : grondement et continu \\
+\ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain avant l'écrêteur \\
+\ctl{CLIPPER} & oui / non & oui & écrêteur doux à 0\dBFS \\ \bottomrule
+\end{tabularx}
+
+\medskip
+L'écrêteur est linéaire jusqu'à $-3$\dBFS puis arrondit les crêtes jusqu'à 0\dBFS. Sans lui, le
+niveau peut dépasser 0\dBFS. \ctl{LEVEL} montre la crête de la sortie du greffon. La vélocité MIDI
+règle le niveau du kick (127 : plein niveau, linéaire en amplitude).
+
+\subsection{PLAY : la façon de jouer}\label{sec:modes}
+
+Ces réglages ne font pas partie des préréglages : ils restent quand on en charge un.
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{RENDERED | LIVE} & & RENDERED & kick calculé d'avance, ou queue en direct \\
+\ctl{SUSTAIN} & oui / non & non & Live : queue tenue tant que la touche est enfoncée \\
+\ctl{GLIDE} & $-24$ -- $+12$ demi-tons & 0 & Live + Sustain : glissade de la queue tenue \\
+\ctl{GLIDE TIME} & 10 -- 5\,000\,ms & 500\,ms & durée de la glissade \\
+\ctl{LEGATO} & oui / non & non & Live : une note liée fait glisser la queue \\
+\ctl{PORTAMENTO} & 0 -- 1\,000\,ms & 60\,ms & durée du glissement legato \\
+\ctl{BEND} & $\pm 24$ demi-tons & 0 & Live : courbure de la queue, pour l'automation \\ \bottomrule
+\end{tabularx}
+
+\paragraph{RENDERED.} Chaque kick est calculé une fois, en entier, puis rejoué : le relâchement
+de la touche est ignoré et le calcul pendant le jeu est presque nul. Les kicks des 16 dernières
+notes jouées sont gardés ; après un changement de réglage, la première note est calculée en
+direct (mêmes échantillons) pendant que le kick est refait.
+
+\paragraph{LIVE.} La tête (jusqu'à ce que la hauteur soit à un demi-ton de la note, au plus tard
+à la fin de \ctl{HOLD}) est rejouée depuis le kick calculé d'avance ; la queue est calculée
+pendant qu'elle sonne (environ 5\,\% d'un cœur). Sans sustain, legato, bend ni automation, les
+deux modes donnent les mêmes échantillons. En Live :
+\begin{itemize}
+\item \ctl{SUSTAIN} : passé \ctl{HOLD}, la queue reste à plein niveau tant que la touche est
+  tenue ; \ctl{DECAY} et le reste de \ctl{LENGTH} partent au relâchement. Relâchée avant la fin
+  de \ctl{HOLD}, la touche donne le kick ordinaire.
+\item \ctl{GLIDE} : la queue tenue glisse de \ctl{GLIDE} demi-tons, linéairement, en
+  \ctl{GLIDE TIME} depuis le début de la queue ; la glissade s'arrête au relâchement et la hauteur
+  reste là pendant la chute.
+\item \ctl{LEGATO} : une note jouée pendant qu'une autre est tenue ne relance pas de kick ; la
+  queue glisse vers sa hauteur en \ctl{PORTAMENTO} (0 : saut). Relâcher la dernière note revient à
+  la précédente encore tenue.
+\item \ctl{BEND} : courbe la queue (lissé en 5\,ms), pour l'automation ; la tête n'est pas
+  courbée. Un bend laissé non nul courbe la queue de chaque kick.
+\item \textbf{Automation} : \ctl{DRIVE} et les filtres des trois étages, le \ctl{LOW CUT} et
+  l'\ctl{OUTPUT} de sortie suivent l'automation dans la queue (lissés en 5\,ms). Les autres
+  réglages sont pris au début de chaque kick.
+\end{itemize}
+
+\paragraph{Notes qui se suivent.} Thumpsten est monophonique : un nouveau kick fait taire le
+précédent par un fondu de 1,2\,ms (à 48\,kHz), pendant la latence, sans que les deux
+s'additionnent.
+
+% ==============================================================================================
+\section{Préréglages}\label{sec:prereglages}
+
+\subsection{Préréglages d'usine}
+\begin{itemize}
+\item \textsf{Default} : les valeurs par défaut.
+\item \textsf{Euphoric} : queue nette et accordée, « tok » marqué, deux étages doux, médiums
+  creusés ; chute de hauteur régulière (\ctl{CURVE} 85\,\%).
+\item \textsf{Raw} : écrêtage dur, balayage résonant, repliement : une queue âpre et chaotique.
+\item \textsf{Hardcore} : un étage doux très poussé puis un étage dur brillant, plus court.
+\item \textsf{Tok} : court et percutant, peu de queue, clic marqué.
+\item \textsf{Clean sub} : une sinusoïde presque pure.
+\end{itemize}
+Ils sont posés d'après des recettes connues et ne sont pas encore réglés à l'oreille : prenez-les
+comme points de départ.
+
+\subsection{Vos préréglages}
+Dans la liste, \textsf{Save current settings\ldots} enregistre les réglages du son sous un nom (\textsf{Entrée}
+pour valider) ; la croix d'une ligne le supprime. Ils sont communs à toutes les instances et à
+tous les projets de l'ordinateur, dans le dossier \texttt{presets} à côté de
+\texttt{thumpsten.conf} (section~\ref{sec:fichiers}), un fichier texte \texttt{.preset} par
+préréglage. Un préréglage garde le son, pas la façon de jouer : \ctl{RENDERED | LIVE},
+\ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} et \ctl{BEND} restent.
+
+% ==============================================================================================
+\section{L'algorithme}
+
+\subsection{Chaîne du signal}
+
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw=ink, rounded corners=2pt, fill=steel, minimum height=8mm, inner sep=3pt,
+              font=\sffamily\footnotesize, align=center},
+  arr/.style={-{Stealth[length=2mm]}, thick, ink}, node distance=4mm]
+\node[box] (osc) {oscillateur\\(PITCH, AMP)};
+\node[box, below=of osc] (pun) {PUNCH};
+\node[draw=ink, circle, inner sep=1pt, right=6mm of osc] (sum1) {$+$};
+\node[box, right=6mm of sum1] (s1) {STAGE 1};
+\node[box, right=of s1] (sw) {SWEEP};
+\node[box, right=of sw] (s2) {STAGE 2};
+\node[box, right=of s2] (s3) {STAGE 3};
+\node[draw=ink, circle, inner sep=1pt, below=9mm of s3] (sum2) {$+$};
+\node[box, left=6mm of sum2] (clk) {CLICK};
+\node[box, right=6mm of sum2] (out) {OUTPUT\\(LOW CUT, gain,\\CLIPPER, FADE)};
+\draw[arr] (osc) -- (sum1);
+\draw[arr] (pun.east) -| node[pos=0.25, below, font=\sffamily\scriptsize] {PRE} (sum1);
+\draw[arr] (sum1) -- (s1);
+\draw[arr] (s1) -- (sw);
+\draw[arr] (sw) -- (s2);
+\draw[arr] (s2) -- (s3);
+\draw[arr] (s3) -- (sum2);
+\draw[arr] (clk) -- (sum2);
+\draw[arr, dashed] (pun.south) |- ++(0,-6mm) -| node[pos=0.2, below, font=\sffamily\scriptsize] {POST}
+  ($(sum2.south)$);
+\draw[arr] (sum2) -- (out);
+\end{tikzpicture}}
+\end{center}
+
+Tout est calculé à une fréquence interne d'au moins 352,8\,kHz (8 fois celle de l'hôte à 44,1 et
+48\,kHz, 4 fois à 88,2 et 96\,kHz, 2 fois à 176,4 et 192\,kHz), puis ramené à la fréquence de
+l'hôte par des filtres demi-bande à phase linéaire : les harmoniques des saturations ne se
+replient pas dans le spectre audible (moins de $-100$\dB d'énergie hors des harmoniques sur une
+queue écrêtée à $+30$\dB). Latence : 57 échantillons à 44,1 et 48\,kHz (1,2\,ms), 55 à 96\,kHz,
+47 à 192\,kHz ; elle est déclarée au logiciel de musique, qui la compense.
+
+\subsection{Oscillateur}
+Une sinusoïde dont la fréquence, pour une note de fréquence $f_n$ (avec \ctl{TUNE}), au temps
+$t$, vaut
+\[
+g = e^{-t/\tau},\qquad
+f(t) = \exp\Bigl((1-c)\,\ln\bigl(f_n + (f_0 - f_n)\,g\bigr) + c\,\bigl(\ln f_n + g\,\ln\tfrac{f_0}{f_n}\bigr)\Bigr),
+\]
+avec $f_0$ = \ctl{START}, $\tau$ = \ctl{TIME}, $c$ = \ctl{CURVE}. Glide, legato et bend décalent
+$f_n$ dans la queue. L'amplitude suit l'enveloppe : montée en cosinus surélevé pendant
+\ctl{ATTACK}, plein niveau pendant \ctl{HOLD}, puis $10^{-3\,t'/\text{DECAY}}$.
+
+\subsection{Punch}
+Sinus ou triangle (qui part de zéro en montant, comme le sinus) de fréquence
+$f_e\,(f_s/f_e)^{e^{-t/\tau_p}}$ ($f_s$ = \ctl{START}, $f_e$ = \ctl{END}, $\tau_p$ = \ctl{TIME}),
+de niveau \ctl{LEVEL} au départ puis $-60$\dB à \ctl{DECAY}, passé dans un passe-bas de Butterworth
+d'ordre 2 à \ctl{TONE}, arrêté à $-120$\dB. Il suit le temps réel : le sustain ne le tient pas.
+Le triangle est calculé sans correction : ses harmoniques au-delà de la moitié de la fréquence
+interne se replient, sous $-60$\dB dans la bande audible même pour un départ à 10\,kHz.
+
+\subsection{Étages, balayage, clic et sortie}
+Chaque étage applique sa forme à $\text{DRIVE}\times x$ (sorties dans $[-1, 1]$), puis un
+passe-haut, une cloche et un passe-bas (filtres biquadratiques de l'\emph{Audio EQ Cookbook}). Le
+balayage est une cloche dont la fréquence vaut $f_\text{end}\,(f_\text{start}/f_\text{end})^{e^{-t/\tau}}$.
+Le clic est un bruit blanc (graine fixe) sous une exponentielle, passé dans un passe-bande
+($Q = 0{,}7$) à \ctl{TONE} et limité à 18\,kHz, mis à l'échelle pour que sa crête vaille
+\ctl{LEVEL}. En sortie : passe-haut d'ordre 2, gain, écrêteur doux (linéaire jusqu'à $-3$\dBFS,
+épaule en tangente hyperbolique jusqu'à 0\dBFS), fondu en cosinus pendant \ctl{FADE} avant
+\ctl{LENGTH}, et plafond dur à 0\dBFS après le retour à la fréquence de l'hôte (dépassement des
+filtres seulement).
+
+% ==============================================================================================
+\section{Conseils d'utilisation}
+\begin{itemize}
+\item \textbf{Accord} : accordez la queue sur la tonalité du morceau, par la note MIDI ou
+  \ctl{TUNE} ; le spectre de la queue aide à vérifier la fondamentale.
+\item \textbf{Longueur} : réglez \ctl{LENGTH} et \ctl{DECAY} pour que la queue laisse la place à
+  la basse ou au kick suivant ; \ctl{FADE} évite le clic de la coupure.
+\item \textbf{Attaque} : \ctl{START} et \ctl{TIME} de PITCH pour un « tok » qui suit la note ;
+  \ctl{PUNCH} pour une attaque fixe ; \ctl{CLICK} pour la présence dans le mix.
+\item \textbf{Grain} : montez \ctl{DRIVE} de l'étage~1 d'abord, puis sculptez avec sa cloche
+  avant de saturer de nouveau dans l'étage~2.
+\item \textbf{Queue tenue} : en Live avec \ctl{SUSTAIN}, la durée de la note décide de la longueur
+  de la queue ; \ctl{GLIDE} la fait descendre ou monter pendant qu'elle tient.
+\item \textbf{Calcul} : le mode RENDERED ne coûte presque rien pendant le jeu ; préférez-le quand
+  la queue n'a pas besoin d'être tenue ou automatisée.
+\end{itemize}
+
+% ==============================================================================================
+\section{Fichiers, projets et compatibilité}\label{sec:fichiers}
+\begin{itemize}
+\item Le projet de votre logiciel de musique garde les réglages, le jeu A/B inactif et la note de
+  l'affichage.
+\item Préférences de l'ordinateur (thème, clavier à l'écran montré ou replié), dans le fichier
+  \begin{itemize}
+  \item sous Windows : \texttt{\%APPDATA\%\textbackslash Thumpsten\textbackslash thumpsten.conf} ;
+  \item sous Linux : \texttt{\textasciitilde/.config/thumpsten/thumpsten.conf}
+    (\texttt{\$XDG\_CONFIG\_HOME} à la place de \texttt{\textasciitilde/.config} s'il est défini) ;
+  \end{itemize}
+  vos préréglages dans le dossier \texttt{presets} à côté.
+\item Sortie stéréo : le kick mono sur les deux canaux.
+\end{itemize}
+
+% ==============================================================================================
+\section{Limites connues}
+\begin{itemize}
+\item Les préréglages d'usine ne sont pas encore réglés à l'oreille.
+\item La tête du kick n'est pas courbée par \ctl{BEND} et ne suit pas l'automation (elle est
+  pré-rendue).
+\item Monophonique : un seul kick à la fois.
+\item La molette de hauteur MIDI n'est pas branchée : utilisez \ctl{BEND} en automation.
+\end{itemize}
+
+% ==============================================================================================
+\section{Crédits}
+Thumpsten, \copyright{} 2026 Thumpsten authors, licence GPL~3 ou ultérieure (fichier
+\texttt{COPYING}). Il emploie DPF (Filipe Coelho, licence ISC), NanoVG (Mikko Mononen, zlib), pugl
+(David Robillard, ISC), les en-têtes CLAP (MIT) et LV2 (ISC), la police DejaVu Sans, stb (domaine
+public), RtAudio et RtMidi (Gary P. Scavone, licence de type MIT) pour le programme autonome ; leurs
+licences sont dans \texttt{THIRD\_PARTY\_LICENSES.txt}.
+
+\end{document}

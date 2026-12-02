@@ -1,7 +1,9 @@
 #!/bin/sh
 # Thumpsten - build everything from Linux.
 #   ./build.sh            engine and player tests (strict options, then those of DPF), tools,
-#                         plugin for Windows (VST3, CLAP) and Linux (VST3, CLAP, LV2)
+#                         plugin and standalone program for Windows (VST3, CLAP, exe; installer
+#                         bin/Thumpsten-<version>-setup.exe if makensis is there) and Linux (VST3,
+#                         CLAP, LV2, standalone)
 #   ./build.sh tests      tests and tools only
 #   ./build.sh windows    tests, tools, Windows only
 #   BENCH=1 ./build.sh    also the cost of each preset (tests/bench_cpu.cpp)
@@ -55,6 +57,13 @@ done
 echo "== Windows (MinGW-w64)"
 make -j"$JOBS" -C plugin BUILD_DIR_SUFFIX=-win DPF_TARGET_DIR=../bin/windows \
      CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix AR=x86_64-w64-mingw32-ar
+
+if command -v makensis >/dev/null 2>&1; then
+    echo "== Windows installer"
+    makensis -V2 installer/thumpsten.nsi
+else
+    echo "== Windows installer skipped (makensis not found: apt install nsis)"
+fi
 
 if [ "$1" != windows ]; then
     echo "== Linux"

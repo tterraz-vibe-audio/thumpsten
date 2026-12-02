@@ -10,11 +10,18 @@ legato, Glide de la tenue, automation dans la queue) ; **étape 2b-1 faite** (20
 DPF VST3/CLAP Windows et Linux, LV2 Linux, MIDI, cache des kicks ; validateur VST3 47/47 Linux et
 Windows) ; **étape 2b-2 faite** (2026-12-02 : interface NanoVG, captures `doc/captures/`) ;
 programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme autonome » et
-« Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface »).
-Restent les préréglages à l'oreille, l'essai dans un vrai hôte, l'installateur et les manuels
-(étape 3).
+« Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 en cours**
+(2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers faits
+(§ « Étape 3 ») ; restent le dépôt GitHub public et la release (accord de l'utilisateur).
+Restent aussi les préréglages à l'oreille et l'essai dans un vrai hôte.
 
 ## Fichiers
+- `README.md` (anglais, pour GitHub), `COPYING` (GPL 3), `THIRD_PARTY_LICENSES.txt` (DPF, NanoVG,
+  pugl, CLAP, DejaVu Sans, stb, RtAudio et RtMidi du programme autonome, en-têtes LV2).
+- `installer/thumpsten.nsi` : installateur Windows (NSIS, lancé par `build.sh` si `makensis` est
+  là) → `bin/Thumpsten-<version>-setup.exe`.
+- `doc/manuel.tex`, `doc/manual.tex` (manuels FR et EN, 12 pages, PDF suivis), `doc/figures.py`
+  (figures `doc/fig_*.pdf`, `fig_*_en.pdf`, calculées par `build/render`).
 - `plugin/ThumpstenParams.hpp` : paramètres (symbole, nom, unité, bornes, défaut), formes de
   distorsion, préréglages d'usine (défauts + réglages donnés).
 - `plugin/KickEngine.hpp` : le moteur (en-tête seul) : `KickVoice` (une voix, `start`, `release`,
@@ -231,8 +238,31 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   relance dans la même voix (le kick ne serait plus identique à chaque coup, cache inutile).
 - **PUNCH fait** (2026-12-02) : à écouter, réglages par défaut (2 kHz → 150 Hz, 6 ms, 40 ms) et
   place dans les préréglages à régler à l'oreille ; coût non mesuré (`BENCH=1`, préréglages sans
-  punch). Punch en WAV importé (K-D2) ensuite. Gate rythmique de la queue proposé (sans décision).
-- **Étape 3** : installateur, manuels FR/EN, dépôt GitHub `tterraz-vibe-audio/thumpsten` (public),
-  release. L'installateur Windows porte aussi le programme autonome `thumpsten.exe` (décision du
-  2026-12-02).
+  punch). Punch en WAV importé (K-D2) ensuite.
+- **Étape 3** : reste le dépôt GitHub `tterraz-vibe-audio/thumpsten` (public, **pas sans accord**)
+  et la release `v1.0.0` (procédure de Noise Padifier, `../noise_padifier_vst3/LISEZMOI.md` :
+  `./build.sh` complet sur `master` propre, fichiers dans `build/release/` : installateur,
+  archives Windows et Linux avec `COPYING`, `THIRD_PARTY_LICENSES.txt` et manuels, notes ;
+  étiquette annotée poussée, puis `/usr/bin/gh release create`).
+- Gate rythmique de la queue : écartée (décision du 2026-12-02), ne plus la proposer.
 - Dépôt git local (`master`, sans distant).
+
+## Étape 3 (2026-12-02)
+- Version **1.0.0** (`getVersion`, installateur, manuels).
+- **ATTACK** jusqu'à 200 ms (avant 20 ms ; demande de l'utilisateur), course du bouton au carré
+  dans l'interface (milieu = 50 ms) ; kicks d'avant inchangés (valeurs en ms) ; test 17.
+- **Installateur** (`installer/thumpsten.nsi`, sur le modèle de Noise Padifier) : VST3
+  (obligatoire), CLAP, **programme autonome** (`C:\Program Files\Thumpsten\thumpsten.exe`,
+  raccourci du menu Démarrer ; décision du 2026-12-02), manuels FR/EN (raccourcis) ; licence et
+  notice des tiers à côté. Vérifié sous Wine (`build/wineprefix`, `/S`) : fichiers et raccourcis
+  posés, tout retiré par `uninstall.exe /S`.
+- **Manuels** `doc/manuel.pdf`, `doc/manual.pdf` (12 pages chacun, pdflatex ×3 sans
+  avertissement) : présentation, installation, prise en main, interface, tous les réglages
+  (tableaux), modes, préréglages, algorithme (schéma TikZ, lois), conseils, fichiers, limites,
+  crédits ; figures par `doc/figures.py` (le moteur par `build/render`).
+- **`THIRD_PARTY_LICENSES.txt`** : celui de Noise Padifier sans pffft, plus RtAudio et RtMidi
+  (compilés dans le programme autonome, `dpf/distrho/src/jackbridge/`) et les en-têtes LV2.
+- Validateur VST3 47/47 Linux et Windows (2026-12-02, PUNCH compris ; deux messages d'assertion
+  de DPF affichés pendant la validation, `rindex < fVst3ParameterCount` et `outparamsptr !=
+  nullptr`, sans échec ; non vérifié s'ils existaient avant).
+

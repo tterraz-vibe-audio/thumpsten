@@ -4,3 +4,8 @@ __pycache__/
 bin/
 # clone de DPF portant le correctif de patches/ (refait par build.sh)
 dpf/
+# intermédiaires LaTeX
+doc/*.aux
+doc/*.log
+doc/*.toc
+doc/*.out
