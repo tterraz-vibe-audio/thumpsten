@@ -8,7 +8,9 @@ Générateur de kicks (hardstyle en particulier), instrument VST3/CLAP prévu po
 **État : étape 1 faite** (moteur, tests, outils ; 2026-12-01) ; **étape 2a faite** (2026-12-02 :
 legato, Glide de la tenue, automation dans la queue) ; **étape 2b-1 faite** (2026-12-02 : greffon
 DPF VST3/CLAP Windows et Linux, LV2 Linux, MIDI, cache des kicks ; validateur VST3 47/47 Linux et
-Windows) ; **étape 2b-2 faite** (2026-12-02 : interface NanoVG, captures `doc/captures/`).
+Windows) ; **étape 2b-2 faite** (2026-12-02 : interface NanoVG, captures `doc/captures/`) ;
+programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme autonome » et
+« Interface »).
 Restent les préréglages à l'oreille, l'essai dans un vrai hôte, l'installateur et les manuels
 (étape 3).
 
@@ -46,7 +48,8 @@ Restent les préréglages à l'oreille, l'essai dans un vrai hôte, l'installate
   (`analyse_kick.py ref.wav rendu.wav -o fig.png --tail 100 300`). Lit les WAV PCM 16/24/32 bits et
   flottants.
 - `build.sh` : tests (options strictes, puis celles de DPF : `-O3 -ffast-math`, C++11), outils,
-  greffon Windows (`bin/windows/`) et Linux (`bin/linux/`), essai de bout en bout ;
+  greffon et programme autonome Windows (`bin/windows/`) et Linux (`bin/linux/`), essai de bout
+  en bout ;
   `./build.sh tests` : tests et outils seuls ; `BENCH=1 ./build.sh` ajoute le coût des
   préréglages. DPF : même version et même correctif (`patches/`) que les autres greffons, clone
   dans `dpf/` (ignoré).
@@ -137,6 +140,22 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 - Paramètres à plage de rapport ≥ 20 (fréquences, Q, temps longs) en logarithmique ; formes et
   Mode en listes ; Clipper, Sustain, Legato en booléens.
 
+## Programme autonome
+- `bin/windows/thumpsten.exe` (cible `jack` de DPF, dans `plugin/Makefile`) : un seul fichier,
+  sans DLL à joindre (bibliothèques de MinGW liées en statique). Son par WASAPI (périphérique de
+  sortie par défaut, mode partagé, à sa fréquence), MIDI par WinMM (toutes les entrées) ; prend
+  JACK s'il est installé (`libjack64.dll`). Le clavier à l'écran ou PLAY suffisent sans clavier MIDI.
+  Les réglages ne sont pas gardés d'une ouverture à l'autre (pas de projet) : passer par les
+  préréglages de l'utilisateur ; thème et clavier sont des préférences, gardés.
+- `bin/linux/thumpsten` : JACK s'il tourne (ou PipeWire par sa bibliothèque JACK), sinon **ALSA**
+  (son et MIDI). ALSA demande `libasound2-dev` à la construction (installé le 2026-12-02 ; DPF le
+  prend d'office) ; le binaire dépend alors de `libasound.so.2`. Sans ces en-têtes : JACK seulement.
+  Après l'ajout ou le retrait d'une bibliothèque, effacer `build-linux/Distrho*_JACK.cpp.*` :
+  `make` ne recompile pas ces objets de lui-même.
+- Vérifié : sous Wine, l'exe s'ouvre, sans erreur de son (JACK absent, WASAPI pris) ; sous Linux sans
+  serveur JACK, le programme s'ouvre par ALSA ; jeu réel non essayé (pas de son écouté, pas de
+  clavier MIDI).
+
 ## Interface (étape 2b-2)
 - 1240 × 840 logiques, redimensionnable (proportions gardées). Sections numérotées dans l'ordre du
   signal : en haut 1 PITCH → 2 AMP, 7 CLICK → 8 OUTPUT (CLIPPER, niveau de sortie) et PLAY (MODE
@@ -155,6 +174,13 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   `ab` : `slot=<0|1>;other=<symbole>:<valeur>,...`, les réglages du son seulement), thèmes FORGE
   (sombre, orange de filament) | STEEL (clair), RANDOM (réglages du son, Clipper gardé). NOTE
   enregistrée avec le projet (état `note`).
+- **Clavier à l'écran** (bouton KEYS de l'en-tête) : C0 à C5 sous la fenêtre, qui grandit de 108
+  logiques (1240 × 948) et revient à 1240 × 840 replié (contraintes de taille refaites, largeur
+  gardée). Touche tenue = note MIDI (`sendNote`), vélocité 40 en haut de la touche à 127 en bas ;
+  glisser passe d'une touche à l'autre (nouvelle note puis relâche de l'ancienne : legato en Live) ;
+  point sur la touche de NOTE ; NOTE n'est pas changé par le clavier. Montré ou replié : préférence
+  de l'utilisateur (`keyboard=0|1` dans `thumpsten.conf`, comme le thème). Couleurs de piano, un peu
+  plus sombres en FORGE.
 - Commandes : comme Noise Padifier (glisser, Maj = fin, molette, double-clic ou Ctrl+clic =
   défaut, clic droit = saisie) ; bulle d'aide sur chaque commande.
 - Vérifié : captures des deux thèmes sous Wine ; EXPORT WAV par un crochet de démonstration
@@ -162,8 +188,8 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   Windows = `render` à 3e-8 ; validateur VST3 47/47 Linux et Windows avec l'interface.
 - Captures : `make -C plugin jack BUILD_DIR_SUFFIX=-demo-<x> DPF_TARGET_DIR=../build-demo-<x>/bin`
   avec les variables MinGW de `build.sh` et `CXXFLAGS="-DTHUMPSTEN_UI_DEMO=<bulle> -DTHUMPSTEN_UI_DEMO_THEME=<0|1>
-  -DTHUMPSTEN_UI_DEMO_PRESET=<n> [-DTHUMPSTEN_UI_DEMO_LIVE=1]"`, puis `tools/capture_ui.sh
-  build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
+  -DTHUMPSTEN_UI_DEMO_PRESET=<n> [-DTHUMPSTEN_UI_DEMO_LIVE=1] [-DTHUMPSTEN_UI_DEMO_KEYS=<0|1>]"`, puis
+  `[SIZE=1240x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
   = numéro de bouton, ou 100 + zone ; -1 : aucune). `doc/captures/forge_euphoric.png` (-1, 0, 1),
   `steel_raw_live.png` (14 = GLIDE, 1, 2, Live).
 
@@ -182,8 +208,9 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
 - **Suite** : préréglages à l'oreille (kicks de référence de l'utilisateur, `tools/analyse_kick.py`),
-  essai dans un vrai hôte (clics, PLAY par `sendNote`, boîte d'enregistrement, redimensionnement,
-  automation en Live), puis étape 3.
+  essai dans un vrai hôte (clics, PLAY et clavier à l'écran par `sendNote`, boîte d'enregistrement,
+  redimensionnement et repli du clavier, automation en Live), programme autonome joué pour de vrai
+  sous Windows (son WASAPI, clavier MIDI), puis étape 3.
 - Non essayé : un vrai hôte (seuls le validateur, `clap_host` et les captures sous Wine).
 - Fondu du kick coupé (dans la latence) : à juger à l'usage (décision du 2026-12-02). Pistes si
   gênant : fondu en cosinus, durée réglable. Écartés : une ADSR (n'agit pas à la relance), la

@@ -1,6 +1,6 @@
 /*
  * Thumpsten - preferences of the user, shared by all instances and all projects
- * (not saved with the project): the theme of the interface.
+ * (not saved with the project): the theme of the interface, the keyboard shown or folded.
  *
  * File: Windows %APPDATA%\Thumpsten\thumpsten.conf, otherwise $XDG_CONFIG_HOME/thumpsten/thumpsten.conf
  * (~/.config/thumpsten/thumpsten.conf).  One "key=value" per line; unknown lines are ignored,
@@ -82,38 +82,72 @@ static inline std::FILE* openFile(const char* const mode)
 }
 #endif
 
-// theme saved by the user (kThemeForge when there is none)
-static inline int loadTheme()
-{
+struct Values {
     int theme = kThemeForge;
+    bool keyboard = false;   // on-screen keyboard shown
+};
+
+// all the preferences (defaults for what the file does not give; the last valid line wins)
+static inline Values load()
+{
+    Values v;
     std::FILE* const f = openFile("r");
     if (f == nullptr)
-        return theme;
+        return v;
     char line[256];
     while (std::fgets(line, sizeof(line), f) != nullptr)
     {
         line[std::strcspn(line, "\r\n")] = '\0';
-        if (std::strncmp(line, "theme=", 6) != 0)
-            continue;
-        for (int t = 0; t < kThemeCount; ++t)
-            if (std::strcmp(line + 6, kThemeKeys[t]) == 0)
-                theme = t;
+        if (std::strncmp(line, "theme=", 6) == 0)
+        {
+            for (int t = 0; t < kThemeCount; ++t)
+                if (std::strcmp(line + 6, kThemeKeys[t]) == 0)
+                    v.theme = t;
+        }
+        else if (std::strcmp(line, "keyboard=1") == 0)
+            v.keyboard = true;
+        else if (std::strcmp(line, "keyboard=0") == 0)
+            v.keyboard = false;
     }
     std::fclose(f);
-    return theme;
+    return v;
 }
 
-// saves the theme; returns false if the file cannot be written (the choice then lasts until
+// writes all the preferences; false if the file cannot be written (the choice then lasts until
 // the window is closed)
-static inline bool saveTheme(const int theme)
+static inline bool save(const Values& v)
 {
-    if (theme < 0 || theme >= kThemeCount)
+    if (v.theme < 0 || v.theme >= kThemeCount)
         return false;
     std::FILE* const f = openFile("w");
     if (f == nullptr)
         return false;
-    const bool ok = std::fprintf(f, "theme=%s\n", kThemeKeys[theme]) > 0;
+    const bool ok = std::fprintf(f, "theme=%s\nkeyboard=%d\n", kThemeKeys[v.theme], v.keyboard ? 1 : 0) > 0;
     return std::fclose(f) == 0 && ok;
+}
+
+// theme saved by the user (kThemeForge when there is none)
+static inline int loadTheme() { return load().theme; }
+
+// saves the theme, the other preferences kept
+static inline bool saveTheme(const int theme)
+{
+    if (theme < 0 || theme >= kThemeCount)
+        return false;
+    Values v = load();
+    v.theme = theme;
+    return save(v);
+}
+
+// on-screen keyboard shown (false when there is no file)
+static inline bool loadKeyboard() { return load().keyboard; }
+
+// saves whether the keyboard is shown, the other preferences kept
+static inline bool saveKeyboard(const bool shown)
+{
+    Values v = load();
+    v.keyboard = shown;
+    return save(v);
 }
 
 }   // namespace ThumpstenPrefs

@@ -13,7 +13,7 @@ DPF_BUILD_DIR  = ../build
 
 include ../dpf/Makefile.plugins.mk
 
-TARGETS += vst3 clap
+TARGETS += vst3 clap jack   # jack: standalone program (Windows: WASAPI audio, WinMM MIDI; Linux: JACK)
 ifneq ($(MACOS_OR_WINDOWS),true)
 TARGETS += lv2_sep
 endif

@@ -1,5 +1,5 @@
 /*
- * Thumpsten - tests of the preferences file (theme of the interface).
+ * Thumpsten - tests of the preferences file (theme of the interface, on-screen keyboard).
  * Run with HOME / XDG_CONFIG_HOME (Linux) or APPDATA (Windows) pointing to an empty folder.
  *
  * Copyright (C) 2026 Thumpsten authors
@@ -37,6 +37,13 @@ int main()
         std::fclose(f);
     }
     check(loadTheme() == kThemeSteel, "unknown lines ignored (CRLF)");
+
+    // keyboard: folded by default, each preference kept when the other is saved
+    check(!loadKeyboard(), "no keyboard line: folded");
+    check(saveKeyboard(true) && loadKeyboard(), "save and read back keyboard shown");
+    check(loadTheme() == kThemeSteel, "theme kept when the keyboard is saved");
+    check(saveTheme(kThemeForge) && loadKeyboard(), "keyboard kept when the theme is saved");
+    check(saveKeyboard(false) && !loadKeyboard() && loadTheme() == kThemeForge, "save keyboard folded");
 
     std::printf("%s\n", failures == 0 ? "all prefs tests passed" : "PREFS TESTS FAILED");
     return failures == 0 ? 0 : 1;

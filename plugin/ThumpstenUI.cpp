@@ -11,7 +11,10 @@
  *   middle: 3 STAGE 1 -> 4 SWEEP -> 5 STAGE 2 -> 6 STAGE 3 (distortion chain);
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
  *           60 ms while a setting moves), the spectrum of its tail, NOTE, PLAY (sends the note to
- *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, mono).
+ *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, mono);
+ *   KEYS (header): an on-screen keyboard, C0 to C5, folded under the window (the window grows by
+ *           kKeysH; a preference of the user, ThumpstenPrefs.hpp): notes sent as MIDI while held,
+ *           velocity from the height of the click, a drag goes from key to key (legato in Live).
  * Knobs: drag vertically (Shift = fine), mouse wheel, double-click or Ctrl+click = default,
  * right-click = type a value (Enter / Escape).  Every control has a tooltip.
  * A / B: two sets of settings of the sound (header); the inactive one is saved with the project
@@ -46,6 +49,7 @@ using DGL_NAMESPACE::Color;
 
 static const float kW = 1240.0f;
 static const float kH = 840.0f;
+static const float kKeysH = 108.0f;   // height added by the on-screen keyboard
 static const float kPi = 3.14159265358979f;
 static const float kArcStart = 0.75f * kPi;
 static const float kArcSweep = 1.5f * kPi;
@@ -158,6 +162,14 @@ static const Rect kAB      = { 758, 17, 50, 24 };      // A | B
 static const Rect kCopy    = { 812, 17, 34, 24 };      // copy the current set to the other
 static const Rect kTheme   = { 856, 17, 100, 24 };
 static const Rect kRandom  = { 964, 17, 64, 24 };
+static const Rect kKeysBtn = { 1036, 17, 56, 24 };     // shows or folds the keyboard
+
+// on-screen keyboard, under the window when shown: C0 (MIDI 12) to C5 (72)
+static const Rect kKeysPanel = { 20, kH - 2, 1200, 98 };
+static const Rect kKeys      = { 32, kH + 6, 1176, 80 };
+static const int kKeyLow = 12, kKeyHigh = 72;
+static const int kWhiteKeys = 36;                      // C0 .. C5
+static const float kBlackH = 0.6f;                      // height of the black keys, of the white ones
 static const float kMenuItemH = 22.0f;
 static const float kMenuHeaderH = 20.0f;
 static const float kMenuDividerH = 9.0f;
@@ -275,7 +287,7 @@ static const int kNumKnobs = sizeof(kKnobs) / sizeof(kKnobs[0]);
 enum {
     kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
-    kZoneCopy, kZoneTheme, kZoneRandom, kNumZones
+    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kNumZones
 };
 
 struct Zone {
@@ -333,6 +345,10 @@ static const Zone kZones[kNumZones] = {
     { kRandom, "RANDOM",
       "Draws every setting of the sound at random over the travel of its knob (shapes: one of them); "
       "CLIPPER and the way of playing are kept. To come back, copy to the other set (A>B) first." },
+    { kKeysBtn, "KEYS",
+      "Shows or folds an on-screen keyboard (C0 to C5) under the window. A key sends its note as MIDI "
+      "while held, louder the lower it is clicked; drag to go from key to key (legato in Live mode). "
+      "The dot marks NOTE. Kept for all instances and projects." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -359,6 +375,13 @@ public:
 #else
         fTheme = ThumpstenPrefs::loadTheme();
 #endif
+#ifdef THUMPSTEN_UI_DEMO_KEYS
+        fKeysShown = THUMPSTEN_UI_DEMO_KEYS != 0;   // screenshots: forced, never saved
+#else
+        fKeysShown = ThumpstenPrefs::loadKeyboard();
+#endif
+        if (fKeysShown)
+            applyKeys();
         fT = &kThemes[fTheme];
         fLastPaint = fLastRender = std::chrono::steady_clock::now();
 #ifdef THUMPSTEN_UI_DEMO
@@ -490,11 +513,13 @@ protected:
         drawPlaySection();
         drawChain();
         drawBottom();
+        if (fKeysShown)
+            drawKeyboard();
         if (fMenuOpen)
             drawPresetMenu();
         else if (fNaming)
             drawNamingHint();
-        else if (fHover >= 0 && fDrag < 0 && fEdit < 0)
+        else if (fHover >= 0 && fDrag < 0 && fEdit < 0 && fKeyNote < 0)
             drawTooltip(fHover);
 
         restore();
@@ -510,6 +535,13 @@ protected:
 
         if (!ev.press)
         {
+            if (ev.button == kMouseButtonLeft && fKeyNote >= 0)
+            {
+                sendNote(0, static_cast<uint8_t>(fKeyNote), 0);
+                fKeyNote = -1;
+                repaint();
+                return true;
+            }
             if (ev.button == kMouseButtonLeft && fAuditionNote >= 0)
             {
                 sendNote(0, static_cast<uint8_t>(fAuditionNote), 0);
@@ -558,6 +590,18 @@ protected:
         if (kAB.contains(x, y)) { switchSlot(static_cast<int>(segmentAt(kAB, x, 2))); return true; }
         if (kCopy.contains(x, y)) { copySlot(); return true; }
         if (kRandom.contains(x, y)) { randomize(); return true; }
+        if (kKeysBtn.contains(x, y)) { setKeysShown(!fKeysShown); return true; }
+        if (fKeysShown && kKeys.contains(x, y))
+        {
+            const int n = keyAt(x, y);
+            if (n >= 0)
+            {
+                fKeyNote = n;
+                sendNote(0, static_cast<uint8_t>(n), keyVelocity(n, y));
+                repaint();
+            }
+            return true;
+        }
         if (kTheme.contains(x, y)) { setTheme(static_cast<int>(segmentAt(kTheme, x, ThumpstenPrefs::kThemeCount))); return true; }
         for (int st = 0; st < 3; ++st)
             if (shapeRect(st).contains(x, y))
@@ -619,6 +663,20 @@ protected:
                     fDeleteArmed = -1;
                 fMenuHover = row;
                 fMenuOnCross = onCross;
+                repaint();
+            }
+            return true;
+        }
+
+        if (fKeyNote >= 0)
+        {
+            // drag along the keyboard: the new note first, then the old one off (legato in Live)
+            const int n = keyAt(x, y);
+            if (n >= 0 && n != fKeyNote)
+            {
+                sendNote(0, static_cast<uint8_t>(n), keyVelocity(n, y));
+                sendNote(0, static_cast<uint8_t>(fKeyNote), 0);
+                fKeyNote = n;
                 repaint();
             }
             return true;
@@ -846,6 +904,86 @@ private:
         ThumpstenPrefs::saveTheme(theme);
 #endif
         repaint();
+    }
+
+    // ---- on-screen keyboard
+
+    float logicalH() const { return fKeysShown ? kH + kKeysH : kH; }
+
+    // the window at the height of the layout, its width kept (aspect ratio of the layout)
+    void applyKeys()
+    {
+        const float h = logicalH();
+        const uint w = getWidth() > 0 ? getWidth() : static_cast<uint>(kW);
+        setGeometryConstraints(static_cast<uint>(kW), static_cast<uint>(h), true, true, false);
+        setSize(w, static_cast<uint>(std::lround(w * h / kW)));
+    }
+
+    void setKeysShown(const bool shown)
+    {
+        if (shown == fKeysShown)
+            return;
+        if (fKeyNote >= 0)
+        {
+            sendNote(0, static_cast<uint8_t>(fKeyNote), 0);
+            fKeyNote = -1;
+        }
+        fKeysShown = shown;
+#ifndef THUMPSTEN_UI_DEMO_KEYS
+        ThumpstenPrefs::saveKeyboard(shown);
+#endif
+        fHover = -1;
+        applyKeys();
+        repaint();
+    }
+
+    static bool isBlack(const int n)
+    {
+        const int k = n % 12;
+        return k == 1 || k == 3 || k == 6 || k == 8 || k == 10;
+    }
+
+    static float whiteW() { return kKeys.w / kWhiteKeys; }
+
+    // left edge of a white key, or of the gap a black key sits on
+    static float keyX(const int n)
+    {
+        static const int whiteIndex[12] = { 0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6 };
+        const int octave = (n - kKeyLow) / 12;
+        return kKeys.x + (octave * 7 + whiteIndex[n % 12]) * whiteW();
+    }
+
+    static Rect keyRect(const int n)
+    {
+        const float ww = whiteW();
+        if (isBlack(n))
+        {
+            const float bw = ww * 0.62f;
+            return { keyX(n) - bw * 0.5f, kKeys.y, bw, kKeys.h * kBlackH };
+        }
+        return { keyX(n), kKeys.y, ww, kKeys.h };
+    }
+
+    // note under the point (black keys first), -1 outside the keys
+    static int keyAt(const float x, const float y)
+    {
+        if (!kKeys.contains(x, y))
+            return -1;
+        for (int n = kKeyLow; n <= kKeyHigh; ++n)
+            if (isBlack(n) && keyRect(n).contains(x, y))
+                return n;
+        for (int n = kKeyLow; n <= kKeyHigh; ++n)
+            if (!isBlack(n) && keyRect(n).contains(x, y))
+                return n;
+        return -1;
+    }
+
+    // velocity from the height of the click: 40 at the top of the key, 127 at the bottom
+    static uint8_t keyVelocity(const int n, const float y)
+    {
+        const Rect r = keyRect(n);
+        const float t = std::fmin(std::fmax((y - r.y) / r.h, 0.0f), 1.0f);
+        return static_cast<uint8_t>(std::lround(40.0f + 87.0f * t));
     }
 
     void setNote(const int note)
@@ -1387,6 +1525,8 @@ private:
     void label(const float x, const float y, const float size, const Color& c, const int align,
                const char* str, const float spacing = 0.0f)
     {
+        if (str == nullptr || str[0] == '\0')
+            return;   // empty note or name: nothing to draw (NanoVG::text asserts on it)
         fontFaceId(fFont);
         fontSize(size);
         textLetterSpacing(spacing);
@@ -1518,13 +1658,14 @@ private:
 
     void drawBackground()
     {
+        const float h = logicalH();
         beginPath();
-        rect(0, 0, kW, kH);
-        fillPaint(linearGradient(0, 0, 0, kH, fT->bg1, fT->bg0));
+        rect(0, 0, kW, h);
+        fillPaint(linearGradient(0, 0, 0, h, fT->bg1, fT->bg0));
         fill();
         beginPath();
-        rect(0, 0, kW, kH);
-        fillPaint(radialGradient(kW * 0.5f, kH + 80, 40, 600, fT->bgGlow, transparent(fT->bgGlow)));
+        rect(0, 0, kW, h);
+        fillPaint(radialGradient(kW * 0.5f, h + 80, 40, 600, fT->bgGlow, transparent(fT->bgGlow)));
         fill();
 
         const Rect* const top[5] = { &kSecPitch, &kSecAmp, &kSecClick, &kSecOut, &kSecPlay };
@@ -1540,6 +1681,8 @@ private:
         flowArrow(kSecPitch.x + kSecPitch.w + 5, kSecPitch.y + kSecPitch.h * 0.5f);   // 1 -> 2
         flowArrow(kSecClick.x + kSecClick.w + 5, kSecClick.y + kSecClick.h * 0.5f);   // 7 -> 8
         panel(kBottom);
+        if (fKeysShown)
+            panel(kKeysPanel);
     }
 
     void drawHeader()
@@ -1600,6 +1743,52 @@ private:
         button(kCopy, false, fSlot == 0 ? "A>B" : "B>A", 9);
         segmented(kTheme, kThemeNames, ThumpstenPrefs::kThemeCount, fTheme, 9);
         button(kRandom, false, "RANDOM", 9);
+        button(kKeysBtn, fKeysShown, "KEYS", 9);
+    }
+
+    void drawKeyboard()
+    {
+        // white keys, then the black ones over them; piano colours, a little darker in FORGE
+        const bool forge = fTheme == ThumpstenPrefs::kThemeForge;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int n = kKeyLow; n <= kKeyHigh; ++n)
+            {
+                const bool black = isBlack(n);
+                if (black != (pass == 1))
+                    continue;
+                const Rect r = keyRect(n);
+                const bool down = n == fKeyNote;
+                beginPath();
+                if (black)
+                    roundedRect(r.x, r.y, r.w, r.h, 3);
+                else
+                    roundedRect(r.x + 1, r.y, r.w - 2, r.h, 4);
+                if (down)
+                    fillPaint(linearGradient(r.x, r.y, r.x, r.y + r.h, fT->btnOn0, fT->btnOn1));
+                else if (black)
+                    fillPaint(linearGradient(r.x, r.y, r.x, r.y + r.h, forge ? Color(44, 44, 50) : Color(70, 72, 80),
+                                             forge ? Color(14, 14, 16) : Color(34, 35, 40)));
+                else
+                    fillPaint(linearGradient(r.x, r.y, r.x, r.y + r.h, forge ? Color(206, 206, 212) : Color(253, 253, 254),
+                                             forge ? Color(170, 170, 178) : Color(228, 229, 234)));
+                fill();
+                strokeWidth(1.0f);
+                strokeColor(down ? fT->btnOnEdge : fT->panelEdge);
+                stroke();
+                if (n == fNote)   // NOTE: a dot near the bottom of the key
+                {
+                    beginPath();
+                    circle(r.x + r.w * 0.5f, r.y + r.h - (black ? 8 : 10), 3);
+                    fillColor(down ? fT->onAccent : fT->hot);
+                    fill();
+                }
+                if (n % 12 == 0)   // octave names on the C keys
+                {
+                    char b[8];
+                    noteName(n, b, sizeof(b));
+                    label(r.x + r.w * 0.5f, r.y + r.h - 22, 9, down ? fT->onAccent : Color(96, 96, 104), ALIGN_CENTER | ALIGN_MIDDLE, b);
+                }
+            }
     }
 
     void drawKnobs(const int param0, const int param1)
@@ -2459,7 +2648,7 @@ private:
         float x = anchor.x + anchor.w * 0.5f - w * 0.5f;
         x = std::fmin(std::fmax(x, 6.0f), kW - w - 6.0f);
         float y = anchor.y + anchor.h + 6.0f;
-        if (y + h > kH - 4.0f)
+        if (y + h > logicalH() - 4.0f)
             y = anchor.y - h - 6.0f;
 
         beginPath();
@@ -2497,6 +2686,8 @@ private:
     bool fKickDirty = true, fKickValid = false;
     std::chrono::steady_clock::time_point fLastRender;
     int fAuditionNote = -1;   // note sent by PLAY, until the button is released
+    bool fKeysShown = false;  // on-screen keyboard (a preference of the user)
+    int fKeyNote = -1;        // note held on the on-screen keyboard
     std::string fExportName, fStatus;
     bool fStatusError = false;
     std::chrono::steady_clock::time_point fStatusTime;
