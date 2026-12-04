@@ -229,6 +229,20 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   serveur JACK, le programme s'ouvre par ALSA ; jeu réel non essayé (pas de son écouté, pas de
   clavier MIDI).
 
+## Version mobile (`web/`)
+- Demande de l'utilisateur du 2026-12-04. `web/build.sh` → `bin/web/thumpsten.html` : **une seule page** (160 Ko) pour le
+  navigateur d'un téléphone (Android, iPhone), d'une tablette ou d'un ordinateur. Le moteur et le lecteur du greffon
+  compilés en WebAssembly (`engine.cpp` ; wasi-sdk pris dans `build/wasi` la première fois) et une interface tactile
+  propre (`page.html`, `style.css`, `app.js`) ; l'interface du greffon (1510 × 840) serait illisible sur un téléphone.
+- Mêmes kicks que le greffon (`web/check.mjs`, lancé par `build.sh`) ; 5 % d'un cœur de cette machine en jeu. Un réglage
+  ajouté au moteur doit être mis dans `SECTIONS` d'`app.js` (`check.mjs` le signale).
+- Son dans un fil à part (AudioWorklet) ; page en `http://` ou fil refusé : son fait par la page (latence plus grande).
+- Absents de la version mobile : enveloppes dessinées, punch tiré d'un WAV, mute/solo/bypass, A/B, MIDI, échange des préréglages
+  avec le greffon (les siens sont gardés dans le navigateur).
+- Vérifié dans Firefox sans affichage (360 à 844 px, toucher simulé ; `web/browser_test.py`, ni son ni fenêtre) ; **non essayé** :
+  vrai téléphone, Chrome, Safari. Proposés sans décision : application Android (APK : la même page emballée ; outils Android à
+  installer, licence à accepter), page publique (GitHub Pages).
+
 ## Interface (étape 2b-2)
 - 1510 × 840 logiques (1240 avant le PUNCH), redimensionnable (proportions gardées). Sections
   numérotées : en haut les sources, 1 BODY (hauteur et enveloppe du corps), 2 PUNCH (sélecteurs SINE | TRI et
@@ -382,8 +396,12 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   Tests du lecteur 237, `check_plugin.py` (mêmes échantillons que les notes envoyées en MIDI), validateur VST3
   47/47 Linux et Windows ; clics et boucle non essayés dans un vrai hôte. Greffons de `bin/` recompilés, installateur
   non refait ; captures et PDF des manuels à refaire à la prochaine release.
-- **Suite** : écoute (stéréo, SUB, MOD, punch WAV ; préréglages d'usine), essai dans un vrai hôte (clics,
-  boîtes de fichiers, PLAY et clavier à l'écran par `sendNote`, redimensionnement et repli du clavier,
+- **Rang de `tempo`, à régler avant la prochaine release** : il vient après le niveau de sortie, donc après tous les réglages du
+  son ; en ajouter un (en fin de `kParamCount`) décale son rang, et les automations VST3 de `tempo` avec lui. Sans conséquence
+  tant que rien n'est publié avec `tempo`.
+- **Suite** : écoute (stéréo, SUB, MOD, punch WAV ; préréglages d'usine), essai de la version mobile sur un téléphone (son,
+  délai au toucher), essai dans un vrai hôte (clics, boucle de PLAY et tempo de l'hôte,
+  boîtes de fichiers, clavier à l'écran par `sendNote`, redimensionnement et repli du clavier,
   automation en Live), programme autonome et installateur sur un vrai Windows. L'utilisateur a essayé les
   binaires de la 1.1.0 avant la publication (« excellent »), sans dire sous quelle forme. Par moi : validateur,
   `clap_host` et captures sous Wine seulement.
