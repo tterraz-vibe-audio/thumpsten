@@ -282,9 +282,9 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   -DTHUMPSTEN_UI_DEMO_ENVSEL=<0..3>]"`, puis
   `[SIZE=1510x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
   = numéro de bouton, ou 100 + zone ; -1 : aucune ; en démonstration, le survol ne la change plus).
-  `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (22 = RELEASE, 1, 2, Live,
+  `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (25 = RELEASE, 1, 2, Live, SUB -6,
   ENVSEL 2, ENVELOPE `stage2=0:0.15:0 0.12:0.15:0.6 0.35:1:0 1:1:0|out=0:1:0 0.75:0.8:0.5 1:0:0`) ;
-  refaites le 2026-12-02 avec les enveloppes. `make` ne recompile pas quand seul `CXXFLAGS` change :
+  refaites le 2026-12-04 (1.1.0). `make` ne recompile pas quand seul `CXXFLAGS` change :
   un suffixe neuf par jeu d'options.
 
 ## Exemples (`doc/exports/`)
@@ -314,7 +314,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   normalisée) donne WAV au lieu de TRI. Tests 438 + 75, essai par l'hôte CLAP (`clap_host -p`),
   validateur 47/47 Linux et Windows, captures sous Wine. `render -w FICHIER.wav` ; capture :
   `-DTHUMPSTEN_UI_DEMO_PUNCHWAV='\"Z:<chemin>\"'`. Restent : écoute, boîte de choix du fichier dans un
-  vrai hôte, captures `doc/captures/` à refaire avant la release. Idée : hauteur de l'échantillon réglable.
+  vrai hôte, captures refaites le 2026-12-04. Idée : hauteur de l'échantillon réglable.
 - **Mute, solo, bypass** (2026-12-04, demande de l'utilisateur, dans la 1.1.0) : `plugin/Listening.hpp` ;
   M | S sur corps (BODY), PUNCH, CLICK, BYP sur SWEEP et les étages, ALL ON dans l'en-tête. Outil d'écoute :
   ni préréglage ni projet ; affichage et EXPORT WAV suivent (nom du fichier complété). État DPF `listen` :
@@ -353,7 +353,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   est stéréo aussi ; une seule voix sinon (kicks d'avant identiques au bit). Coût : 2,7 fois le calcul d'un kick. L'affichage
   reste en mono. Coupé dans tous les préréglages. La signature de `PunchSample::at()` ne change pas : elle décale
   l'arrondi de `-ffast-math`.
-- Tests 648 + 88, validateur 47/47 Linux et Windows.
+- Tests 665 + 88, validateur 47/47 Linux et Windows.
 - **Kicks de référence** (2026-12-04 ; `../Hardstyle Kick 1 D2.wav`, `../Hardstyle Kick 8.wav`, jamais publiés) :
   G1 et C2, note atteinte en 140 et 200 ms, plein niveau jusqu'à 400 et 500 ms, -6 dBFS RMS (Euphoric -2),
   queue presque sinusoïdale plus une couche saturée de 300 à 1500 Hz. Réglages cherchés par optimisation

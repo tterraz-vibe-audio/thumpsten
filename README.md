@@ -22,8 +22,9 @@ and a noise **click**.
   distort, equalise, distort again.
 - **Sweep**: a resonant peak falling from **Start** to **End** between stages 1 and 2, the screech
   of raw kicks.
-- **Click**: a short band-passed noise burst added after the stages.
-- **Sub**: below **Split**, one fader for the body without distortion, one for the distorted kick, for a clean low end under a hard drive.
+- **Click**: a short band-passed noise burst, added after the stages or at any of the points of the punch.
+- **Sub**: below **Split**, one fader for the body without distortion (**Dry**), one for the distorted kick
+  (**Wet**), for a clean low end under a hard drive.
 - **Modulation** of the tail: the peak frequency of a stage goes up and down, for long or held tails.
 - **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
 - **Stereo**: **Width** of the mids and highs (the lows stay centred, and the mono sum too), a stereo click, stereo
@@ -86,10 +87,10 @@ for m in manual manuel; do pdflatex $m.tex && pdflatex $m.tex && pdflatex $m.tex
 
 ## Tests
 
-`tests/test_engine.cpp` (302 checks), built twice (strict, and with the plugin's `-O3
+`tests/test_engine.cpp` (665 checks), built twice (strict, and with the plugin's `-O3
 -ffast-math`): latency, determinism, rendered == live to the bit, pitch of the tail, aliasing,
 sustain, glide, legato, bend, automation, punch, click, presets at 44.1 to 192 kHz.
-`tests/test_player.cpp` (50 checks): MIDI to kicks, cache, legato, no allocation in the audio
+`tests/test_player.cpp` (88 checks): MIDI to kicks, cache, legato, no allocation in the audio
 thread. Also `tests/test_prefs.cpp` and `tests/test_user_presets.cpp`; an end-to-end check plays
 the CLAP plugin in a minimal host (`tools/clap_host.cpp`). Steinberg's VST3 validator passes 47/47
 on the Linux and Windows builds.
