@@ -94,6 +94,10 @@ enum ThumpstenParam {
     kParamModTarget,       // stage, 0-2
     kParamModRate,         // Hz
     kParamModDepth,        // octaves, each way (0 = off)
+    // stereo, before the clipper: the sound above Width above is spread, the lows stay in the centre
+    kParamWidth,           // % (0 = off)
+    kParamWidthAbove,      // Hz
+    kParamClickStereo,     // 0/1: another noise on the right channel
     kParamCount
 };
 
@@ -216,6 +220,9 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "mod_target",   "Mod target",   "",     0.0f,     2.0f,     0.0f, true  },
     { "mod_rate",     "Mod rate",     "Hz",   0.1f,    20.0f,     2.0f, false },
     { "mod_depth",    "Mod depth",    "oct",  0.0f,     3.0f,     0.0f, false },
+    { "width",        "Width",        "%",    0.0f,   100.0f,     0.0f, false },
+    { "width_above",  "Width above",  "Hz", 100.0f,  2000.0f,   300.0f, false },
+    { "click_stereo", "Click stereo", "",     0.0f,     1.0f,     0.0f, true  },
 };
 
 enum ThumpstenMode { kModeRendered = 0, kModeLive };

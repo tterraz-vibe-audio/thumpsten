@@ -37,7 +37,8 @@
  *     as long as a kick or the cache may use it (after setRate(): only the current one);
  *   elements muted (setMuted, Listening::mask): a setting of the sound too, from the next kick;
  *   all notes off (CC 123): release; all sound off (CC 120): every kick fades out as above.
- * Output: mono (the caller copies it to both channels), latency KickVoice::latencyFor(rate).
+ * Output: two channels (the right one optional), the same samples unless the kick is stereo
+ * (KickVoice::stereo: then two voices, StereoVoice); latency KickVoice::latencyFor(rate).
  */
 #ifndef THUMPSTEN_KICK_PLAYER_HPP_INCLUDED
 #define THUMPSTEN_KICK_PLAYER_HPP_INCLUDED
@@ -89,6 +90,59 @@ struct CachedKick
     double rate = 0.0;
     bool empty = false;
     RenderedKick k;
+};
+
+// the live voice of a kick: one KickVoice for both channels, or one for each
+class StereoVoice
+{
+public:
+    void start(const float* const p, const double noteHz, const double fs, const KickEnvelopes& env,
+               const PunchSample* const punch, const unsigned muted)
+    {
+        fStereo = KickVoice::stereo(p, punch, muted);
+        each([&](KickVoice& v, const int channel) {
+            v.setChannel(fStereo ? channel : 0);
+            v.setEnvelopes(env);
+            v.setPunchSample(punch);
+            v.setMuted(muted);
+            v.start(p, noteHz, fs);
+        });
+    }
+
+    // the tail of a rendered kick
+    void take(const RenderedKick& k)
+    {
+        fStereo = k.stereo();
+        fLeft = k.tail;
+        if (fStereo)
+            fRight = k.tailRight;
+    }
+
+    void process(float* const left, float* const right, const int n)
+    {
+        fLeft.process(left, n);
+        if (fStereo)
+            fRight.process(right, n);
+        else
+            std::copy(left, left + n, right);
+    }
+
+    bool active() const { return fLeft.active(); }   // both end together
+    void release() { each([](KickVoice& v, int) { v.release(); }); }
+    void setNote(const double hz) { each([=](KickVoice& v, int) { v.setNote(hz); }); }
+    void setBend(const double st) { each([=](KickVoice& v, int) { v.setBend(st); }); }
+    void setLiveParams(const float* const p) { each([=](KickVoice& v, int) { v.setLiveParams(p); }); }
+
+private:
+    template <typename F> void each(const F& f)
+    {
+        f(fLeft, -1);
+        if (fStereo)
+            f(fRight, 1);
+    }
+
+    KickVoice fLeft, fRight;
+    bool fStereo = false;
 };
 
 class KickPlayer
@@ -186,7 +240,8 @@ public:
     const PunchSample* punchSample() const { return fPunch.load(std::memory_order_relaxed); }
 
     // audio thread: events sorted by frame; out: `frames` mono samples (overwritten)
-    void process(const Event* const events, const int count, float* const out, const uint32_t frames)
+    void process(const Event* const events, const int count, float* const out, const uint32_t frames,
+                 float* const right = nullptr)
     {
         install();
         retryDeferred();
@@ -202,12 +257,12 @@ public:
             uint32_t end = frames;
             if (e < count)
                 end = std::min(frames, std::max(done + 1, events[e].frame));
-            render(out + done, end - done);
+            render(out + done, right != nullptr ? right + done : nullptr, end - done);
             done = end;
         }
         float peak = 0.0f;
         for (uint32_t i = 0; i < frames; ++i)
-            peak = std::max(peak, std::fabs(out[i]));
+            peak = std::max(peak, std::max(std::fabs(out[i]), right != nullptr ? std::fabs(right[i]) : 0.0f));
         fPeak = peak;
     }
 
@@ -314,7 +369,7 @@ private:
         const CachedKick* kick = nullptr;   // buffer replayed (head, or the whole kick)
         long pos = 0, headEnd = 0;
         bool live = false;              // `v` runs
-        KickVoice v;
+        StereoVoice v;
         float gain = 1.0f;
         int fade = 0;                   // > 0: fading out, samples left
         bool released = false;          // note-off during the head
@@ -576,10 +631,7 @@ private:
             q[kParamMode] = kModeLive;
         else
             q[kParamSustain] = 0.0f;
-        v.v.setEnvelopes(fEnvs);
-        v.v.setPunchSample(punchSample());
-        v.v.setMuted(fMuted.load(std::memory_order_relaxed));
-        v.v.start(q, midiToHz(note), fRate);
+        v.v.start(q, midiToHz(note), fRate, fEnvs, punchSample(), fMuted.load(std::memory_order_relaxed));
         if (!v.liveMode)
             v.v.release();
         else
@@ -595,7 +647,7 @@ private:
             v.kick = nullptr;
             return;
         }
-        v.v = v.kick->k.tail;
+        v.v.take(v.kick->k);
         v.kick = nullptr;
         v.live = true;
         if (v.released)
@@ -606,16 +658,18 @@ private:
         v.v.setLiveParams(fP);
     }
 
-    void render(float* const out, const uint32_t frames)
+    void render(float* const out, float* const right, const uint32_t frames)
     {
         std::fill(out, out + frames, 0.0f);
+        if (right != nullptr)
+            std::fill(right, right + frames, 0.0f);
         for (Voice& v : fVoice)
         {
             uint32_t done = 0;
             while (v.on && done < frames)
             {
                 const int n = static_cast<int>(std::min<uint32_t>(frames - done, kChunk));
-                float buf[kChunk];
+                float buf[kChunk], bufR[kChunk];
                 int got = 0;
                 while (got < n && v.on)
                 {
@@ -628,26 +682,32 @@ private:
                             continue;
                         }
                         const int m = static_cast<int>(std::min<long>(n - got, left));
-                        std::memcpy(buf + got, v.kick->k.samples.data() + v.pos, m * sizeof(float));
+                        const RenderedKick& k = v.kick->k;
+                        std::memcpy(buf + got, k.samples.data() + v.pos, m * sizeof(float));
+                        std::memcpy(bufR + got, (k.stereo() ? k.right : k.samples).data() + v.pos, m * sizeof(float));
                         v.pos += m;
                         got += m;
                     }
                     else
                     {
-                        v.v.process(buf + got, n - got);
+                        v.v.process(buf + got, bufR + got, n - got);
                         got = n;
                         if (!v.v.active())
                             v.on = false;
                     }
                 }
                 std::fill(buf + got, buf + n, 0.0f);
+                std::fill(bufR + got, bufR + n, 0.0f);
                 float* const o = out + done;
+                float* const r = right != nullptr ? right + done : nullptr;
                 if (v.fade > 0)
                 {
                     for (int i = 0; i < n; ++i)
                     {
                         const float f = v.fade > 0 ? static_cast<float>(v.fade) / fFadeLen : 0.0f;
                         o[i] += v.gain * f * buf[i];
+                        if (r != nullptr)
+                            r[i] += v.gain * f * bufR[i];
                         if (v.fade > 0)
                             --v.fade;
                     }
@@ -658,8 +718,12 @@ private:
                     }
                 }
                 else
+                {
                     for (int i = 0; i < n; ++i)
                         o[i] += v.gain * buf[i];
+                    for (int i = 0; r != nullptr && i < n; ++i)
+                        r[i] += v.gain * bufR[i];
+                }
                 done += static_cast<uint32_t>(n);
             }
             if (!v.on)

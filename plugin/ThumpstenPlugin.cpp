@@ -1,5 +1,5 @@
 /*
- * Thumpsten - DSP of the plugin: MIDI in, kicks out (KickPlayer.hpp), mono on both channels.
+ * Thumpsten - DSP of the plugin: MIDI in, kicks out (KickPlayer.hpp).
  *
  * Copyright (C) 2026 Thumpsten authors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -119,6 +119,7 @@ protected:
             break;
         case kParamSustain:
         case kParamLegato:
+        case kParamClickStereo:
             p.hints |= kParameterIsBoolean;
             break;
         }
@@ -266,8 +267,7 @@ protected:
                 continue;
             ++n;
         }
-        fPlayer.process(fEvents, static_cast<int>(n), outputs[0], frames);
-        std::memcpy(outputs[1], outputs[0], frames * sizeof(float));
+        fPlayer.process(fEvents, static_cast<int>(n), outputs[0], frames, outputs[1]);
 
         const float fall = std::exp(-static_cast<float>(frames) / (0.25f * static_cast<float>(getSampleRate())));
         fLevel = std::max(fPlayer.peak(), fLevel * fall);

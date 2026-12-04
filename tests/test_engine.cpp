@@ -1690,6 +1690,110 @@ int main()
         check(before < 2e-3 && after > 0.02, fmt("modulation turned up while held: %g before, %g after", before, after));
     }
 
+    // stereo: two voices, one for each channel
+    {
+        float p[kParamCount];
+        const auto channel = [&](const int c, const PunchSample* const s = nullptr) {
+            std::vector<float> x;
+            renderKick(p, midiToHz(29), 48000, x, true, 0, nullptr, s, 0, c);
+            return x;
+        };
+        const auto gap = [](const std::vector<float>& a, const std::vector<float>& b) {
+            double g = 0.0;
+            for (size_t i = 0; i < a.size(); ++i)
+                g = std::max(g, std::fabs(static_cast<double>(a[i]) - b[i]));
+            return g;
+        };
+        thumpstenApplyPreset(1, p);
+        p[kParamClipper] = 0.0f;
+        check(!KickVoice::stereo(p, nullptr, 0) && gap(channel(-1), channel(1)) == 0.0 && gap(channel(-1), channel(0)) == 0.0,
+              "stereo: off by default, the channels are the mono kick");
+        p[kParamWidth] = 100.0f;
+        const std::vector<float> mono = channel(0), l = channel(-1), r = channel(1);
+        std::vector<float> mean(l.size()), side(l.size());
+        double low = 0.0, all = 0.0, bass = 0.0;   // energy of the side: all of it, and below 80 Hz
+        double s1 = 0.0, m1 = 0.0;
+        for (size_t i = 0; i < l.size(); ++i)
+        {
+            mean[i] = 0.5f * (l[i] + r[i]);
+            side[i] = 0.5f * (l[i] - r[i]);
+        }
+        const double k = 1.0 - std::exp(-2.0 * M_PI * 80.0 / 48000.0);
+        double sa = 0.0, sb = 0.0, ma = 0.0, mb = 0.0;
+        for (size_t i = 0; i < l.size(); ++i)
+        {
+            sa += k * (side[i] - sa); sb += k * (sa - sb);
+            ma += k * (mean[i] - ma); mb += k * (ma - mb);
+            low += sb * sb;
+            bass += mb * mb;
+            all += static_cast<double>(side[i]) * side[i];
+            s1 += static_cast<double>(l[i]) * l[i];
+            m1 += static_cast<double>(mono[i]) * mono[i];
+        }
+        check(KickVoice::stereo(p, nullptr, 0) && gap(mean, mono) < 1e-5, fmt("width: the mean of the channels is the mono kick (%g)", gap(mean, mono)));
+        check(all > 0.01 * m1 && low < 1e-3 * bass, fmt("width: wide above, centred below (%g, %g)", all / m1, low / bass));
+        check(s1 < 1.6 * m1, fmt("width: level of a channel (%g)", s1 / m1));
+        p[kParamClipper] = 1.0f;
+        float peak = 0.0f;
+        for (const float v : channel(1))
+            peak = std::max(peak, std::fabs(v));
+        check(peak <= 1.0f, fmt("width: clipped (%g)", peak));
+
+        // the buffer and the live tail of each channel are those of renderKick
+        RenderedKick rk;
+        renderKickAndTail(p, midiToHz(29), 48000, rk);
+        std::vector<float> whole;
+        renderKick(p, midiToHz(29), 48000, whole, false, 0, nullptr, nullptr, 0, 1);
+        check(rk.stereo() && rk.right == whole && rk.samples != rk.right, "width: rendered channels");
+
+        // click: the same on both, then another noise on the right
+        thumpstenApplyPreset(0, p);
+        p[kParamClickLevel] = -6.0f;
+        p[kParamClickRoute] = kIntoOutput;
+        check(gap(channel(-1), channel(1)) == 0.0, "click: mono by default");
+        p[kParamClickStereo] = 1.0f;
+        const std::vector<float> cl = channel(-1), cr = channel(1);
+        check(KickVoice::stereo(p, nullptr, 0) && gap(cl, cr) > 0.1 && gap(cl, channel(0)) == 0.0, "click: stereo, left as before");
+        check(!KickVoice::stereo(p, nullptr, 1u << kElementClick), "click: muted, one voice");
+
+        // punch: a file whose channels differ (0.5 and -0.25 at 1 kHz, 16 bits)
+        std::vector<uint8_t> d;
+        const auto put = [&d](const uint32_t v, const int bytes) {
+            for (int i = 0; i < bytes; ++i)
+                d.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        const auto tag = [&d](const char* const s) { d.insert(d.end(), s, s + 4); };
+        const uint32_t frames = 4800;
+        tag("RIFF"); put(36 + 4 * frames, 4); tag("WAVE"); tag("fmt "); put(16, 4); put(1, 2); put(2, 2);
+        put(48000, 4); put(192000, 4); put(4, 2); put(16, 2); tag("data"); put(4 * frames, 4);
+        for (uint32_t i = 0; i < frames; ++i)
+        {
+            const double s = std::cos(2.0 * M_PI * 1000.0 * i / 48000.0);
+            put(static_cast<uint16_t>(static_cast<int16_t>(std::lround(16384.0 * s))), 2);
+            put(static_cast<uint16_t>(static_cast<int16_t>(std::lround(-8192.0 * s))), 2);
+        }
+        std::string error;
+        const PunchSamplePtr s = PunchSample::decode(PunchSample::encodeWav(d.data(), d.size(), "x.wav", error).c_str());
+        check(s && s->stereo() && s->name == "x.wav" && s->wave.size() == frames
+              && std::fabs(s->wave[0] - 1.0f) < 1e-3f && std::fabs(s->channel(1)->wave[0] + 0.5f) < 1e-3f
+              && std::fabs(s->channel(0)->wave[0] - 0.25f) < 1e-3f, "punch: stereo file, balance kept, peak 1 " + error);
+        if (s == nullptr)
+            return 1;
+        thumpstenApplyPreset(0, p);
+        p[kParamClickLevel] = kThumpstenParams[kParamClickLevel].min;
+        p[kParamClipper] = 0.0f;
+        p[kParamPunchLevel] = -6.0f;
+        p[kParamPunchRoute] = kIntoOutput;
+        check(!KickVoice::stereo(p, s.get(), 0), "punch: an unused sample is not heard");
+        p[kParamPunchWave] = kPunchSampleWave;
+        const std::vector<float> pl = channel(-1, s.get()), pr = channel(1, s.get()), pm = channel(0, s.get());
+        double balance = 0.0;
+        for (size_t i = 0; i < pl.size(); ++i)
+            balance = std::max(balance, std::fabs(0.5 * (static_cast<double>(pl[i]) + pr[i]) - pm[i]));
+        check(KickVoice::stereo(p, s.get(), 0) && gap(pl, pr) > 0.1 && balance < 1e-5,
+              fmt("punch: stereo, its mean in mono (%g)", balance));
+    }
+
     std::printf("%d checks, %d failures\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

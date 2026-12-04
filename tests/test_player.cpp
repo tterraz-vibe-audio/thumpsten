@@ -22,6 +22,8 @@
  *  9. Cache: 20 notes played, the oldest ones dropped (16 kept).
  * 11. Sample of the punch: the kick of renderKick with it, to the bit, live then from the cache; a
  *     sample given or taken away invalidates the cache; elements muted (setMuted): the same.
+ * 12. Stereo kick (Width): each channel is the kick of renderKick, to the bit, live then from the
+ *     cache; held (Live, Sustain): the same with and without the cache; mono: the same samples on both.
  * 10. process() allocates nothing (operator new counted), the worker's kicks installed included.
  */
 #include "KickPlayer.hpp"
@@ -604,6 +606,56 @@ int main()
             check(out == want, "mute: the kick of renderKick, pass " + std::to_string(pass));
             pl.serviceWorker(0.0);
         }
+    }
+
+    // 12. stereo
+    for (const bool live : { false, true })
+    {
+        thumpstenApplyPreset(1, p);
+        p[kParamWidth] = 80.0f;
+        p[kParamClickStereo] = 1.0f;
+        p[kParamMode] = live ? 1.0f : 0.0f;
+        p[kParamSustain] = live ? 1.0f : 0.0f;
+        std::vector<float> want[2], first[2];
+        for (int c = 0; c < 2; ++c)
+            renderKick(p, midiToHz(kNote), kFs, want[c], false, 0, nullptr, nullptr, 0, c == 0 ? -1 : 1);
+        KickPlayer pl;
+        pl.setRate(kFs);
+        setAll(pl, p);
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const uint32_t n = live ? 60000 : static_cast<uint32_t>(want[0].size());
+            const uint32_t half = n / 2;
+            std::vector<float> l(n), r(n);
+            KickPlayer::Event on = { 0, KickPlayer::kNoteOn, static_cast<uint8_t>(kNote), 127 };
+            KickPlayer::Event off = { 0, KickPlayer::kNoteOff, static_cast<uint8_t>(kNote), 0 };
+            pl.process(&on, 1, l.data(), half, r.data());
+            check(pl.playingFromCache() == (pass == 1 && !live), "stereo: cache, pass " + std::to_string(pass));
+            pl.process(&off, 1, l.data() + half, n - half, r.data() + half);
+            if (!live)
+                check(l == want[0] && r == want[1], "stereo: the kick of each channel, pass " + std::to_string(pass));
+            else if (pass == 0)
+            {
+                first[0] = l;
+                first[1] = r;
+                check(l != r, "stereo: held, two channels");
+            }
+            else
+                check(l == first[0] && r == first[1], "stereo: held, the same from the cache");
+            std::vector<float> end(96000);
+            pl.process(nullptr, 0, end.data(), 96000);
+            pl.serviceWorker(0.0);
+        }
+    }
+    {
+        thumpstenApplyPreset(1, p);
+        KickPlayer pl;
+        pl.setRate(kFs);
+        setAll(pl, p);
+        std::vector<float> l(4800), r(4800);
+        KickPlayer::Event on = { 0, KickPlayer::kNoteOn, static_cast<uint8_t>(kNote), 100 };
+        pl.process(&on, 1, l.data(), 4800, r.data());
+        check(l == r && pl.peak() > 0.1f, "mono kick: the same samples on both channels");
     }
 
     std::printf("%d checks, %d failures\n", gChecks, gFailures);

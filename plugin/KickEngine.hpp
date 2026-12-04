@@ -49,6 +49,8 @@
  *   stage 2, stage 3: as stage 1
  *     modulation of the tail (t, from tailStartSamples): the frequency of the peak of one stage times
  *     2^(Mod depth * sin(2 pi Mod rate t)), every 8 internal samples
+ *   stereo: two voices (setChannel) when stereo() says so, with another click noise on the right
+ *     (Click stereo), their channel of a stereo punch, and Width, just before the clipper (widen)
  *   sub, if Sub level is above its minimum: the output of stage 3 above Sub split + Sub level * the body
  *     (the oscillator and its envelope, before stage 1) below it: Linkwitz-Riley crossover, 24 dB/octave,
  *     both sides in phase (muted: the low side stays removed from the stages)
@@ -180,6 +182,12 @@ struct Biquad
     {
         const double w = 2.0 * M_PI * f / fs, c = std::cos(w), al = std::sin(w) / (2.0 * q);
         set(al, 0.0, -al, 1.0 + al, -2.0 * c, 1.0 - al);
+    }
+
+    void allPass(const double f, const double q, const double fs)
+    {
+        const double w = 2.0 * M_PI * f / fs, c = std::cos(w), al = std::sin(w) / (2.0 * q);
+        set(1.0 - al, -2.0 * c, 1.0 + al, 1.0 + al, -2.0 * c, 1.0 - al);
     }
 
     // coefficients only: keeps the state (swept filter)
@@ -484,6 +492,7 @@ public:
         setupClick();
         setupPunch();
         setupSub();
+        setupWidth();
         fOutHp = Biquad();
         fOutHp.highPass(fP[kParamOutLowCut], M_SQRT1_2, fFi);
         fGain = dbToGain(fP[kParamOutput]);
@@ -528,6 +537,19 @@ public:
     void setPunchSample(const PunchSample* const s) { fPunchSample = s; }
     // elements left out (Listening::mask), for the next start()
     void setMuted(const unsigned mask) { fMuted = mask; }
+    // a stereo kick is two voices: -1 left, 1 right (0: mono), for the next start(), with setPunchSample()
+    void setChannel(const int channel) { fChannel = channel; }
+
+    // the two channels differ
+    static bool stereo(const float* const p, const PunchSample* const punch, const unsigned muted)
+    {
+        const auto heard = [=](const int element, const int level) {
+            return !(muted & (1u << element)) && p[level] > kThumpstenParams[level].min + 1e-3f;
+        };
+        return p[kParamWidth] > 1e-3f || (p[kParamClickStereo] > 0.5f && heard(kElementClick, kParamClickLevel))
+            || (punch != nullptr && punch->stereo() && std::lround(p[kParamPunchWave]) == kPunchSampleWave
+                && heard(kElementPunch, kParamPunchLevel));
+    }
     void setBend(const double semitones) { fBendTarget = semitones; }
 
     // legato: the tail moves to noteHz (the MIDI note; Tune is added) in Portamento ms, linearly in
@@ -754,8 +776,12 @@ private:
         fClickD = std::exp(-1.0 / (tau * fFi));
         const double tone = std::min(0.45 * fFi, static_cast<double>(fP[kParamClickTone]));
         fClickLp = std::min(18000.0, 0.4 * fFi / fFactor);
-        // peak of the burst: computed once per (decay, tone, rate)
-        if (tau != fClickKeyTau || tone != fClickKeyTone || fFi != fClickKeyFi || fClickLp != fClickKeyLp)
+        fClickSeed = 0x7468756d70737465ULL;   // fixed: the same click every time
+        if (fChannel > 0 && fP[kParamClickStereo] > 0.5f)
+            fClickSeed = ~fClickSeed;
+        // peak of the burst: computed once per (decay, tone, rate, seed)
+        if (tau != fClickKeyTau || tone != fClickKeyTone || fFi != fClickKeyFi || fClickLp != fClickKeyLp
+            || fClickSeed != fClickKeySeed)
         {
             clickReset(tone);
             double peak = 0.0;
@@ -763,6 +789,7 @@ private:
                 peak = std::max(peak, std::fabs(clickSample()));
             fClickPeak = peak;
             fClickKeyTau = tau; fClickKeyTone = tone; fClickKeyFi = fFi; fClickKeyLp = fClickLp;
+            fClickKeySeed = fClickSeed;
         }
         clickReset(tone);
         fClickGain = fClickPeak > 0.0 ? dbToGain(fP[kParamClickLevel]) / fClickPeak : 0.0;
@@ -777,7 +804,7 @@ private:
         fClickLp1.lowPass(fClickLp, 0.54119610014619698, fFi);
         fClickLp2 = Biquad();
         fClickLp2.lowPass(fClickLp, 1.3065629648763766, fFi);
-        fRng = 0x7468756d70737465ULL;   // fixed seed: the same click every time
+        fRng = fClickSeed;
         fClickE = 1.0;
     }
 
@@ -803,8 +830,37 @@ private:
              + fSubGain * fSubLow[1].process(fSubLow[0].process(body));
     }
 
+    void setupWidth()
+    {
+        fSide = fP[kParamWidth] > 1e-3f ? -fChannel * M_SQRT1_2 * 0.01 * fP[kParamWidth] : 0.0;
+        if (fSide == 0.0)
+            return;
+        for (Biquad& b : fSideHigh)
+        {
+            b = Biquad();
+            b.highPass(fP[kParamWidthAbove], M_SQRT1_2, fFi);
+        }
+        for (int k = 0; k < kSpread; ++k)   // two turns of phase per octave
+        {
+            fSideSpread[k] = Biquad();
+            fSideSpread[k].allPass(200.0 * std::exp2(0.5 * (k + 0.5)), 2.0, fFi);
+        }
+    }
+
+    // Width: the highs with their phase spread, added on the left, subtracted on the right (the sum of the
+    // channels is the mono kick, before the clipper)
+    THUMPSTEN_NOINLINE double widen(const double x)
+    {
+        double s = fSideHigh[1].process(fSideHigh[0].process(x));
+        for (Biquad& b : fSideSpread)
+            s = b.process(s);
+        return x + fSide * s;
+    }
+
     void setupPunch()
     {
+        if (fPunchSample != nullptr)
+            fPunchSample = fPunchSample->channel(fChannel);
         fPunchOn = fP[kParamPunchLevel] > kThumpstenParams[kParamPunchLevel].min + 1e-3f;
         fPunchWav = std::lround(fP[kParamPunchWave]) == kPunchSampleWave;
         if (fPunchWav && fPunchSample == nullptr)
@@ -1037,6 +1093,8 @@ private:
             x += fGain * click;
         if (punchNow && fPunchRoute == kIntoClipper)
             x += fGain * punch;
+        if (fSide != 0.0)
+            x = widen(x);
         if (fClipHard)
             x = std::max(-1.0, std::min(1.0, x));
         else if (fClip)
@@ -1094,7 +1152,12 @@ private:
     double fClickLp = 0;
     double fClickKeyTau = -1, fClickKeyTone = -1, fClickKeyFi = -1, fClickKeyLp = -1;
     Biquad fClickBp, fClickLp1, fClickLp2;
-    uint64_t fRng = 0;
+    uint64_t fRng = 0, fClickSeed = 0, fClickKeySeed = 0;
+
+    static const int kSpread = 12;
+    int fChannel = 0;
+    double fSide = 0;   // gain of the side signal, signed; 0: none
+    Biquad fSideHigh[2], fSideSpread[kSpread];
 
     bool fSubOn = false;
     double fSubGain = 0;
@@ -1127,13 +1190,15 @@ private:
 // Rendered mode: the whole kick, note-off ignored, until the voice ends (Length + latency + 2
 // samples).  compensate: drop the latency (display, WAV export: the kick starts at sample 0);
 // otherwise the samples are those of a live voice from its start, latency included (what the
-// plugin replays).
+// plugin replays).  channel: see KickVoice::setChannel (0: the kick in mono).
 static inline void renderKick(const float* const p, const double noteHz, const double fs,
                               std::vector<float>& out, const bool compensate, const unsigned factor = 0,
                               const KickEnvelopes* const env = nullptr,
-                              const PunchSample* const punch = nullptr, const unsigned muted = 0)
+                              const PunchSample* const punch = nullptr, const unsigned muted = 0,
+                              const int channel = 0)
 {
     KickVoice v;
+    v.setChannel(channel);
     v.setPunchSample(punch);
     v.setMuted(muted);
     if (env != nullptr)
@@ -1153,11 +1218,14 @@ static inline void renderKick(const float* const p, const double noteHz, const d
 // Live mode: the same samples as renderKick (compensate false), the position where the live tail
 // takes over and the voice at that position (gate open; Sustain as in p).  The plugin replays
 // samples[0, tailStart), then copies `tail`, calls release() if the key is already up, and runs it.
+// Stereo kick (KickVoice::stereo): the same for the right channel; otherwise `right` is empty.
 struct RenderedKick
 {
-    std::vector<float> samples;
+    std::vector<float> samples, right;
     long tailStart = 0;
-    KickVoice tail;
+    KickVoice tail, tailRight;
+
+    bool stereo() const { return !right.empty(); }
 };
 
 static inline void renderKickAndTail(const float* const p, const double noteHz, const double fs,
@@ -1168,20 +1236,26 @@ static inline void renderKickAndTail(const float* const p, const double noteHz, 
     float q[kParamCount];
     std::memcpy(q, p, sizeof(q));
     q[kParamMode] = kModeLive;
-    KickVoice v;
-    v.setPunchSample(punch);
-    v.setMuted(muted);
-    if (env != nullptr)
-        v.setEnvelopes(*env);
-    v.start(q, noteHz, fs, factor);
-    r.samples.assign(KickVoice::lengthSamples(p, fs, v.factor()) + v.latency() + 2, 0.0f);
-    // a Length shorter than the head: the whole kick is in the buffer (the tail never plays)
-    r.tailStart = std::min(KickVoice::tailStartSamples(q, noteHz, fs, v.factor()),
-                           static_cast<long>(r.samples.size()));
-    v.process(r.samples.data(), r.tailStart);
-    r.tail = v;
-    v.release();   // before the end of Hold: the kick without sustain
-    v.process(r.samples.data() + r.tailStart, static_cast<long>(r.samples.size()) - r.tailStart);
+    const bool stereo = KickVoice::stereo(p, punch, muted);
+    r.right.clear();
+    for (int c = 0; c < (stereo ? 2 : 1); ++c)
+    {
+        std::vector<float>& x = c == 0 ? r.samples : r.right;
+        KickVoice v;
+        v.setChannel(stereo ? 2 * c - 1 : 0);
+        v.setPunchSample(punch);
+        v.setMuted(muted);
+        if (env != nullptr)
+            v.setEnvelopes(*env);
+        v.start(q, noteHz, fs, factor);
+        x.assign(KickVoice::lengthSamples(p, fs, v.factor()) + v.latency() + 2, 0.0f);
+        // a Length shorter than the head: the whole kick is in the buffer (the tail never plays)
+        r.tailStart = std::min(KickVoice::tailStartSamples(q, noteHz, fs, v.factor()), static_cast<long>(x.size()));
+        v.process(x.data(), r.tailStart);
+        (c == 0 ? r.tail : r.tailRight) = v;
+        v.release();   // before the end of Hold: the kick without sustain
+        v.process(x.data() + r.tailStart, static_cast<long>(x.size()) - r.tailStart);
+    }
 }
 
 } // namespace thumpsten

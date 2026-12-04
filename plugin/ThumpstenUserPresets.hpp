@@ -235,7 +235,7 @@ static inline bool load(const std::string& name, float values[kParamCount],
         *envelope = thumpsten::KickEnvelopes();
     if (punch != nullptr)
         punch->clear();
-    std::vector<char> buffer(65536);   // the sample of the punch: up to about 40 000 characters
+    std::vector<char> buffer(131072);   // the sample of the punch: up to about 80 000 characters
     char* const line = buffer.data();
     while (std::fgets(line, static_cast<int>(buffer.size()), f) != nullptr)
     {

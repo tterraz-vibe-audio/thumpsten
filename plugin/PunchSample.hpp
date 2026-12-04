@@ -4,13 +4,14 @@
  * Copyright (C) 2026 Thumpsten authors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The interface reads a WAV file (PCM 8 to 32 bits, float 32 or 64 bits; any channels, averaged)
+ * The interface reads a WAV file (PCM 8 to 32 bits, float 32 or 64 bits; one or two channels; more: averaged)
  * and keeps the start of it, what a punch needs, as a text: the state "punch" of the plugin,
  * saved with the project, and a line of the presets of the user (no path: nothing to lose):
- *   "PWAV1 <rate> <base64 of the 16-bit samples, little endian>[ <file name>]".
+ *   "PWAV1 <rate> <base64 of the 16-bit samples, little endian>[ <file name>]", or PWAV2: stereo,
+ *   left and right interleaved (a file whose two channels are the same is mono).
  * encodeWav(): the silence before the onset (-50 dB below the peak) dropped, kMaxSeconds kept
  * (faded out over the last 10 ms if the file is longer), brought to 48 kHz or less, peak at full
- * scale.  At most kMaxSeconds x 48000 samples: a text below 40 kB.
+ * scale.  At most kMaxSeconds x 48000 samples: a text below 40 kB (stereo: 80 kB).
  * decode(): the PunchSample played by the voice: a table at kOversampling times the rate (windowed
  * sinc), read by cubic interpolation at the internal rate of the engine, whatever it is.
  * The object does not change once made; the voices keep a plain pointer to it (they are copied
@@ -37,7 +38,14 @@ public:
     std::string text;          // as given to decode()
     std::string name;          // file name, for the display only
     double rate = 0.0;         // of `wave`, Hz
-    std::vector<float> wave;   // the samples kept, peak 1
+    std::vector<float> wave;   // the samples kept, peak 1 (stereo: the left ones, peak of both 1)
+
+    bool stereo() const { return fRight != nullptr; }
+    // what a channel plays: -1 left, 1 right, 0 both in mono
+    const PunchSample* channel(const int c) const
+    {
+        return !stereo() || c < 0 ? this : c > 0 ? fRight.get() : fMean.get();
+    }
 
     double seconds() const { return wave.size() / rate; }
     double tableRate() const { return rate * kOversampling; }
@@ -60,41 +68,42 @@ public:
     static std::string encodeWav(const uint8_t* const data, const size_t size, const std::string& path,
                                  std::string& error)
     {
-        std::vector<double> x;
+        std::vector<double> x[2];   // the second one empty: mono
         double fs = 0.0;
-        error = parseWav(data, size, x, fs);
+        error = parseWav(data, size, x[0], x[1], fs);
         if (!error.empty())
             return std::string();
-        double peak = 0.0;
-        for (const double v : x)
-            peak = std::max(peak, std::fabs(v));
+        const int channels = x[1].empty() ? 1 : 2;
+        double peak = peakOf(x);
         if (!(peak > 1e-6))
         {
             error = "silent file";
             return std::string();
         }
         size_t first = 0;
-        while (std::fabs(x[first]) < 3.1622776601683795e-3 * peak)
+        while (std::max(std::fabs(x[0][first]), channels > 1 ? std::fabs(x[1][first]) : 0.0) < 3.1622776601683795e-3 * peak)
             ++first;
-        x.erase(x.begin(), x.begin() + static_cast<long>(first));
 
         const int down = std::max(1, static_cast<int>(std::ceil(fs / 48000.0 - 1e-9)));
         const double rate = fs / down;
         const size_t most = static_cast<size_t>(std::floor(kMaxSeconds * rate));
-        const bool cut = x.size() > most * down;
-        if (down > 1)
-            x = decimate(x, down, most);
-        if (x.size() > most)
-            x.resize(most);
-        if (cut)
+        for (int c = 0; c < channels; ++c)
         {
-            const size_t fade = std::min(x.size(), static_cast<size_t>(0.01 * rate));
-            for (size_t i = 0; i < fade; ++i)
-                x[x.size() - 1 - i] *= 0.5 - 0.5 * std::cos(kPi * i / fade);
+            std::vector<double>& y = x[c];
+            y.erase(y.begin(), y.begin() + static_cast<long>(first));
+            const bool cut = y.size() > most * down;
+            if (down > 1)
+                y = decimate(y, down, most);
+            if (y.size() > most)
+                y.resize(most);
+            if (cut)
+            {
+                const size_t fade = std::min(y.size(), static_cast<size_t>(0.01 * rate));
+                for (size_t i = 0; i < fade; ++i)
+                    y[y.size() - 1 - i] *= 0.5 - 0.5 * std::cos(kPi * i / fade);
+            }
         }
-        peak = 0.0;
-        for (const double v : x)
-            peak = std::max(peak, std::fabs(v));
+        peak = peakOf(x);
         if (!(peak > 0.0))
         {
             error = "silent file";
@@ -102,14 +111,15 @@ public:
         }
 
         std::vector<uint8_t> bytes;
-        bytes.reserve(2 * x.size());
-        for (const double v : x)
-        {
-            const uint16_t s = static_cast<uint16_t>(static_cast<int16_t>(std::lround(32767.0 * v / peak)));
-            bytes.push_back(static_cast<uint8_t>(s & 0xFF));
-            bytes.push_back(static_cast<uint8_t>(s >> 8));
-        }
-        std::string s = "PWAV1 " + std::to_string(std::lround(rate)) + " " + toBase64(bytes);
+        bytes.reserve(2 * channels * x[0].size());
+        for (size_t i = 0; i < x[0].size(); ++i)
+            for (int c = 0; c < channels; ++c)
+            {
+                const uint16_t s = static_cast<uint16_t>(static_cast<int16_t>(std::lround(32767.0 * x[c][i] / peak)));
+                bytes.push_back(static_cast<uint8_t>(s & 0xFF));
+                bytes.push_back(static_cast<uint8_t>(s >> 8));
+            }
+        std::string s = (channels > 1 ? "PWAV2 " : "PWAV1 ") + std::to_string(std::lround(rate)) + " " + toBase64(bytes);
         const std::string n = baseName(path);
         return n.empty() ? s : s + " " + n;
     }
@@ -117,8 +127,9 @@ public:
     // text of the state -> sample; nullptr: empty or not valid (no sample)
     static std::shared_ptr<const PunchSample> decode(const char* const text)
     {
-        if (text == nullptr || std::strncmp(text, "PWAV1 ", 6) != 0)
+        if (text == nullptr || (std::strncmp(text, "PWAV1 ", 6) != 0 && std::strncmp(text, "PWAV2 ", 6) != 0))
             return nullptr;
+        const size_t channels = text[4] == '2' ? 2 : 1;
         const char* c = text + 6;
         long rate = 0;
         for (; *c >= '0' && *c <= '9' && rate < 1000000; ++c)
@@ -144,17 +155,34 @@ public:
                 bytes.push_back(static_cast<uint8_t>(acc >> bits));
             }
         }
-        const size_t n = bytes.size() / 2;
+        const size_t n = bytes.size() / (2 * channels);
         if (n == 0 || n > static_cast<size_t>(kMaxSeconds * 48000.0))
             return nullptr;
         const std::shared_ptr<PunchSample> s = std::make_shared<PunchSample>();
         s->text = text;
         s->name = *c == ' ' ? c + 1 : "";
         s->rate = static_cast<double>(rate);
-        s->wave.resize(n);
-        for (size_t i = 0; i < n; ++i)
-            s->wave[i] = static_cast<float>(
+        std::vector<float> x(n * channels);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = static_cast<float>(
                 static_cast<int16_t>(static_cast<uint16_t>(bytes[2 * i] | (bytes[2 * i + 1] << 8))) / 32767.0);
+        if (channels == 1)
+            s->wave.swap(x);
+        else
+        {
+            const std::shared_ptr<PunchSample> right = std::make_shared<PunchSample>(), mean = std::make_shared<PunchSample>();
+            right->rate = mean->rate = s->rate;
+            for (size_t i = 0; i < n; ++i)
+            {
+                s->wave.push_back(x[2 * i]);
+                right->wave.push_back(x[2 * i + 1]);
+                mean->wave.push_back(0.5f * (x[2 * i] + x[2 * i + 1]));
+            }
+            right->makeTable();
+            mean->makeTable();
+            s->fRight = right;
+            s->fMean = mean;
+        }
         s->makeTable();
         return s;
     }
@@ -165,7 +193,17 @@ private:
     static const long kMinRate = 4000;
     static constexpr double kPi = 3.14159265358979323846;
 
+    std::shared_ptr<const PunchSample> fRight, fMean;   // stereo only
     std::vector<float> fTable;   // one 0, the samples at tableRate(), then zeros
+
+    static double peakOf(const std::vector<double> (&x)[2])
+    {
+        double peak = 0.0;
+        for (const std::vector<double>& c : x)
+            for (const double v : c)
+                peak = std::max(peak, std::fabs(v));
+        return peak;
+    }
 
     // Kaiser window (beta 9), |x| <= 1
     static double window(const double x)
@@ -246,8 +284,10 @@ private:
 
     static unsigned u16(const uint8_t* const p) { return p[0] | (p[1] << 8); }
 
-    // mean of the channels, the first 20 s; returns the reason of a failure, or an empty text
-    static std::string parseWav(const uint8_t* const d, const size_t size, std::vector<double>& x, double& fs)
+    // the first 20 s: the left channel, or the mean of the channels if there are not two different ones
+    // (right is then empty); returns the reason of a failure, or an empty text
+    static std::string parseWav(const uint8_t* const d, const size_t size, std::vector<double>& x,
+                                std::vector<double>& right, double& fs)
     {
         if (size < 12 || std::memcmp(d, "RIFF", 4) != 0 || std::memcmp(d + 8, "WAVE", 4) != 0)
             return "not a WAV file";
@@ -294,6 +334,20 @@ private:
             for (unsigned c = 0; c < channels; ++c)
                 sum += sampleValue(data + i * align + c * width, real, bits);
             x[i] = sum / channels;
+        }
+        if (channels == 2)
+        {
+            std::vector<double> l(frames), r(frames);
+            for (size_t i = 0; i < frames; ++i)
+            {
+                l[i] = sampleValue(data + i * align, real, bits);
+                r[i] = sampleValue(data + i * align + width, real, bits);
+            }
+            if (l != r)
+            {
+                x.swap(l);
+                right.swap(r);
+            }
         }
         return std::string();
     }

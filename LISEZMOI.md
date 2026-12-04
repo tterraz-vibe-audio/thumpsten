@@ -34,24 +34,24 @@ manuels, README).
   suréchantillonnée lue par le moteur ; en-tête du fichier).
 - `plugin/UserEnvelope.hpp` : les enveloppes dessinées par l'utilisateur (volume de la sortie,
   dry/wet des étages ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
-- `tests/test_engine.cpp` : 636 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `tests/test_engine.cpp` : 648 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
-  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 64
+  `Instrument|Drum`, sortie stéréo = le même kick sur les deux canaux, sauf kick stéréo, latence déclarée, 67
   paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie).
 - `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
   l'utilisateur, dossier `presets/` à côté), repris de Noise Padifier ; `tests/test_prefs.cpp`,
   `tests/test_user_presets.cpp`.
-- `tests/test_player.cpp` : 79 vérifications du lecteur (liste en tête ; aucune allocation dans
+- `tests/test_player.cpp` : 88 vérifications du lecteur (liste en tête ; aucune allocation dans
   `process()`, `operator new` compté).
 - `tools/clap_host.cpp` → `build/clap_host` : hôte CLAP minimal (notes, réglages datés, WAV) ;
   `tools/check_plugin.py` : le greffon Linux joue le kick de `render` (à 1e-6), lancé par
   `build.sh` ; `tools/validate_vst3.sh` : validateur VST3 de Steinberg (SDK déjà dans
   `../noise_padifier_vst3/build/vst3val`).
-- `tools/render.cpp` → `build/render` : kick en WAV (flottant 32 bits, mono).
+- `tools/render.cpp` → `build/render` : kick en WAV (flottant 32 bits, stéréo si le kick l'est).
   `render -l` liste paramètres et préréglages ; `render -p Raw -n 31 drive1=30 kick.wav` ;
   mode Live tel que le joue le greffon : `-s 900` (Sustain, touche tenue 900 ms), `-b 12@500`
   (Bend de +12 demi-tons à partir de 500 ms), `-g 36@700` (legato vers la note 36 à 700 ms),
@@ -240,7 +240,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   min/max remplie, hauteur de l'oscillateur en échelle log, fin de Hold en pointillé, début de la
   queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, PLAY
   (envoie la note au greffon tant que le bouton est tenu, `sendNote`), EXPORT WAV (boîte
-  d'enregistrement de DPF ; flottant 32 bits, mono, fréquence de l'hôte, latence retirée ; nom
+  d'enregistrement de DPF ; flottant 32 bits, stéréo si le kick l'est, fréquence de l'hôte, latence retirée ; nom
   proposé « Thumpsten <préréglage> <note>.wav »).
 - Le kick affiché est calculé par l'interface avec le moteur (`renderKick`, mêmes échantillons),
   au plus toutes les 60 ms pendant qu'un réglage bouge. Boutons sans effet grisés (étage OFF,
@@ -303,7 +303,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 ## Pour reprendre
 - **Version 1.1.0 en cours, non publiée** (2026-12-04) : **punch tiré d'un fichier WAV** (K-D2, demande de
   l'utilisateur), troisième forme de PUNCH (SINE | TRI | WAV ; `punch_wave` = 2). 0,3 s gardées à partir
-  du premier son (-50 dB), mono, 48 kHz et 16 bits au plus, crête à LEVEL ; le contenu (pas le chemin) est
+  du premier son (-50 dB), mono ou stéréo (`PWAV2`), 48 kHz et 16 bits au plus, crête à LEVEL ; le contenu (pas le chemin) est
   enregistré : état DPF `punch` (< 40 ko), ligne `punch=` des préréglages de l'utilisateur, jeu A/B
   inactif (`;punch=`), seulement si la forme est WAV. Un préréglage dont la forme n'est pas WAV laisse
   l'échantillon chargé. LEVEL, DECAY (maximum : aucun déclin), TONE et le point d'insertion agissent ; START, END, TIME
@@ -346,7 +346,14 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   des traitements et hors de PLAY : elle agit aussi en RENDERED (remarque de l'utilisateur).
 - `-ffast-math` : toucher à `internalSample()` change parfois l'arrondi de 23 échantillons sur 9 millions
   (écart 3e-18) ; un code nouveau va dans une fonction `THUMPSTEN_NOINLINE` appelée sous condition.
-- Tests 636 + 79, validateur 47/47 Linux et Windows.
+- **Stéréo** (même jour, demande de l'utilisateur) : `width` et `width_above` (médiums et aigus décalés en phase par des
+  passe-tout, ajoutés à gauche, retirés à droite, avant l'écrêteur : somme mono conservée, grave au centre), `click_stereo`
+  (autre graine à droite), échantillon de punch stéréo (`PWAV2`, un objet par canal : `PunchSample::channel`). Tout
+  passe par deux voix (`KickVoice::setChannel`, `KickVoice::stereo`, `StereoVoice` dans `KickPlayer.hpp`), donc la distorsion
+  est stéréo aussi ; une seule voix sinon (kicks d'avant identiques au bit). Coût : 2,7 fois le calcul d'un kick. L'affichage
+  reste en mono. Coupé dans tous les préréglages. La signature de `PunchSample::at()` ne change pas : elle décale
+  l'arrondi de `-ffast-math`.
+- Tests 648 + 88, validateur 47/47 Linux et Windows.
 - **Kicks de référence** (2026-12-04 ; `../Hardstyle Kick 1 D2.wav`, `../Hardstyle Kick 8.wav`, jamais publiés) :
   G1 et C2, note atteinte en 140 et 200 ms, plein niveau jusqu'à 400 et 500 ms, -6 dBFS RMS (Euphoric -2),
   queue presque sinusoïdale plus une couche saturée de 300 à 1500 Hz. Réglages cherchés par optimisation

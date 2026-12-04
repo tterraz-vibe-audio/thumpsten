@@ -171,7 +171,7 @@ the other settings are greyed out.
 \item \ctl{NOTE}: the note of the display, of \ctl{PLAY} and of \ctl{EXPORT WAV} (click left or
   right, or the wheel: one semitone). In the music program, the MIDI note played is what counts.
 \item \ctl{PLAY}: plays \ctl{NOTE} while the button is held.
-\item \ctl{EXPORT WAV}: writes the kick at \ctl{NOTE} to a WAV file (32-bit float, mono, rate of
+\item \ctl{EXPORT WAV}: writes the kick at \ctl{NOTE} to a WAV file (32-bit float, stereo if the kick is, rate of
   the host, latency removed).
 \end{itemize}
 
@@ -278,7 +278,7 @@ default and in every factory preset (figure~\ref{fig:punch}). The selector choos
 \paragraph{WAV.} The punch is the start of a sound file (a ``tok'', or a whole kick whose attack
 you want) instead of the oscillator. Click \ctl{WAV} to choose the file; its waveform takes the place
 of \ctl{START} and \ctl{END}, and a click on it loads another one. The first 0.3\,s are kept, from the
-first sound on, in mono, with their peak at \ctl{LEVEL}; they are saved in the project and in your
+first sound on, in stereo if the file is, with their peak at \ctl{LEVEL}; they are saved in the project and in your
 presets: the file itself is no longer needed. \ctl{DECAY} shortens the sample (at its maximum, it
 plays as recorded), \ctl{TONE} softens it; \ctl{SHIFT} ($\pm100$\,ms, in the place of \ctl{TIME}) moves it
 against the kick: to the left, its start is cut; to the right, it comes later. Its pitch does not follow the note.
@@ -300,6 +300,7 @@ Knob & Range & Default & Role \\ \midrule
 \ctl{DECAY} & 0.2 -- 20\,ms & 2\,ms & time constant: short, a tick; long, a burst \\
 \ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre of the band-pass: low, a thud; high, a tick \\
 \ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & where the click enters the chain (as \ctl{PUNCH}) \\
+\ctl{STEREO} & off | on & off & another noise on the right: a wide click \\
 \bottomrule
 \end{tabularx}
 
@@ -399,6 +400,8 @@ distorted by the next stages, it gives the screech of raw kicks.
 Knob & Range & Default & Role \\ \midrule
 \ctl{LOW CUT} & 10 -- 200\,Hz & 25\,Hz & high-pass 12\dB/octave: rumble and DC \\
 \ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain before the clipper \\
+\ctl{WIDTH} & 0 -- 100\,\% & off & stereo width of the mids and highs; 0: off \\
+\ctl{ABOVE} & 100 -- 2000\,Hz & 300\,Hz & \ctl{WIDTH} acts above this frequency \\
 \ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & clipper to 0\dBFS \\ \bottomrule
 \end{tabularx}
 
@@ -408,6 +411,13 @@ it is linear up to 0\dBFS, then flat: louder and harsher. Without it, the level
 may go over 0\dBFS. The volume envelope drawn on the kick acts just before the clipper.
 \ctl{LEVEL} shows the peak at the output of the plugin. The MIDI velocity sets
 the level of the kick (127: full level, linear in amplitude).
+
+\paragraph{Stereo.} \ctl{WIDTH} spreads the sound above \ctl{ABOVE} between left and right, and leaves
+the lows in the centre. In mono, the kick sounds as without it, apart from the clipper, which acts on each
+channel; each channel is up to 2\dB louder above \ctl{ABOVE}. A stereo \ctl{PUNCH} sample and a
+\ctl{STEREO} click go through the stages each on their channel, so the distortion is stereo too. A stereo kick
+computes two kicks: in Live mode, and while the kicks are rendered, about twice the CPU or more. The
+display shows the kick in mono.
 
 \subsection{PLAY: the way of playing}\label{sec:modes}
 
@@ -599,7 +609,8 @@ rate of the host (overshoot of the filters only).
     (\texttt{\$XDG\_CONFIG\_HOME} instead of \texttt{\textasciitilde/.config} if it is set);
   \end{itemize}
   your presets in the \texttt{presets} folder next to it.
-\item Stereo output: the mono kick on both channels.
+\item Stereo output: the same kick on both channels, unless \ctl{WIDTH}, a \ctl{STEREO} click or a stereo
+  punch sample is used.
 \end{itemize}
 
 % ==============================================================================================

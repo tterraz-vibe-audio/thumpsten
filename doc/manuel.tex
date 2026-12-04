@@ -176,7 +176,7 @@ boutons sans effet avec les autres réglages sont grisés.
   droite, ou molette : un demi-ton). Dans le logiciel de musique, c'est la note MIDI jouée qui
   compte.
 \item \ctl{PLAY} : joue \ctl{NOTE} tant que le bouton est tenu.
-\item \ctl{EXPORT WAV} : écrit le kick à \ctl{NOTE} dans un fichier WAV (flottant 32 bits, mono,
+\item \ctl{EXPORT WAV} : écrit le kick à \ctl{NOTE} dans un fichier WAV (flottant 32 bits, stéréo si le kick l'est,
   fréquence de l'hôte, latence retirée).
 \end{itemize}
 
@@ -287,7 +287,7 @@ il entre :
 \paragraph{WAV.} Le punch est le début d'un fichier son (un « tok », ou un kick entier dont on veut
 l'attaque) à la place de l'oscillateur. Cliquez sur \ctl{WAV} pour choisir le fichier ; sa forme
 d'onde prend la place de \ctl{START} et \ctl{END}, un clic dessus en charge un autre. Les 0,3 premières
-secondes sont gardées, à partir du premier son, en mono, leur crête à \ctl{LEVEL} ; elles sont
+secondes sont gardées, à partir du premier son, en stéréo si le fichier l'est, leur crête à \ctl{LEVEL} ; elles sont
 enregistrées dans le projet et dans vos préréglages : le fichier lui-même n'est plus nécessaire.
 \ctl{DECAY} raccourcit l'échantillon (au maximum, il est joué tel quel), \ctl{TONE} l'adoucit ;
 \ctl{SHIFT} ($\pm100$\,ms, à la place de \ctl{TIME}) le décale par rapport au kick :
@@ -310,6 +310,7 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{DECAY} & 0,2 -- 20\,ms & 2\,ms & constante de temps : court, un « tic » ; long, un souffle \\
 \ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre du passe-bande : bas, un choc ; haut, un tic \\
 \ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & endroit où le clic entre dans la chaîne (comme \ctl{PUNCH}) \\
+\ctl{STEREO} & coupé | actif & coupé & un autre bruit à droite : un clic large \\
 \bottomrule
 \end{tabularx}
 
@@ -410,6 +411,8 @@ Entre les étages~1 et~2, une cloche résonante dont la fréquence tombe de \ctl
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{LOW CUT} & 10 -- 200\,Hz & 25\,Hz & passe-haut 12\dB/octave : grondement et continu \\
 \ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain avant l'écrêteur \\
+\ctl{WIDTH} & 0 -- 100\,\% & coupé & largeur stéréo des médiums et des aigus ; 0 : coupée \\
+\ctl{ABOVE} & 100 -- 2000\,Hz & 300\,Hz & \ctl{WIDTH} agit au-dessus de cette fréquence \\
 \ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & écrêteur à 0\dBFS \\ \bottomrule
 \end{tabularx}
 
@@ -419,6 +422,13 @@ En \ctl{SOFT}, l'écrêteur est linéaire jusqu'à $-3$\dBFS puis arrondit les c
 niveau peut dépasser 0\dBFS. L'enveloppe de volume dessinée sur le kick agit juste avant
 l'écrêteur. \ctl{LEVEL} montre la crête de la sortie du greffon. La vélocité MIDI
 règle le niveau du kick (127 : plein niveau, linéaire en amplitude).
+
+\paragraph{Stéréo.} \ctl{WIDTH} répartit entre la gauche et la droite ce qui dépasse \ctl{ABOVE} et laisse le
+grave au centre. En mono, le kick sonne comme sans elle, à l'écrêteur près, qui agit sur chaque canal ;
+chaque canal gagne jusqu'à 2\dB au-dessus de \ctl{ABOVE}. Un échantillon \ctl{PUNCH} stéréo et un clic
+\ctl{STEREO} traversent les étages chacun sur son canal : la distorsion est stéréo elle aussi. Un kick stéréo
+calcule deux kicks : en mode Live, et pendant le calcul des kicks, le double de CPU ou un peu plus. L'affichage
+montre le kick en mono.
 
 \subsection{PLAY : la façon de jouer}\label{sec:modes}
 
@@ -615,7 +625,8 @@ filtres seulement).
     (\texttt{\$XDG\_CONFIG\_HOME} à la place de \texttt{\textasciitilde/.config} s'il est défini) ;
   \end{itemize}
   vos préréglages dans le dossier \texttt{presets} à côté.
-\item Sortie stéréo : le kick mono sur les deux canaux.
+\item Sortie stéréo : le même kick sur les deux canaux, sauf avec \ctl{WIDTH}, un clic \ctl{STEREO} ou un
+  échantillon de punch stéréo.
 \end{itemize}
 
 % ==============================================================================================

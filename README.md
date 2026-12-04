@@ -26,6 +26,8 @@ and a noise **click**.
 - **Sub**: below **Split**, the body without distortion, for a clean low end under a hard drive.
 - **Modulation** of the tail: the peak frequency of a stage goes up and down, for long or held tails.
 - **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
+- **Stereo**: **Width** of the mids and highs (the lows stay centred, and the mono sum too), a stereo click, stereo
+  punch samples.
 - **Mute, solo, bypass** of each part of the kick, to listen to it or export it alone.
 - **Rendered** mode: each kick computed once and replayed (almost no CPU; the kicks of the last 16
   notes are cached). **Live** mode: the head is replayed, the tail runs live: **Sustain** (the tail

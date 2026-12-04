@@ -13,7 +13,7 @@
  *   middle: the chain, 5 STAGE 1 -> 6 SWEEP -> 7 STAGE 2 -> 8 STAGE 3 -> 9 OUTPUT;
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
  *           60 ms while a setting moves), the spectrum of its tail, NOTE, PLAY (sends the note to
- *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, mono); the
+ *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, stereo if the kick is); the
  *           envelopes drawn on the kick (UserEnvelope.hpp; OUT volume of the output, S1-S3
  *           dry/wet of the stages, chosen at the left, the others drawn thin): drag a point,
  *           drag the small diamond of a segment for its tension, double-click to add a point,
@@ -164,6 +164,7 @@ static const Rect kEnvSel    = { 24, 742, 48, 59 };      // envelope edited: OUT
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
 static const float kRow2a = 452.0f, kRow2b = 550.0f;     // middle sections
 static const float kRowPa = 168.0f, kRowPb = 266.0f;     // PUNCH: under its selectors
+static const float kRowOa = 398.0f, kRowOb = 482.0f;     // OUTPUT
 
 // segmented selector of the shape of a stage, under its title
 static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStage[s].w - 28, 24 }; }
@@ -171,13 +172,14 @@ static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStag
 static const Rect kPunchWave  = { 444, 98, 94, 22 };    // SINE | TRI | WAV
 static const Rect kPunchRoute = { 544, 98, 132, 22 };   // S1 | S2 | S3 | OUT | CLIP
 static const Rect kClickRoute = { 714, 98, 142, 22 };
+static const Rect kClickStereo = { 788, 254, 74, 24 };
 static const Rect kPunchFile  = { 520, 134, 156, 72 };  // wave WAV: the sample, instead of START and END
 static const Rect kMode    = { 1172, 104, 134, 26 };     // RENDERED | LIVE
 static const Rect kSustain = { 1312, 104, 82, 26 };
 static const Rect kLegato  = { 1400, 104, 78, 26 };
 static const Rect kModTarget = { 1030, 98, 108, 22 };  // S1 | S2 | S3
-static const Rect kClipper = { 1330, 530, 140, 24 };    // OFF | SOFT | HARD
-static const float kMeterX = 1330.0f, kMeterY = 586.0f, kMeterW = 108.0f, kMeterH = 9.0f;
+static const Rect kClipper = { 1362, 544, 116, 22 };    // OFF | SOFT | HARD
+static const float kMeterX = 1330.0f, kMeterY = 593.0f, kMeterW = 108.0f, kMeterH = 9.0f;
 
 static const Rect kPreset  = { 790, 16, 230, 26 };     // drop-down box; the list opens below it
 static const Rect kAB      = { 1028, 17, 50, 24 };     // A | B
@@ -293,14 +295,19 @@ static const KnobDef kKnobs[] = {
       "Peak level of the click, a short noise burst; minimum: off." },
     { kParamClickDecay, 825.0f, kRowPa, 20.0f, "DECAY",
       "Decay time constant of the click: short, a tick; long, a burst of noise." },
-    { kParamClickTone, 785.0f, kRowPb, 20.0f, "TONE",
+    { kParamClickTone, 745.0f, kRowPb, 20.0f, "TONE",
       "Centre of the band-pass of the click: low, a thud; high, a tick." },
     // 9 OUTPUT
-    { kParamOutLowCut, 1355.0f, kRow2a, 20.0f, "LOW CUT",
+    { kParamOutLowCut, 1355.0f, kRowOa, 18.0f, "LOW CUT",
       "High-pass at the output (12 dB/octave): removes the sub rumble and the DC of the asymmetric "
       "shaper." },
-    { kParamOutput, 1445.0f, kRow2a, 20.0f, "OUTPUT",
+    { kParamOutput, 1445.0f, kRowOa, 18.0f, "OUTPUT",
       "Gain before the clipper. With CLIPPER on, the peaks above -3 dBFS are rounded to 0 dBFS." },
+    { kParamWidth, 1355.0f, kRowOb, 18.0f, "WIDTH",
+      "Stereo: spreads the mids and highs between left and right, before the clipper. The lows stay in the "
+      "centre; in mono, the kick sounds as without it. 0: off." },
+    { kParamWidthAbove, 1445.0f, kRowOb, 18.0f, "ABOVE",
+      "WIDTH spreads the sound above this frequency; below it, the kick stays in the centre." },
     // PLAY
     { kParamGlide, 1192.0f, 214.0f, 20.0f, "GLIDE",
       "Live mode with SUSTAIN: the held tail glides by this many semitones, from the start of the tail, "
@@ -354,6 +361,7 @@ enum {
     kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
     kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneClickRoute, kZoneModTarget, kZoneEnvSel,
+    kZoneClickStereo,
     kZonePunchFile, kZoneAllOn, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
     kNumZones
@@ -412,7 +420,7 @@ static const Zone kZones[kNumZones] = {
     { kAudition, "PLAY",
       "Plays NOTE while the button is held: the note goes to the plugin as MIDI (velocity 127)." },
     { kExport, "EXPORT WAV",
-      "Writes the kick at NOTE to a WAV file (32-bit float, mono, sample rate of the host, latency "
+      "Writes the kick at NOTE to a WAV file (32-bit float, stereo if the kick is, sample rate of the host, latency "
       "removed): to drop it into a sampler or the arrangement." },
     { kPreset, "PRESETS",
       "Click to choose a preset: factory presets, then yours (saved for all projects on this "
@@ -446,9 +454,12 @@ static const Zone kZones[kNumZones] = {
       "The envelope drawn on the kick: OUT, the volume of the output (before the clipper); S1, S2, "
       "S3, the dry/wet of each distortion stage (top: the stage alone; bottom: its input, dry; "
       "dim when the stage is OFF). The others that do something are drawn thin." },
+    { kClickStereo, "CLICK: STEREO",
+      "Two different noises, one on the left, one on the right: a wide click. Off: the same on both. A click into "
+      "a stage makes the distortion wide with it." },
     { kPunchFile, "PUNCH SAMPLE",
       "The sample of the punch. Click: load a WAV file. Its first 0.3 s are kept in the project (and "
-      "in your presets), from the first sound on, peak at LEVEL. DECAY at its maximum: as recorded." },
+      "in your presets), from the first sound on, in stereo if the file is, peak at LEVEL. DECAY at its maximum: as recorded." },
     { kAllOn, "ALL ON", "An element is muted, solo or bypassed: click to hear the whole kick again." },
     { listenRect(thumpsten::kElementBody), "BODY: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementPunch), "PUNCH: MUTE, SOLO", kHelpSource },
@@ -819,6 +830,7 @@ protected:
             }
         }
         if (kModTarget.contains(x, y)) { setOnce(kParamModTarget, segmentAt(kModTarget, x, 3)); return true; }
+        if (kClickStereo.contains(x, y)) { toggle(kParamClickStereo); return true; }
         if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
         if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
         if (kClipper.contains(x, y)) { setOnce(kParamClipper, segmentAt(kClipper, x, kClipperCount)); return true; }
@@ -2010,7 +2022,7 @@ private:
         case kParamHighCut1: case kParamHighCut2: case kParamHighCut3:
             return v >= kThumpstenParams[p].max - 1e-3f;
         case kParamPeakGain1: case kParamPeakGain2: case kParamPeakGain3: return std::fabs(v) <= 1e-3f;
-        case kParamSweepGain: case kParamModDepth: return v <= 1e-3f;
+        case kParamSweepGain: case kParamModDepth: case kParamWidth: return v <= 1e-3f;
         default: return false;
         }
     }
@@ -2080,7 +2092,8 @@ private:
             return thumpsten::kElementBody;
         if ((p >= kParamPunchLevel && p <= kParamPunchTone) || p == kParamPunchShift)
             return thumpsten::kElementPunch;
-        if ((p >= kParamClickLevel && p <= kParamClickTone) || p == kParamClickRoute)
+        if ((p >= kParamClickLevel && p <= kParamClickTone) || p == kParamClickRoute
+            || p == kParamClickStereo)
             return thumpsten::kElementClick;
         if (p == kParamSubLevel)
             return thumpsten::kElementSub;
@@ -2127,6 +2140,7 @@ private:
         case kParamPunchTone: return !isOff(kParamPunchLevel);
         case kParamModRate: return !isOff(kParamModDepth);
         case kParamSubSplit: return !isOff(kParamSubLevel);
+        case kParamWidthAbove: return !isOff(kParamWidth);
         case kParamSweepStart:
         case kParamSweepEnd:
         case kParamSweepTime:
@@ -2455,12 +2469,13 @@ private:
             return;
         }
         // waveform: min and max of each column
-        const std::vector<float>& w = fPunch->wave;
-        const int columns = static_cast<int>(r.w) - 12;
-        const float cy = r.y + 29.0f, half = 24.0f;
+        const int columns = static_cast<int>(r.w) - 12, channels = fPunch->stereo() ? 2 : 1;   // left above right
         beginPath();
-        for (int c = 0; c < columns; ++c)
+        for (int k = 0; k < channels * columns; ++k)
         {
+            const int c = k % columns, right = k / columns;
+            const std::vector<float>& w = fPunch->channel(right ? 1 : -1)->wave;
+            const float cy = r.y + (channels == 1 ? 29.0f : right ? 42.0f : 16.0f), half = channels == 1 ? 24.0f : 12.0f;
             const size_t a = w.size() * static_cast<size_t>(c) / static_cast<size_t>(columns);
             const size_t b = std::max(a + 1, w.size() * static_cast<size_t>(c + 1) / static_cast<size_t>(columns));
             float lo = w[a], hi = w[a];
@@ -2533,6 +2548,7 @@ private:
         if (!clickOn)
             globalAlpha(0.35f);
         routeSelector(kClickRoute, kParamClickRoute);
+        toggleButton(kClickStereo, fValues[kParamClickStereo] > 0.5f, "STEREO", 9);
         if (!clickOn)
             globalAlpha(1.0f);
         drawKnobs(kParamClickLevel, kParamClickTone);
@@ -2670,7 +2686,8 @@ private:
               ALIGN_CENTER | ALIGN_MIDDLE, b, 0.3f);
         sectionTitle(kSecOut, "9", "OUTPUT", "");
         drawKnobs(kParamOutLowCut, kParamOutput);
-        label(kClipper.x, kClipper.y - 9, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "CLIPPER", 1.5f);
+        drawKnobs(kParamWidth, kParamWidthAbove);
+        label(kSecOut.x + 14, kClipper.y + kClipper.h * 0.5f, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "CLIP", 1.5f);
         segmented(kClipper, kClipperLabels, kClipperCount, static_cast<int>(std::lround(fValues[kParamClipper])), 9);
         drawMeter();
     }
@@ -3281,8 +3298,17 @@ private:
         float p[kParamCount];
         for (int i = 0; i < kParamCount; ++i)
             p[i] = fValues[i];
-        std::vector<float> x;
-        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, x, true, 0, &fEnvs, fPunch.get(), fListen.mask());
+        const unsigned channels = thumpsten::KickVoice::stereo(p, fPunch.get(), fListen.mask()) ? 2 : 1;
+        std::vector<float> x;   // left and right interleaved
+        for (unsigned c = 0; c < channels; ++c)
+        {
+            std::vector<float> y;
+            thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, y, true, 0, &fEnvs, fPunch.get(), fListen.mask(),
+                                  channels == 1 ? 0 : c == 0 ? -1 : 1);
+            x.resize(channels * y.size());
+            for (size_t i = 0; i < y.size(); ++i)
+                x[channels * i + c] = y[i];
+        }
 #ifdef _WIN32
         std::FILE* const f = _wfopen(widen(path.c_str()).c_str(), L"wb");
 #else
@@ -3302,7 +3328,8 @@ private:
                 h[at + 1] = static_cast<unsigned char>(v >> 8);
             };
             std::memcpy(h, "RIFF", 4); u32(4, 36 + data); std::memcpy(h + 8, "WAVEfmt ", 8);
-            u32(16, 16); u16(20, 3); u16(22, 1); u32(24, rate); u32(28, rate * 4); u16(32, 4); u16(34, 32);
+            u32(16, 16); u16(20, 3); u16(22, channels); u32(24, rate);
+            u32(28, rate * 4 * channels); u16(32, 4 * channels); u16(34, 32);
             std::memcpy(h + 36, "data", 4); u32(40, data);
             ok = std::fwrite(h, 1, 44, f) == 44;
             for (const float v : x)
