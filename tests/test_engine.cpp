@@ -1566,30 +1566,46 @@ int main()
             return 20.0 * std::log10(std::abs(s) / 3600.0 + 1e-12);
         };
         std::vector<float> off, on, muted;
-        // stages off, 0 dB: the two sides add up to the body, at every note
+        // stages off: the wet, the dry alone give the body, both 6 dB more, at every note
+        const float none = kThumpstenParams[kParamSubDry].min;
         p[kParamShape1] = p[kParamShape2] = p[kParamShape3] = kShapeOff;
         p[kParamOutLowCut] = 10.0f;
         for (const double note : { 24.0, 29.0, 36.0, 43.0, 48.0 })
         {
-            p[kParamSubLevel] = kThumpstenParams[kParamSubLevel].min;
+            p[kParamSubDry] = none; p[kParamSubWet] = 0.0f;
             renderKick(p, midiToHz(note), 48000, off, true);
-            p[kParamSubLevel] = 0.0f;
+            p[kParamSubDry] = 0.0f; p[kParamSubWet] = none;
             renderKick(p, midiToHz(note), 48000, on, true);
-            const double gap = tone(on, midiToHz(note)) - tone(off, midiToHz(note));
-            check(std::fabs(gap) < 0.1, fmt("sub, stages off, note %g: %g dB off", note, gap));
+            const double dry = tone(on, midiToHz(note)) - tone(off, midiToHz(note));
+            check(std::fabs(dry) < 0.1, fmt("sub, stages off, note %g, dry: %g dB off", note, dry));
         }
-        // distorted: below the split the clean sine alone, at its level (the rest, muted: > 25 dB down),
-        // whatever the preset
+        p[kParamSubWet] = 0.0f;
+        renderKick(p, f1, 48000, on, true);
+        p[kParamSubDry] = none;
+        renderKick(p, f1, 48000, off, true);
+        const double both = tone(on, f1) - tone(off, f1);
+        check(std::fabs(both - 6.02) < 0.2, fmt("sub, stages off, dry + wet: %g dB", both));
+        // distorted: the dry alone, below the split, is the clean sine (muted: > 20 dB down), at its gain,
+        // whatever the preset; the split itself changes nothing to the low end
         for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
         {
             thumpstenApplyPreset(pr, p);
             p[kParamClipper] = 0.0f;
             p[kParamHold] = 500.0f; p[kParamLength] = 600.0f; p[kParamOutput] = 0.0f;
-            p[kParamSubLevel] = -3.0f;
+            renderKick(p, f1, 48000, off, true);
+            p[kParamSubWet] = -0.1f;
+            renderKick(p, f1, 48000, on, true);
+            const double jump = tone(on, f1) - tone(off, f1);
+            check(std::fabs(jump) < 0.5, fmt("sub, preset %g, wet -0.1 dB: %g dB off", pr, jump));
+            p[kParamSubWet] = none; p[kParamSubDry] = 6.0f;
+            renderKick(p, f1, 48000, on, true);
+            const double gain = tone(on, f1);
+            p[kParamSubDry] = 0.0f;
             renderKick(p, f1, 48000, on, true);
             renderKick(p, f1, 48000, muted, true, 0, nullptr, nullptr, 1u << kElementSub);
             const double level = tone(on, f1), rest = tone(muted, f1);
-            check(std::fabs(level + 3.0) < 1.5 && rest < -20.0, fmt("sub, preset %g: %g dB, the rest %g dB", pr, level, rest));
+            check(std::fabs(gain - level - 6.0) < 1.0, fmt("sub, preset %g, dry 6 dB: %g dB", pr, gain - level));
+            check(std::fabs(level) < 1.5 && rest < -20.0, fmt("sub, preset %g: %g dB, the rest %g dB", pr, level, rest));
             // head + live tail == rendered, to the bit
             std::vector<float> a;
             renderKick(p, f1, 48000, a, false);

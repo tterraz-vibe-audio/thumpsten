@@ -330,9 +330,9 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   `punch_route` 0 = S1 (PRE) et 1 = OUT (POST) comme en 1.0.0, puis 2 = S2, 3 = S3, 4 = CLIP (après LOW CUT
   et l'enveloppe OUT ; OUTPUT s'applique) ; l'ordre de l'interface est dans `kRouteOrder`. Une automation
   VST3 écrite avec la 1.0.0 (POST) donne CLIP. Anciens kicks identiques au bit.
-- **SUB** (même jour, idée acceptée par l'utilisateur) : sous SPLIT, le corps sans distorsion à LEVEL ; au-dessus,
+- **SUB** (même jour, idée acceptée par l'utilisateur) : sous SPLIT, deux faders, DRY (le corps sans distorsion) et WET (le grave distordu) ; au-dessus,
   la sortie de l'étage 3 (Linkwitz-Riley 24 dB/octave, les deux côtés en phase : pas de creux, vérifié sur les
-  8 préréglages). Paramètres `sub_level` (minimum : coupé, aucune séparation), `sub_split`, en fin de liste ; non
+  8 préréglages). Paramètres `sub_dry` (minimum : coupé), `sub_wet` (DRY coupé et WET à 0 dB : aucune séparation ; ils remplacent LEVEL, trompeur : le grave disparaissait dès qu'on quittait le minimum), `sub_split`, en fin de liste ; non
   suivis par l'automation pendant la queue. Section dans la rangée du haut, après CLICK ; OUTPUT en bout de chaîne, en bas à droite (demande), M | S
   comme les autres sources. `splitSub()` hors ligne : sinon l'arrondi de `-ffast-math` changeait sur 23
   échantillons. Coupé dans tous les préréglages. Idées non faites : hauteur du sample de punch (écartée pour l'instant),

@@ -85,8 +85,9 @@ enum ThumpstenParam {
     // added after 1.0.0 (at the end: the hosts know the parameters by their rank)
     kParamPunchShift,      // sample of the punch: moved in time against the kick, ms (below 0: earlier, its
                            // start is cut; above 0: later)
-    // sub: the body without distortion below Sub split, the output of the stages above it
-    kParamSubLevel,        // of the clean part, dB against the body sine (minimum = off: no split)
+    // sub: below Sub split, the body without distortion (dry) and the output of the stages (wet), each with
+    // its gain; above it, the output of the stages (dry at its minimum, wet at 0 dB: no split)
+    kParamSubDry,          // dB (minimum = off)
     kParamSubSplit,        // Hz
     kParamClickRoute,      // where the click is added (ThumpstenRoute)
     // modulation of the tail: the peak frequency of a stage moves up and down (a sine, from its centre at
@@ -98,6 +99,7 @@ enum ThumpstenParam {
     kParamWidth,           // % (0 = off)
     kParamWidthAbove,      // Hz
     kParamClickStereo,     // 0/1: another noise on the right channel
+    kParamSubWet,          // dB (minimum = off)
     kParamCount
 };
 
@@ -214,7 +216,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "portamento",   "Portamento",   "ms",   0.0f,  1000.0f,    60.0f, false },
     { "bend",         "Bend",         "st", -24.0f,    24.0f,     0.0f, false },
     { "punch_shift",  "Punch shift",  "ms", -100.0f,  100.0f,    0.0f, false },
-    { "sub_level",    "Sub level",    "dB", -60.0f,     6.0f,   -60.0f, false },
+    { "sub_dry",      "Sub dry",      "dB", -60.0f,    12.0f,   -60.0f, false },
     { "sub_split",    "Sub split",    "Hz", 30.0f,    600.0f,   120.0f, false },
     { "click_route",  "Click route",  "",     0.0f,     4.0f,     1.0f, true  },
     { "mod_target",   "Mod target",   "",     0.0f,     2.0f,     0.0f, true  },
@@ -223,6 +225,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "width",        "Width",        "%",    0.0f,   100.0f,     0.0f, false },
     { "width_above",  "Width above",  "Hz", 100.0f,  2000.0f,   300.0f, false },
     { "click_stereo", "Click stereo", "",     0.0f,     1.0f,     0.0f, true  },
+    { "sub_wet",      "Sub wet",      "dB", -60.0f,    12.0f,     0.0f, false },
 };
 
 enum ThumpstenMode { kModeRendered = 0, kModeLive };

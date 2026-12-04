@@ -51,9 +51,9 @@
  *     2^(Mod depth * sin(2 pi Mod rate t)), every 8 internal samples
  *   stereo: two voices (setChannel) when stereo() says so, with another click noise on the right
  *     (Click stereo), their channel of a stereo punch, and Width, just before the clipper (widen)
- *   sub, if Sub level is above its minimum: the output of stage 3 above Sub split + Sub level * the body
- *     (the oscillator and its envelope, before stage 1) below it: Linkwitz-Riley crossover, 24 dB/octave,
- *     both sides in phase (muted: the low side stays removed from the stages)
+ *   sub, unless Sub dry is off and Sub wet at 0 dB: the output of stage 3 above Sub split; below it, Sub wet *
+ *     that output + Sub dry * the body (the oscillator and its envelope, before stage 1): Linkwitz-Riley
+ *     crossover, 24 dB/octave, both sides in phase (muted: without the body)
  *   + click (t), or at one of the other points of the punch (Click route): white noise * exp(-t / Click decay), band-passed at Click tone (Q 0.7), low-passed
  *     at min(18 kHz, 0.4 x host rate) (4th order), scaled so that its peak is Click level
  *   out low cut (2nd order high-pass), Output gain, Clipper: soft (linear to -3 dBFS, tanh
@@ -810,10 +810,12 @@ private:
 
     void setupSub()
     {
-        fSubOn = fP[kParamSubLevel] > kThumpstenParams[kParamSubLevel].min + 1e-3f;
+        const float off = kThumpstenParams[kParamSubDry].min + 1e-3f;
+        fSubOn = fP[kParamSubDry] > off || std::fabs(fP[kParamSubWet]) > 1e-3f;
         if (!fSubOn)
             return;
-        fSubGain = (fMuted & (1u << kElementSub)) ? 0.0 : dbToGain(fP[kParamSubLevel]);
+        fSubDry = fP[kParamSubDry] <= off || (fMuted & (1u << kElementSub)) ? 0.0 : dbToGain(fP[kParamSubDry]);
+        fSubWet = fP[kParamSubWet] <= off ? 0.0 : dbToGain(fP[kParamSubWet]);
         for (int k = 0; k < 2; ++k)   // two Butterworth filters of order 2 on each side
         {
             fSubLow[k] = Biquad();
@@ -823,11 +825,12 @@ private:
         }
     }
 
-    // the stages above the split, the body below (not inlined: the kicks without sub keep their rounding)
+    // the stages above the split, the stages and the body mixed below (not inlined: the kicks without sub keep
+    // their rounding)
     THUMPSTEN_NOINLINE double splitSub(const double stages, const double body)
     {
         return fSubHigh[1].process(fSubHigh[0].process(stages))
-             + fSubGain * fSubLow[1].process(fSubLow[0].process(body));
+             + fSubLow[1].process(fSubLow[0].process(fSubWet * stages + fSubDry * body));
     }
 
     void setupWidth()
@@ -1160,7 +1163,7 @@ private:
     Biquad fSideHigh[2], fSideSpread[kSpread];
 
     bool fSubOn = false;
-    double fSubGain = 0;
+    double fSubDry = 0, fSubWet = 0;
     Biquad fSubLow[2], fSubHigh[2];
 
     bool fPunchOn = false, fPunchTri = false;

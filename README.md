@@ -23,7 +23,7 @@ and a noise **click**.
 - **Sweep**: a resonant peak falling from **Start** to **End** between stages 1 and 2, the screech
   of raw kicks.
 - **Click**: a short band-passed noise burst added after the stages.
-- **Sub**: below **Split**, the body without distortion, for a clean low end under a hard drive.
+- **Sub**: below **Split**, one fader for the body without distortion, one for the distorted kick, for a clean low end under a hard drive.
 - **Modulation** of the tail: the peak frequency of a stage goes up and down, for long or held tails.
 - **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
 - **Stereo**: **Width** of the mids and highs (the lows stay centred, and the mono sum too), a stereo click, stereo

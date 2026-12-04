@@ -313,14 +313,16 @@ at every hit: all kicks are identical.
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{LEVEL} & $-60$ -- $+6$\dB & off & level of the clean low end (0\dB = that of the body); minimum: off \\
-\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & where the two are split \\ \bottomrule
+\ctl{DRY} & $-60$ -- $+12$\dB & off & gain of the clean low end (0\dB: the level of the body) \\
+\ctl{WET} & $-60$ -- $+12$\dB & 0\dB & gain of the distorted low end; minimum: off \\
+\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & frequency below which \ctl{DRY} and \ctl{WET} act \\ \bottomrule
 \end{tabularx}
 
 \medskip
-Below \ctl{SPLIT}, you hear the body as it is, a sine without distortion; above it, the output of the
-stages. So you can distort hard and keep a clean, steady low end. Set \ctl{SPLIT} above the note played
-(F1: 44\,Hz). The low end adds to the distortion: if the clipper works too much, turn \ctl{OUTPUT} down.
+Two faders for the low end, below \ctl{SPLIT}: \ctl{DRY}, the body as it is, a sine without distortion, and
+\ctl{WET}, the output of the stages; above \ctl{SPLIT}, nothing changes. To distort hard and keep a clean,
+steady low end, raise \ctl{DRY} and lower \ctl{WET}. Set \ctl{SPLIT} above the note played (F1: 44\,Hz). With
+both up, the low end grows: if the clipper works too much, turn \ctl{OUTPUT} down.
 
 \subsection{MOD: a tail that moves}
 
@@ -336,7 +338,7 @@ Knob & Range & Default & Role \\ \midrule
 During the tail, \ctl{PEAK FREQ} of the chosen stage goes up and down by
 \ctl{DEPTH} octaves: a long or held tail (\ctl{SUSTAIN}) keeps moving. That stage needs a
 \ctl{PEAK GAIN} ($+12$\dB for instance), and preferably an active stage after it. It starts from the same
-point at every note, in both modes. With \ctl{SUB}, the low end does not move.
+point at every note, in both modes. With \ctl{WET} off in \ctl{SUB}, the low end does not move.
 
 \subsection{5, 7, 8 STAGE 1, 2, 3: the distortion}
 
@@ -538,7 +540,7 @@ envelopes included, not the way of playing: \ctl{RENDERED | LIVE}, \ctl{SUSTAIN}
 \end{tikzpicture}}
 \end{center}
 
-The punch and the click can also enter the other stages or just before the clipper (\ctl{CLIP}), not drawn. \ctl{SUB} replaces, after stage 3, the distorted low end by that of the
+The punch and the click can also enter the other stages or just before the clipper (\ctl{CLIP}), not drawn. \ctl{SUB} mixes, after stage 3, the distorted low end with that of the
 oscillator (Linkwitz-Riley crossover, 24\dB/octave: both sides are in phase).
 
 Everything is computed at an internal rate of at least 352.8\,kHz (8 times that of the host at

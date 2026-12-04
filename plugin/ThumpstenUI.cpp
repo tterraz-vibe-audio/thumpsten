@@ -162,6 +162,7 @@ static const Rect kExport    = { 1354, 722, 124, 30 };   // EXPORT WAV
 static const Rect kEnvSel    = { 24, 742, 48, 59 };      // envelope edited: OUT, S1, S2, S3
 
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
+static const float kSubFaderY = 153.0f, kSubFaderR = 41.0f;   // faders of SUB: centre and half length
 static const float kRow2a = 452.0f, kRow2b = 550.0f;     // middle sections
 static const float kRowPa = 168.0f, kRowPb = 266.0f;     // PUNCH: under its selectors
 static const float kRowOa = 398.0f, kRowOb = 482.0f;     // OUTPUT
@@ -220,6 +221,7 @@ struct MenuRow {
 // ------------------------------------------------------------------------------------------------
 // Knobs
 
+// knobs and faders (a fader: cx, cy = centre of its track, r = half its length)
 struct KnobDef {
     int param;
     float cx, cy, r;
@@ -343,14 +345,22 @@ static const KnobDef kKnobs[] = {
       "Time constant of the fall of the peak from START to END." },
     { kParamSweepQ, 530.0f, kRow2b, 20.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
     // 4 SUB
-    { kParamSubLevel, 945.0f, kRow1a, 20.0f, "LEVEL",
-      "A clean low end: below SPLIT, the body without any distortion, at this level, instead of what the "
-      "stages make of it (0 dB = the level of the body). Minimum: off." },
+    { kParamSubDry, 912.0f, kSubFaderY, kSubFaderR, "DRY",
+      "Clean low end: below SPLIT, the body without any distortion, added to the kick (0 dB: the level of the "
+      "body). Minimum: off." },
+    { kParamSubWet, 978.0f, kSubFaderY, kSubFaderR, "WET",
+      "Distorted low end: what the stages make of the kick, below SPLIT. 0 dB: as it is; minimum: off, only DRY is "
+      "left there." },
     { kParamSubSplit, 945.0f, kRow1b, 20.0f, "SPLIT",
-      "Below this frequency, the clean sub; above it, the distorted kick. Keep it above the note (F1: 44 Hz)." },
+      "DRY and WET act below this frequency; above it, the kick does not change. Keep it above the note (F1: 44 Hz)." },
 };
 
 #undef STAGE_KNOBS
+
+// position of the faders: piecewise linear in dB, off at the bottom
+static const int kLawPoints = 6;
+static const float kLawDb[kLawPoints] = { -60.0f, -40.0f, -24.0f, -12.0f, 0.0f, 12.0f };
+static const float kLawPos[kLawPoints] = { 0.0f, 0.12f, 0.30f, 0.50f, 0.78f, 1.0f };
 
 static const int kNumKnobs = sizeof(kKnobs) / sizeof(kKnobs[0]);
 
@@ -619,7 +629,7 @@ protected:
             setOnce(kParamModDepth, THUMPSTEN_UI_DEMO_MOD);   // screenshots: depth of the modulation, octaves
 # endif
 # ifdef THUMPSTEN_UI_DEMO_SUB
-            setOnce(kParamSubLevel, THUMPSTEN_UI_DEMO_SUB);   // screenshots: level of the sub, dB
+            setOnce(kParamSubDry, THUMPSTEN_UI_DEMO_SUB);   // screenshots: clean low end, dB
 # endif
 # ifdef THUMPSTEN_UI_DEMO_PUNCH
             setOnce(kParamPunchLevel, THUMPSTEN_UI_DEMO_PUNCH);   // screenshots: the punch on (dB)
@@ -943,7 +953,9 @@ protected:
         if (fDrag >= 0)
         {
             const int p = kKnobs[fDrag].param;
-            const float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
+            float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
+            if (isFader(p))
+                pixels = 2.0f * kKnobs[fDrag].r * ((ev.mod & kModifierShift) ? 4.0f : 1.0f);   // follows the mouse
             const float norm = toNorm(p, fValues[p]) + (fLastY - y) / pixels;
             fLastY = y;
             changeValue(p, fromNorm(p, norm));
@@ -1107,9 +1119,24 @@ private:
         return !q.integer && q.min > 0.0f && q.max / q.min >= 20.0f;
     }
 
+    static bool isFader(const int p) { return p == kParamSubDry || p == kParamSubWet; }
+
+    // piecewise linear from the points of a to those of b
+    static float law(const float* const a, const float* const b, const float x)
+    {
+        if (x <= a[0])
+            return b[0];
+        for (int i = 1; i < kLawPoints; ++i)
+            if (x <= a[i])
+                return b[i - 1] + (b[i] - b[i - 1]) * (x - a[i - 1]) / (a[i] - a[i - 1]);
+        return b[kLawPoints - 1];
+    }
+
     static float toNorm(const int p, const float v)
     {
         const ThumpstenParamInfo& q = kThumpstenParams[p];
+        if (isFader(p))
+            return law(kLawDb, kLawPos, v);
         if (logarithmic(p))
             return std::log(std::fmax(v, q.min) / q.min) / std::log(q.max / q.min);
         if (p == kParamAttack)   // squared travel: the short attacks of a kick on most of it
@@ -1123,6 +1150,8 @@ private:
     {
         const ThumpstenParamInfo& q = kThumpstenParams[p];
         n = std::fmin(std::fmax(n, 0.0f), 1.0f);
+        if (isFader(p))
+            return law(kLawPos, kLawDb, n);
         if (logarithmic(p))
             return q.min * std::pow(q.max / q.min, n);
         if (p == kParamAttack)
@@ -1969,7 +1998,7 @@ private:
             const float dx = x - k.cx, dy = y - k.cy, r = k.r + 8.0f;
             if (knobHidden(i))
                 continue;
-            if (dx * dx + dy * dy <= r * r)
+            if (isFader(k.param) ? std::fabs(dx) <= 18.0f && std::fabs(dy) <= r : dx * dx + dy * dy <= r * r)
                 return i;
         }
         return -1;
@@ -2014,7 +2043,7 @@ private:
         const float v = fValues[p];
         switch (p)
         {
-        case kParamClickLevel: case kParamPunchLevel: case kParamSubLevel: return v <= kThumpstenParams[p].min + 1e-3f;
+        case kParamClickLevel: case kParamPunchLevel: case kParamSubDry: case kParamSubWet: return v <= kThumpstenParams[p].min + 1e-3f;
         case kParamPunchTone: return v >= kThumpstenParams[p].max - 1e-3f;
         case kParamPunchDecay: return punchIsSample() && v >= kThumpstenParams[p].max - 1e-3f;
         case kParamLowCut1: case kParamLowCut2: case kParamLowCut3:
@@ -2095,7 +2124,7 @@ private:
         if ((p >= kParamClickLevel && p <= kParamClickTone) || p == kParamClickRoute
             || p == kParamClickStereo)
             return thumpsten::kElementClick;
-        if (p == kParamSubLevel)
+        if (p == kParamSubDry)
             return thumpsten::kElementSub;
         if (p >= kParamSweepGain && p <= kParamSweepQ)
             return thumpsten::kElementSweep;
@@ -2111,7 +2140,7 @@ private:
     {
         const int p = kKnobs[k].param;
         // the body also makes the sub
-        const bool sub = elementOf(p) == thumpsten::kElementBody && !isOff(kParamSubLevel)
+        const bool sub = elementOf(p) == thumpsten::kElementBody && !isOff(kParamSubDry)
                       && !fListen.removed(thumpsten::kElementSub);
         if (fListen.removed(elementOf(p)) && !sub)
             return false;
@@ -2139,7 +2168,7 @@ private:
         case kParamPunchShift:
         case kParamPunchTone: return !isOff(kParamPunchLevel);
         case kParamModRate: return !isOff(kParamModDepth);
-        case kParamSubSplit: return !isOff(kParamSubLevel);
+        case kParamSubSplit: return !isOff(kParamSubDry) || std::fabs(fValues[kParamSubWet]) > 1e-3f;
         case kParamWidthAbove: return !isOff(kParamWidth);
         case kParamSweepStart:
         case kParamSweepEnd:
@@ -2553,9 +2582,8 @@ private:
             globalAlpha(1.0f);
         drawKnobs(kParamClickLevel, kParamClickTone);
         sectionTitle(kSecSub, "4", "SUB", "", thumpsten::kElementSub);
-        label(kSecSub.x + kSecSub.w * 0.5f, 114, 10, isOff(kParamSubLevel) ? fT->faint : fT->gold,
-              ALIGN_CENTER | ALIGN_MIDDLE, "clean low end", 0.3f);
-        drawKnobs(kParamSubLevel, kParamSubSplit);
+        drawKnobs(kParamSubDry, kParamSubSplit);
+        drawKnobs(kParamSubWet, kParamSubWet);
         drawModulation();
     }
 
@@ -2697,7 +2725,11 @@ private:
         const bool active = knobActive(i);
         if (!active)
             globalAlpha(0.35f);
-        drawKnobBody(i);
+        if (isFader(kKnobs[i].param))
+            drawFader(i);
+        else
+            drawKnobBody(i);
+        drawKnobText(i);
         if (!active)
             globalAlpha(1.0f);
     }
@@ -2765,7 +2797,63 @@ private:
         strokeWidth(1.8f);
         strokeColor(active ? fT->gold : fT->pointer);
         stroke();
+    }
 
+    // vertical fader: track, fill from the bottom to the cap, ticks (0 dB: the long one)
+    void drawFader(const int i)
+    {
+        const KnobDef& k = kKnobs[i];
+        const bool active = i == fHover || i == fDrag || i == fEdit;
+        const float n = toNorm(k.param, fValues[k.param]);
+        const float top = k.cy - k.r, bottom = k.cy + k.r, y = bottom - 2.0f * k.r * n;
+
+        beginPath();
+        roundedRect(k.cx - 3.0f, top - 3.0f, 6.0f, 2.0f * k.r + 6.0f, 3.0f);
+        fillColor(fT->deepWell);
+        fill();
+        if (n > 0.001f)
+        {
+            beginPath();
+            roundedRect(k.cx - 3.0f, y, 6.0f, bottom + 3.0f - y, 3.0f);
+            fillPaint(linearGradient(0, bottom, 0, top, fT->deep, active ? fT->gold : fT->hot));
+            fill();
+        }
+        beginPath();
+        for (int m = 1; m < kLawPoints; ++m)
+        {
+            const float ty = bottom - 2.0f * k.r * kLawPos[m], len = kLawDb[m] == 0.0f ? 20.0f : 16.0f;
+            moveTo(k.cx - len, ty);
+            lineTo(k.cx - 7.0f, ty);
+        }
+        strokeWidth(1.0f);
+        strokeColor(fT->grid);
+        stroke();
+
+        beginPath();
+        roundedRect(k.cx - 13.0f, y - 4.0f, 26.0f, 12.0f, 3.0f);
+        fillColor(fT->knobShadow);
+        fill();
+        beginPath();
+        roundedRect(k.cx - 13.0f, y - 6.0f, 26.0f, 12.0f, 3.0f);
+        fillPaint(linearGradient(0, y - 6.0f, 0, y + 6.0f, fT->knob0, fT->knob1));
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->knobEdge);
+        stroke();
+        beginPath();
+        moveTo(k.cx - 9.0f, y);
+        lineTo(k.cx + 9.0f, y);
+        strokeWidth(1.6f);
+        strokeColor(active ? fT->gold : fT->pointer);
+        stroke();
+    }
+
+    // label and value (or the text being typed) under a knob or a fader
+    void drawKnobText(const int i)
+    {
+        const KnobDef& k = kKnobs[i];
+        const int p = k.param;
+        const bool active = i == fHover || i == fDrag || i == fEdit;
         char buf[64];
         valueText(p, buf, sizeof(buf), false);
         const float gap = 17.0f;
@@ -3515,7 +3603,7 @@ private:
             std::snprintf(title, sizeof(title), "%s  %s", d.label, v);
             help = d.help;
             const float r = d.r + 10;
-            anchor = { d.cx - r, d.cy - r, 2 * r, 2 * r };
+            anchor = { d.cx - r, d.cy - r, 2 * r, 2 * r + (isFader(d.param) ? 30.0f : 0.0f) };
         }
         else
         {

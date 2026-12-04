@@ -323,15 +323,16 @@ même à chaque coup : tous les kicks sont identiques.
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{LEVEL} & $-60$ -- $+6$\dB & off & niveau du grave propre (0\dB = celui du corps) ; minimum : coupé \\
-\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & fréquence de séparation \\ \bottomrule
+\ctl{DRY} & $-60$ -- $+12$\dB & off & gain du grave propre (0\dB : niveau du corps) \\
+\ctl{WET} & $-60$ -- $+12$\dB & 0\dB & gain du grave distordu ; minimum : coupé \\
+\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & fréquence sous laquelle \ctl{DRY} et \ctl{WET} agissent \\ \bottomrule
 \end{tabularx}
 
 \medskip
-Au-dessous de \ctl{SPLIT}, on entend le corps tel quel, une sinusoïde sans distorsion ; au-dessus, la
-sortie des étages. On peut donc saturer fort en gardant un grave net et stable. Réglez \ctl{SPLIT}
-au-dessus de la note jouée (fa~1 : 44\,Hz). Le grave s'ajoute à la distorsion : si l'écrêteur travaille
-trop, baissez \ctl{OUTPUT}.
+Deux faders pour le grave, au-dessous de \ctl{SPLIT} : \ctl{DRY}, le corps tel quel, une sinusoïde sans
+distorsion, et \ctl{WET}, la sortie des étages ; au-dessus de \ctl{SPLIT}, rien ne change. Pour saturer fort en
+gardant un grave net et stable, montez \ctl{DRY} et baissez \ctl{WET}. Réglez \ctl{SPLIT} au-dessus de la note
+jouée (fa~1 : 44\,Hz). Avec les deux, le grave grossit : si l'écrêteur travaille trop, baissez \ctl{OUTPUT}.
 
 \subsection{MOD : la queue qui bouge}
 
@@ -347,7 +348,7 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 Pendant la queue, \ctl{PEAK FREQ} de l'étage choisi monte et descend de
 \ctl{DEPTH} octaves : une queue longue ou tenue (\ctl{SUSTAIN}) reste vivante. Il faut un
 \ctl{PEAK GAIN} sur cet étage (par exemple $+12$\dB), et de préférence un étage actif après lui. Elle part
-du même point à chaque note, dans les deux modes. Avec \ctl{SUB}, le grave ne bouge pas.
+du même point à chaque note, dans les deux modes. Avec \ctl{WET} coupé dans \ctl{SUB}, le grave ne bouge pas.
 
 \subsection{5, 7, 8 STAGE 1, 2, 3 : la distorsion}
 
@@ -551,7 +552,7 @@ préréglage. Un préréglage garde le son, enveloppes comprises, pas la façon 
 \end{center}
 
 Le punch et le clic peuvent aussi entrer dans les autres étages ou juste avant l'écrêteur (\ctl{CLIP}),
-non dessinés. \ctl{SUB} remplace, après l'étage 3, le grave distordu par celui de
+non dessinés. \ctl{SUB} mélange, après l'étage 3, le grave distordu et celui de
 l'oscillateur (séparation de Linkwitz-Riley, 24\dB/octave : les deux côtés sont en phase).
 
 Tout est calculé à une fréquence interne d'au moins 352,8\,kHz (8 fois celle de l'hôte à 44,1 et
