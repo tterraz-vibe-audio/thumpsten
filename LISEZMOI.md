@@ -338,7 +338,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   8 préréglages). Paramètres `sub_dry` (minimum : coupé), `sub_wet` (DRY coupé et WET à 0 dB : aucune séparation ; ils remplacent LEVEL, trompeur : le grave disparaissait dès qu'on quittait le minimum), `sub_split`, en fin de liste ; non
   suivis par l'automation pendant la queue. Section dans la rangée du haut, après CLICK ; OUTPUT en bout de chaîne, en bas à droite (demande), M | S
   comme les autres sources. `splitSub()` hors ligne : sinon l'arrondi de `-ffast-math` changeait sur 23
-  échantillons. Coupé dans tous les préréglages. Idées non faites : hauteur du sample de punch (écartée pour l'instant),
+  échantillons. Coupé dans tous les préréglages. Essais abandonnés : LEVEL seul, puis MIX et GAIN (deux faders : monter DRY ajoute toujours du grave, mesuré sur les 8 préréglages). Idées non faites : hauteur du sample de punch (écartée pour l'instant),
   nouvelle recherche de réglages avec SUB sur les kicks de référence.
 - **Point d'insertion du click** (même jour, même demande) : `click_route`, en fin de liste, mêmes valeurs que
   `punch_route` (défaut OUT, comme avant) ; l'énumération s'appelle désormais `ThumpstenRoute` (`kIntoStage1`...).
@@ -366,12 +366,13 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   mesuré de chaque kick, arrondi et réduit à une vingtaine de réglages, est devenu un **préréglage d'usine**,
   en fin de liste : **Deep** (kick 1, distance 3,17) et **Crunch** (kick 8, 3,37). Queue juste de D1 à F2.
   Les six autres préréglages sont inchangés. Tests avec les huit : 568 + 79.
-- **Suite** : préréglages à l'oreille (kicks de référence de l'utilisateur, `tools/analyse_kick.py`),
-  essai dans un vrai hôte (clics, PLAY et clavier à l'écran par `sendNote`, boîte d'enregistrement,
-  redimensionnement et repli du clavier, automation en Live), programme autonome joué pour de vrai
-  sous Windows (son WASAPI, clavier MIDI), installateur sur un vrai Windows, puis publication
-  (décision du 2026-12-02 : attendre ces essais).
-- Non essayé : un vrai hôte (seuls le validateur, `clap_host` et les captures sous Wine).
+- **Suite** : écoute (stéréo, SUB, MOD, punch WAV ; préréglages d'usine), essai dans un vrai hôte (clics,
+  boîtes de fichiers, PLAY et clavier à l'écran par `sendNote`, redimensionnement et repli du clavier,
+  automation en Live), programme autonome et installateur sur un vrai Windows. L'utilisateur a essayé les
+  binaires de la 1.1.0 avant la publication (« excellent »), sans dire sous quelle forme. Par moi : validateur,
+  `clap_host` et captures sous Wine seulement.
+- **Compatibilité depuis la 1.1.0** : `sub_*`, `click_*`, `mod_*`, `width*` sont publiés, leur rang, leur symbole et
+  leurs bornes ne changent plus ; un paramètre nouveau va en fin de liste.
 - **Sortie : Clipper seul** (décision du 2026-12-02, K-D11) : maximiseur de Brimstone et compresseur
   écartés, à ne plus proposer (mesure : à sonie égale, le maximiseur distord plus que monter OUTPUT).
 - **Enveloppes faites** (2026-12-02 : volume de la sortie, dry/wet des trois étages) : vues sous
