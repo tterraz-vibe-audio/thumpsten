@@ -119,7 +119,7 @@ keyboard, the \ctl{PLAY} button or the on-screen keyboard (\ctl{KEYS}) will do.
   \textsf{Hardcore}, \textsf{Tok}, \textsf{Clean sub}.
 \item Set the length of the kick (\ctl{LENGTH}) to your tempo: about one beat (400\,ms at
   150\,BPM).
-\item Shape the attack with \ctl{START} and \ctl{TIME} of PITCH, or add a \ctl{PUNCH}; the grain
+\item Shape the attack with \ctl{START} and \ctl{TIME} of BODY, or add a \ctl{PUNCH}; the grain
   with the \ctl{DRIVE}s and filters of the three stages.
 \item For a held, gliding tail, switch to \ctl{LIVE}, turn \ctl{SUSTAIN} on and set \ctl{GLIDE}.
 \item \ctl{EXPORT WAV} writes the kick to a file, for a sampler.
@@ -128,10 +128,10 @@ keyboard, the \ctl{PLAY} button or the on-screen keyboard (\ctl{KEYS}) will do.
 % ==============================================================================================
 \section{The interface}
 
-The window (cover figure) can be resized, its proportions kept. The sections are numbered in the
-order of the signal: at the top \ctl{1 PITCH}, \ctl{2 AMP}, \ctl{3 PUNCH}, \ctl{8 CLICK},
-\ctl{9 OUTPUT} and \ctl{PLAY}; in the middle the distortion chain \ctl{4 STAGE 1}, \ctl{5 SWEEP},
-\ctl{6 STAGE 2}, \ctl{7 STAGE 3}; at the bottom the kick, its spectrum and the \ctl{NOTE},
+The window (cover figure) can be resized, its proportions kept. The sections are numbered:
+at the top the sources \ctl{1 BODY}, \ctl{2 PUNCH}, \ctl{3 CLICK}, \ctl{4 SUB}, then the modulation
+\ctl{MOD} and \ctl{PLAY}; in the middle the chain of treatments \ctl{5 STAGE 1}, \ctl{6 SWEEP},
+\ctl{7 STAGE 2}, \ctl{8 STAGE 3}, \ctl{9 OUTPUT}; at the bottom the kick, its spectrum and the \ctl{NOTE},
 \ctl{PLAY}, \ctl{EXPORT WAV} buttons. Every control has a tooltip; the knobs that do nothing with
 the other settings are greyed out.
 
@@ -176,7 +176,7 @@ the other settings are greyed out.
 \end{itemize}
 
 \subsection{Mute, solo, bypass}
-\ctl{M} and \ctl{S} in the titles of \ctl{AMP} (the body), \ctl{PUNCH}, \ctl{CLICK} and \ctl{SUB} mute a part of the
+\ctl{M} and \ctl{S} in the titles of \ctl{BODY}, \ctl{PUNCH}, \ctl{CLICK} and \ctl{SUB} mute a part of the
 kick or leave it alone; \ctl{BYP} bypasses \ctl{SWEEP} or a stage, its settings kept. It is a way to
 listen, heard from the next kick: the display and \ctl{EXPORT WAV} follow it (each part can be exported
 alone), but neither the presets nor the project keep it. \ctl{ALL ON}, in the header, brings the whole
@@ -198,7 +198,7 @@ the kick, and the parts exported one by one do not add up exactly to it.
 
 The tables give the ranges and the defaults. ``off'': the value that switches the function off.
 
-\subsection{1 PITCH: the pitch fall}
+\subsection{1 BODY: the pitch fall}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -222,7 +222,7 @@ even glide to the ear), figure~\ref{fig:pitch}.
 \label{fig:pitch}
 \end{figure}
 
-\subsection{2 AMP: the envelope}
+\subsection{1 BODY: the envelope}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -247,7 +247,7 @@ of the travel. \ctl{LENGTH} ends the kick whatever happens; in hardstyle, about 
 \label{fig:env}
 \end{figure}
 
-\subsection{3 PUNCH: a second oscillator}
+\subsection{2 PUNCH: a second oscillator}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -291,7 +291,53 @@ and with a punch into \ctl{OUT}.}
 \label{fig:punch}
 \end{figure}
 
-\subsection{4, 6, 7 STAGE 1, 2, 3: the distortion}
+\subsection{3 CLICK: the click}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Knob & Range & Default & Role \\ \midrule
+\ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-12$\dBFS & peak of the click; minimum: off \\
+\ctl{DECAY} & 0.2 -- 20\,ms & 2\,ms & time constant: short, a tick; long, a burst \\
+\ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre of the band-pass: low, a thud; high, a tick \\
+\ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & where the click enters the chain (as \ctl{PUNCH}) \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+A short burst of filtered white noise, added after the stages by default to stay crisp. The noise is the same
+at every hit: all kicks are identical.
+
+\subsection{4 SUB: a clean low end}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Knob & Range & Default & Role \\ \midrule
+\ctl{LEVEL} & $-60$ -- $+6$\dB & off & level of the clean low end (0\dB = that of the body); minimum: off \\
+\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & where the two are split \\ \bottomrule
+\end{tabularx}
+
+\medskip
+Below \ctl{SPLIT}, you hear the body as it is, a sine without distortion; above it, the output of the
+stages. So you can distort hard and keep a clean, steady low end. Set \ctl{SPLIT} above the note played
+(F1: 44\,Hz). The low end adds to the distortion: if the clipper works too much, turn \ctl{OUTPUT} down.
+
+\subsection{MOD: a tail that moves}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Knob & Range & Default & Role \\ \midrule
+\ctl{S1 | S2 | S3} & & S1 & the stage \\
+\ctl{RATE} & 0.1 -- 20\,Hz & 2\,Hz & speed \\
+\ctl{DEPTH} & 0 -- 3 octaves & 0 & depth; 0: off \\ \bottomrule
+\end{tabularx}
+
+\medskip
+During the tail, \ctl{PEAK FREQ} of the chosen stage goes up and down by
+\ctl{DEPTH} octaves: a long or held tail (\ctl{SUSTAIN}) keeps moving. That stage needs a
+\ctl{PEAK GAIN} ($+12$\dB for instance), and preferably an active stage after it. It starts from the same
+point at every note, in both modes. With \ctl{SUB}, the low end does not move.
+
+\subsection{5, 7, 8 STAGE 1, 2, 3: the distortion}
 
 Each stage saturates, then filters. The selector chooses the shape:
 \begin{itemize}
@@ -330,7 +376,7 @@ scooped mids (Euphoric), three hard stages, folding and sweep (Raw).}
 \label{fig:spectra}
 \end{figure}
 
-\subsection{5 SWEEP: the swept resonant peak}
+\subsection{6 SWEEP: the swept resonant peak}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -345,36 +391,6 @@ Knob & Range & Default & Role \\ \midrule
 \medskip
 Between stages~1 and~2, a resonant peak whose frequency falls from \ctl{START} to \ctl{END}:
 distorted by the next stages, it gives the screech of raw kicks.
-
-\subsection{SUB: a clean low end}
-
-\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
-\toprule
-Knob & Range & Default & Role \\ \midrule
-\ctl{LEVEL} & $-60$ -- $+6$\dB & off & level of the clean low end (0\dB = that of the body); minimum: off \\
-\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & where the two are split \\ \bottomrule
-\end{tabularx}
-
-\medskip
-Below \ctl{SPLIT}, you hear the body as it is, a sine without distortion; above it, the output of the
-stages. So you can distort hard and keep a clean, steady low end. Set \ctl{SPLIT} above the note played
-(F1: 44\,Hz). The low end adds to the distortion: if the clipper works too much, turn \ctl{OUTPUT} down.
-
-\subsection{8 CLICK: the click}
-
-\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
-\toprule
-Knob & Range & Default & Role \\ \midrule
-\ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-12$\dBFS & peak of the click; minimum: off \\
-\ctl{DECAY} & 0.2 -- 20\,ms & 2\,ms & time constant: short, a tick; long, a burst \\
-\ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre of the band-pass: low, a thud; high, a tick \\
-\ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & where the click enters the chain (as \ctl{PUNCH}) \\
-\bottomrule
-\end{tabularx}
-
-\medskip
-A short burst of filtered white noise, added after the stages by default to stay crisp. The noise is the same
-at every hit: all kicks are identical.
 
 \subsection{9 OUTPUT: the output}
 
@@ -396,8 +412,8 @@ the level of the kick (127: full level, linear in amplitude).
 \subsection{PLAY: the way of playing}\label{sec:modes}
 
 The mode, \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} and \ctl{BEND} are not part of the
-presets: they stay when one is loaded. \ctl{GLIDE}, \ctl{GLIDE TIME}, \ctl{RELEASE} and the
-modulation, which depend on the sound, are.
+presets: they stay when one is loaded. \ctl{GLIDE}, \ctl{GLIDE TIME} and \ctl{RELEASE}, which depend
+on the sound, are.
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -409,16 +425,9 @@ Knob & Range & Default & Role \\ \midrule
 \ctl{RELEASE} & 10 -- 3,000\,ms & minimum & Live + Sustain: fall after the note-off; minimum: as \ctl{DECAY} \\
 \ctl{LEGATO} & on / off & off & Live: a tied note moves the tail \\
 \ctl{PORTAMENTO} & 0 -- 1,000\,ms & 60\,ms & time of the legato move \\
-\ctl{BEND} & $\pm 24$ semitones & 0 & Live: bend of the tail, for automation \\
-\ctl{S1 | S2 | S3} & & S1 & modulation: the stage \\
-\ctl{MOD RATE} & 0.1 -- 20\,Hz & 2\,Hz & modulation: speed \\
-\ctl{MOD DEPTH} & 0 -- 3 octaves & 0 & modulation: depth; 0: off \\ \bottomrule
+\ctl{BEND} & $\pm 24$ semitones & 0 & Live: bend of the tail, for automation \\ \bottomrule
 \end{tabularx}
 
-\paragraph{Modulation.} During the tail, \ctl{PEAK FREQ} of the chosen stage goes up and down by
-\ctl{MOD DEPTH} octaves: a long or held tail (\ctl{SUSTAIN}) keeps moving. That stage needs a
-\ctl{PEAK GAIN} ($+12$\dB for instance), and preferably an active stage after it. It starts from the same
-point at every note, in both modes. With \ctl{SUB}, the low end does not move.
 
 \paragraph{RENDERED.} Each kick is computed once, whole, then replayed: the note-off is ignored
 and the CPU while playing is almost nil. The kicks of the last 16 notes played are kept; after a
@@ -495,7 +504,7 @@ envelopes included, not the way of playing: \ctl{RENDERED | LIVE}, \ctl{SUSTAIN}
   box/.style={draw=ink, rounded corners=2pt, fill=steel, minimum height=8mm, inner sep=3pt,
               font=\sffamily\footnotesize, align=center},
   arr/.style={-{Stealth[length=2mm]}, thick, ink}, node distance=4mm]
-\node[box] (osc) {oscillator\\(PITCH, AMP)};
+\node[box] (osc) {oscillator\\(BODY)};
 \node[box, below=of osc] (pun) {PUNCH};
 \node[draw=ink, circle, inner sep=1pt, right=6mm of osc] (sum1) {$+$};
 \node[box, right=6mm of sum1] (s1) {STAGE 1};
@@ -567,7 +576,7 @@ rate of the host (overshoot of the filters only).
   spectrum of the tail helps to check the fundamental.
 \item \textbf{Length}: set \ctl{LENGTH} and \ctl{DECAY} so that the tail leaves room for the bass
   or the next kick; \ctl{FADE} avoids the click of the cut.
-\item \textbf{Attack}: \ctl{START} and \ctl{TIME} of PITCH for a ``tok'' that follows the note;
+\item \textbf{Attack}: \ctl{START} and \ctl{TIME} of BODY for a ``tok'' that follows the note;
   \ctl{PUNCH} for a fixed attack; \ctl{CLICK} for presence in the mix.
 \item \textbf{Grain}: raise the \ctl{DRIVE} of stage~1 first, then sculpt with its bell before
   saturating again in stage~2.

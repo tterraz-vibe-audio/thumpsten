@@ -231,12 +231,12 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 
 ## Interface (étape 2b-2)
 - 1510 × 840 logiques (1240 avant le PUNCH), redimensionnable (proportions gardées). Sections
-  numérotées dans l'ordre du signal : en haut 1 PITCH → 2 AMP, 3 PUNCH (sélecteurs SINE | TRI et
-  S1 | S2 | S3 | OUT | CLIP, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 8 CLICK →
-  9 OUTPUT (CLIPPER, niveau de sortie) et PLAY (MODE RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE
-  TIME, PORTAMENTO, BEND : la façon de jouer, hors préréglages) ; au milieu la chaîne 4 STAGE 1 →
-  5 SWEEP → 6 STAGE 2 → 7 STAGE 3 (forme en
-  sélecteur OFF | SOFT | HARD | FOLD | ASYM, six boutons) ; en bas le kick à NOTE (forme d'onde
+  numérotées : en haut les sources, 1 BODY (hauteur et enveloppe du corps), 2 PUNCH (sélecteurs SINE | TRI et
+  S1 | S2 | S3 | OUT | CLIP, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 3 CLICK,
+  4 SUB, puis MOD et PLAY (MODE RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE
+  TIME, PORTAMENTO, BEND : la façon de jouer, hors préréglages) ; au milieu la chaîne 5 STAGE 1 →
+  6 SWEEP → 7 STAGE 2 → 8 STAGE 3 (forme en
+  sélecteur OFF | SOFT | HARD | FOLD | ASYM, six boutons) → 9 OUTPUT (CLIPPER, niveau de sortie) ; en bas le kick à NOTE (forme d'onde
   min/max remplie, hauteur de l'oscillateur en échelle log, fin de Hold en pointillé, début de la
   queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, PLAY
   (envoie la note au greffon tant que le bouton est tenu, `sendNote`), EXPORT WAV (boîte
@@ -316,7 +316,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   `-DTHUMPSTEN_UI_DEMO_PUNCHWAV='\"Z:<chemin>\"'`. Restent : écoute, boîte de choix du fichier dans un
   vrai hôte, captures `doc/captures/` à refaire avant la release. Idée : hauteur de l'échantillon réglable.
 - **Mute, solo, bypass** (2026-12-04, demande de l'utilisateur, dans la 1.1.0) : `plugin/Listening.hpp` ;
-  M | S sur corps (AMP), PUNCH, CLICK, BYP sur SWEEP et les étages, ALL ON dans l'en-tête. Outil d'écoute :
+  M | S sur corps (BODY), PUNCH, CLICK, BYP sur SWEEP et les étages, ALL ON dans l'en-tête. Outil d'écoute :
   ni préréglage ni projet ; affichage et EXPORT WAV suivent (nom du fichier complété). État DPF `listen` :
   l'interface l'envoie précédé de « ! », le greffon ignore un texte sans « ! » (relu d'un projet). Un kick
   qui sonne n'est pas touché (au coup suivant). `render -m`, `clap_host -m`. Non manié à la souris.
@@ -333,7 +333,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 - **SUB** (même jour, idée acceptée par l'utilisateur) : sous SPLIT, le corps sans distorsion à LEVEL ; au-dessus,
   la sortie de l'étage 3 (Linkwitz-Riley 24 dB/octave, les deux côtés en phase : pas de creux, vérifié sur les
   8 préréglages). Paramètres `sub_level` (minimum : coupé, aucune séparation), `sub_split`, en fin de liste ; non
-  suivis par l'automation pendant la queue. Section à droite de STAGE 3 (SWEEP resserré de 390 à 250 px), M | S
+  suivis par l'automation pendant la queue. Section dans la rangée du haut, après CLICK ; OUTPUT en bout de chaîne, en bas à droite (demande), M | S
   comme les autres sources. `splitSub()` hors ligne : sinon l'arrondi de `-ffast-math` changeait sur 23
   échantillons. Coupé dans tous les préréglages. Idées non faites : hauteur du sample de punch (écartée pour l'instant),
   nouvelle recherche de réglages avec SUB sur les kicks de référence.
@@ -341,8 +341,9 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   `punch_route` (défaut OUT, comme avant) ; l'énumération s'appelle désormais `ThumpstenRoute` (`kIntoStage1`...).
 - **Modulation de la queue** (même jour, même demande) : PEAK FREQ d'un étage (`mod_target`) × 2^(`mod_depth` sin),
   `mod_rate` 0,1-20 Hz, depuis `tailStartSamples`, dans les deux modes ; sans effet si l'étage est coupé ou son
-  PEAK GAIN nul (signalé dans PLAY). RATE et DEPTH suivis pendant la queue. Ni le drive ni le volume : ils
-  donnent le vacillement de hauteur de `test1` (session 88). Section PLAY sur deux rangées.
+  PEAK GAIN nul (signalé dans sa section). RATE et DEPTH suivis pendant la queue. Ni le drive ni le volume : ils
+  donnent le vacillement de hauteur de `test1` (session 88). Section MOD à côté de PLAY, hors de la chaîne
+  des traitements et hors de PLAY : elle agit aussi en RENDERED (remarque de l'utilisateur).
 - `-ffast-math` : toucher à `internalSample()` change parfois l'arrondi de 23 échantillons sur 9 millions
   (écart 3e-18) ; un code nouveau va dans une fonction `THUMPSTEN_NOINLINE` appelée sous condition.
 - Tests 636 + 79, validateur 47/47 Linux et Windows.
