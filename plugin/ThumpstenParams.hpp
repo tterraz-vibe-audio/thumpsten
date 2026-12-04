@@ -210,7 +210,7 @@ struct ThumpstenSetting { int param; float value; };
 
 struct ThumpstenPreset {
     const char* name;
-    ThumpstenSetting settings[24];   // terminated by { -1, 0 }
+    ThumpstenSetting settings[32];   // terminated by { -1, 0 }
 };
 
 static const ThumpstenPreset kThumpstenPresets[] = {
@@ -256,6 +256,28 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamHold, 100 }, { kParamDecay, 400 }, { kParamLength, 500 },
         { kParamShape1, kShapeSoft }, { kParamDrive1, 3 },
         { kParamShape2, kShapeOff },
+        { -1, 0 } } },
+    // the next two: settings fitted to the spectrogram of hardstyle kicks (LISEZMOI.md, "Pour reprendre");
+    // long, almost pure low tail under a layer of saturated mids
+    { "Deep", {
+        { kParamPitchStart, 240 }, { kParamPitchTime, 33 }, { kParamPitchCurve, 58 },
+        { kParamHold, 210 }, { kParamDecay, 520 }, { kParamLength, 860 },
+        { kParamShape1, kShapeHard }, { kParamDrive1, 38 }, { kParamLowCut1, 16 }, { kParamPeakFreq1, 210 },
+        { kParamPeakGain1, -24 }, { kParamPeakQ1, 0.61f },
+        { kParamSweepGain, 13 }, { kParamSweepStart, 6200 }, { kParamSweepEnd, 10000 }, { kParamSweepQ, 1.4f },
+        { kParamShape2, kShapeAsym }, { kParamDrive2, 2.3f }, { kParamLowCut2, 17 }, { kParamPeakFreq2, 510 },
+        { kParamPeakGain2, 11 },
+        { kParamShape3, kShapeSoft }, { kParamDrive3, 3.1f }, { kParamOutput, 1.2f },
+        { -1, 0 } } },
+    { "Crunch", {
+        { kParamClickLevel, -3.4f }, { kParamPitchStart, 250 }, { kParamPitchTime, 45 }, { kParamPitchCurve, 82 },
+        { kParamDecay, 570 }, { kParamLength, 1000 },
+        { kParamShape1, kShapeSoft }, { kParamDrive1, 35 }, { kParamPeakFreq1, 160 }, { kParamPeakGain1, -11 },
+        { kParamPeakQ1, 1.3f }, { kParamHighCut1, 1400 },
+        { kParamShape2, kShapeAsym }, { kParamDrive2, 13 }, { kParamLowCut2, 12 }, { kParamPeakFreq2, 180 },
+        { kParamPeakGain2, -18 }, { kParamPeakQ2, 0.39f },
+        { kParamShape3, kShapeAsym }, { kParamDrive3, 11 }, { kParamLowCut3, 65 }, { kParamPeakFreq3, 8300 },
+        { kParamPeakGain3, 13 }, { kParamOutput, 3.6f },
         { -1, 0 } } },
 };
 

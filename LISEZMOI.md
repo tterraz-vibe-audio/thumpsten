@@ -34,7 +34,7 @@ manuels, README).
   suréchantillonnée lue par le moteur ; en-tête du fichier).
 - `plugin/UserEnvelope.hpp` : les enveloppes dessinées par l'utilisateur (volume de la sortie,
   dry/wet des étages ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
-- `tests/test_engine.cpp` : 460 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `tests/test_engine.cpp` : 568 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
@@ -295,7 +295,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   `analyse_kick.py` ne trouve plus de hauteur dans sa queue.
 
 ## Préréglages
-Default, Euphoric, Raw, Hardcore, Tok, Clean sub : posés d'après des recettes, **pas réglés à
+Default, Euphoric, Raw, Hardcore, Tok, Clean sub (et Deep, Crunch : § « Pour reprendre ») : posés d'après des recettes, **pas réglés à
 l'oreille** (Euphoric : Curve 85 %, demande de l'utilisateur du 2026-12-02 ; PUNCH coupé partout) ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
 changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayage) est très chaotique. À reprendre à l'étape 2, avec l'outil
 d'analyse sur des kicks de référence fournis par l'utilisateur.
@@ -323,14 +323,16 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 - **CLIPPER OFF | SOFT | HARD** (même jour, même demande) : HARD = écrêtage franc à 0 dBFS, à la fréquence
   interne (repliement -95 dB) ; SOFT = l'ancien, kicks identiques au bit. Comme pour `punch_wave`, une
   automation VST3 de `clipper` écrite avec la 1.0.0 (oui) donne HARD.
-- Tests 460 + 79, validateur 47/47 Linux et Windows.
+- Tests 568 + 79, validateur 47/47 Linux et Windows.
 - **Kicks de référence** (2026-12-04 ; `../Hardstyle Kick 1 D2.wav`, `../Hardstyle Kick 8.wav`, jamais publiés) :
   G1 et C2, note atteinte en 140 et 200 ms, plein niveau jusqu'à 400 et 500 ms, -6 dBFS RMS (Euphoric -2),
   queue presque sinusoïdale plus une couche saturée de 300 à 1500 Hz. Réglages cherchés par optimisation
   (CMA-ES, distance de spectrogrammes ; `build/fit_kick/`, non suivi ; 25 min par kick sur 7 cœurs) :
   distance 12,4 (Euphoric) → 3,1 et 3,3. Deux essais par kick dans `build/ecoute_kicks/` (WAV, et
-  `.preset` à copier dans le dossier des préréglages) : **à écouter**, puis à arrondir et à ajouter aux
-  préréglages d'usine (en fin de liste) si retenus.
+  `.preset` à copier dans le dossier des préréglages) ; l'utilisateur ne distingue pas les essais : le mieux
+  mesuré de chaque kick, arrondi et réduit à une vingtaine de réglages, est devenu un **préréglage d'usine**,
+  en fin de liste : **Deep** (kick 1, distance 3,17) et **Crunch** (kick 8, 3,37). Queue juste de D1 à F2.
+  Les six autres préréglages sont inchangés. Tests avec les huit : 568 + 79.
 - **Suite** : préréglages à l'oreille (kicks de référence de l'utilisateur, `tools/analyse_kick.py`),
   essai dans un vrai hôte (clics, PLAY et clavier à l'écran par `sendNote`, boîte d'enregistrement,
   redimensionnement et repli du clavier, automation en Live), programme autonome joué pour de vrai
