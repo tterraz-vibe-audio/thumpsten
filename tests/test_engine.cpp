@@ -65,7 +65,7 @@
  *     kicks with and without the stage (1e-5).
  * 21. Punch from a WAV file (PunchSample): PCM and float formats, silence before the onset dropped,
  *     0.3 s kept, 96 kHz brought to 48 without folding, invalid files and texts refused; played
- *     at Punch level at any rate (a 1 kHz cosine, 1.2 % of full scale), Punch decay; no sample: no
+ *     at Punch level at any rate (a 1 kHz cosine, 1.2 % of full scale), Punch route, Punch shift, Punch decay; no sample: no
  *     punch (bit); rendered == live == head + live tail, every preset, both routes (bit).
  * 22. Elements muted (Listening): masks, text; each one the same kick as its own setting off (bit), head
  *     + live tail too; sources all muted: silence.
@@ -1347,6 +1347,73 @@ int main()
             renderKick(q, f1, fs, off, true);
             check(off == without, "wave Sample without a sample: no punch (bit)");
         }
+        // Punch route.  Stages off: the same kick into any stage or after them; into stage s alone = into
+        // the stage before it when that one is off, but not when it distorts; volume envelope at 0:
+        // silent except into the clipper, where the cosine comes out at Punch level x Output
+        {
+            float q[kParamCount];
+            std::vector<float> ref, out;
+            auto run = [&](const int route, std::vector<float>& o, const KickEnvelopes* const env = nullptr) {
+                q[kParamPunchRoute] = static_cast<float>(route);
+                renderKick(q, f1, 48000, o, true, 0, env, s.get());
+            };
+            std::memcpy(q, p, sizeof(q));
+            q[kParamShape1] = q[kParamShape2] = q[kParamShape3] = kShapeOff;
+            q[kParamSweepGain] = 0.0f;
+            run(kPunchPre, ref);
+            for (const int route : { kPunchStage2, kPunchStage3 })
+            {
+                run(route, out);
+                check(out == ref, fmt("punch route %g, stages off: as into stage 1 (bit)", route));
+            }
+            const int shape[3] = { kParamShape1, kParamShape2, kParamShape3 };
+            const int into[4] = { kPunchPre, kPunchStage2, kPunchStage3, kPunchPost };
+            for (int st = 0; st < 3; ++st)
+            {
+                std::memcpy(q, p, sizeof(q));
+                q[kParamSweepGain] = 0.0f;
+                for (int k = 0; k < 3; ++k)
+                    q[shape[k]] = k == st ? kShapeHard : kShapeOff;
+                q[kParamDrive1] = q[kParamDrive2] = q[kParamDrive3] = 12.0f;
+                run(into[0], ref);
+                for (int k = 1; k < 4; ++k)
+                {
+                    run(into[k], out);
+                    check((out == ref) == (k <= st), fmt("stage %g alone, punch into %g: distorted only if before it", st + 1, k + 1));
+                }
+            }
+            std::memcpy(q, p, sizeof(q));
+            q[kParamOutput] = -6.0f;
+            UserEnvelope zero;
+            zero.g[0] = zero.g[1] = 0.0f;
+            const KickEnvelopes env = outputOnly(zero);
+            run(kPunchPost, out, &env);
+            double peak = 0.0, worst = 0.0;
+            for (const float y : out)
+                peak = std::max(peak, std::fabs(static_cast<double>(y)));
+            run(kPunchClipper, out, &env);
+            const double late = Decimator::latency(8) - KickVoice::latencyFor(48000.0);   // fraction of a sample left
+            for (long i = 960; i < 4300; ++i)
+                worst = std::max(worst, std::fabs(out[i] - dbToGain(-12.0) * std::cos(2.0 * M_PI * (i - late) / 48.0)));
+            check(peak == 0.0 && worst < 0.001, fmt("volume envelope at 0: punch into OUT %g, into CLIP: gap %g", peak, worst));
+        }
+        // Punch shift: the same cosine 5 ms later, or cut by 5.25 ms (a quarter of a period: a sine), and
+        // nothing before
+        for (const float shift : { 5.0f, -5.25f })
+        {
+            p[kParamPunchShift] = shift;
+            std::vector<float> with, without;
+            renderKick(p, f1, 48000, with, true, 0, nullptr, s.get());
+            renderKick(p, f1, 48000, without, true);
+            double worst = 0.0, before = 0.0;
+            for (long i = 1200; i < 4200; ++i)
+                worst = std::max(worst, std::fabs(static_cast<double>(with[i]) - without[i]
+                                                  - dbToGain(-6.0) * std::cos(2.0 * M_PI * (i / 48.0 - shift))));
+            for (long i = 0; i < std::lround(48.0 * shift) - 30; ++i)
+                before = std::max(before, std::fabs(static_cast<double>(with[i]) - without[i]));
+            check(worst < 0.012 && before < 1e-3, fmt("punch sample, shift %g ms: gap %g, before it %g", shift, worst, before));
+        }
+        p[kParamPunchShift] = 0.0f;
         // Punch decay: -30 dB half of it later
         {
             p[kParamPunchDecay] = 100.0f;
@@ -1361,13 +1428,14 @@ int main()
         }
         // rendered == live from the start == head + live tail, to the bit
         for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
-            for (const float route : { 0.0f, 1.0f })
+            for (const float route : { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f })
             {
                 thumpstenApplyPreset(pr, p);
                 p[kParamPunchLevel] = 0.0f;
                 p[kParamPunchWave] = kPunchSampleWave;
                 p[kParamPunchRoute] = route;
                 p[kParamPunchDecay] = 400.0f;
+                p[kParamPunchShift] = route > 0.5f ? 30.0f : -12.0f;
                 std::vector<float> a;
                 renderKick(p, f1, 48000, a, false, 0, nullptr, longOne.get());
                 RenderedKick k;

@@ -180,7 +180,7 @@ the other settings are greyed out.
 kick or leave it alone; \ctl{BYP} bypasses \ctl{SWEEP} or a stage, its settings kept. It is a way to
 listen, heard from the next kick: the display and \ctl{EXPORT WAV} follow it (each part can be exported
 alone), but neither the presets nor the project keep it. \ctl{ALL ON}, in the header, brings the whole
-kick back. The stages distort the parts together: a \ctl{PRE} punch alone does not sound as it does in
+kick back. The stages distort the parts together: a punch sent into \ctl{S1} alone does not sound as it does in
 the kick, and the parts exported one by one do not add up exactly to it.
 
 \subsection{Handling the knobs}
@@ -189,7 +189,7 @@ the kick, and the parts exported one by one do not add up exactly to it.
 \item mouse wheel: a small step;
 \item double-click or \textsf{Ctrl}+click: default value;
 \item right-click: type a value (\textsf{Enter} to confirm, \textsf{Escape} to cancel);
-\item selectors (shapes, \ctl{SINE | TRI}, \ctl{PRE | POST}, \ctl{RENDERED | LIVE}): click the
+\item selectors (shapes, \ctl{SINE | TRI}, \ctl{S1 | S2}, \ctl{RENDERED | LIVE}): click the
   box wanted.
 \end{itemize}
 
@@ -253,7 +253,7 @@ of the travel. \ctl{LENGTH} ends the kick whatever happens; in hardstyle, about 
 \toprule
 Knob & Range & Default & Role \\ \midrule
 \ctl{SINE | TRI | WAV} & & SINE & sine, slightly brighter triangle, or a sound file \\
-\ctl{PRE | POST} & & PRE & before stage 1 (distorted) or after stage 3 (clean) \\
+\ctl{S1 | S2 | S3 | OUT | CLIP} & & S1 & where the punch enters the chain \\
 \ctl{LEVEL} & $-60$ -- $+6$\dB & off & level at the start; minimum: off \\
 \ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & pitch at the start \\
 \ctl{END} & 20\,Hz -- 2\,kHz & 150\,Hz & pitch it falls to \\
@@ -264,24 +264,30 @@ Knob & Range & Default & Role \\ \midrule
 
 \medskip
 The punch gives an attack that does not depend on the note: its pitch falls from \ctl{START} to
-\ctl{END} whatever note is played, without \ctl{TUNE}, glide, legato or bend. In \ctl{PRE}, it goes
-into stage~1 with the body and melts into its saturation (a saturated ``tok''); its level is
-counted against the body (0\dB = the level of the sine of the body). In \ctl{POST}, it is added
-after stage~3, clean, like the click, in dBFS. It is off by default and in every factory preset
-(figure~\ref{fig:punch}).
+\ctl{END} whatever note is played, without \ctl{TUNE}, glide, legato or bend. It is off by
+default and in every factory preset (figure~\ref{fig:punch}). The selector chooses where it enters:
+\begin{itemize}
+\item \ctl{S1}: into stage~1 with the body, it melts into its saturation (a saturated ``tok''); its
+  level is counted against the body (0\dB = the level of the sine of the body);
+\item \ctl{S2}, \ctl{S3}: into stage~2 (after the sweep) or~3, distorted by fewer stages;
+\item \ctl{OUT}: after stage~3, clean, like the click, in dBFS;
+\item \ctl{CLIP}: just before the clipper; neither the volume envelope \ctl{OUT} nor \ctl{LOW CUT}
+  touch it, \ctl{OUTPUT} and the final fade do.
+\end{itemize}
 
 \paragraph{WAV.} The punch is the start of a sound file (a ``tok'', or a whole kick whose attack
 you want) instead of the oscillator. Click \ctl{WAV} to choose the file; its waveform takes the place
 of \ctl{START} and \ctl{END}, and a click on it loads another one. The first 0.3\,s are kept, from the
 first sound on, in mono, with their peak at \ctl{LEVEL}; they are saved in the project and in your
 presets: the file itself is no longer needed. \ctl{DECAY} shortens the sample (at its maximum, it
-plays as recorded), \ctl{TONE} softens it. Its pitch does not follow the note.
+plays as recorded), \ctl{TONE} softens it; \ctl{SHIFT} ($\pm100$\,ms, in the place of \ctl{TIME}) moves it
+against the kick: to the left, its start is cut; to the right, it comes later. Its pitch does not follow the note.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.85\textwidth]{fig_punch_en.pdf}
-\caption{The first 60\,ms: the punch alone, then Euphoric without punch, with a \ctl{PRE} punch
-and with a \ctl{POST} punch.}
+\caption{The first 60\,ms: the punch alone, then Euphoric without punch, with a punch into \ctl{S1}
+and with a punch into \ctl{OUT}.}
 \label{fig:punch}
 \end{figure}
 
@@ -477,18 +483,21 @@ envelopes included, not the way of playing: \ctl{RENDERED | LIVE}, \ctl{SUSTAIN}
 \node[box, left=6mm of sum2] (clk) {CLICK};
 \node[box, right=6mm of sum2] (out) {OUTPUT\\(LOW CUT, gain,\\CLIPPER, FADE)};
 \draw[arr] (osc) -- (sum1);
-\draw[arr] (pun.east) -| node[pos=0.25, below, font=\sffamily\scriptsize] {PRE} (sum1);
+\draw[arr] (pun.east) -| node[pos=0.25, below, font=\sffamily\scriptsize] {S1} (sum1);
 \draw[arr] (sum1) -- (s1);
 \draw[arr] (s1) -- (sw);
 \draw[arr] (sw) -- (s2);
 \draw[arr] (s2) -- (s3);
 \draw[arr] (s3) -- (sum2);
 \draw[arr] (clk) -- (sum2);
-\draw[arr, dashed] (pun.south) |- ++(0,-6mm) -| node[pos=0.2, below, font=\sffamily\scriptsize] {POST}
+\draw[arr, dashed] (pun.south) |- ++(0,-6mm) -| node[pos=0.2, below, font=\sffamily\scriptsize] {OUT}
   ($(sum2.south)$);
 \draw[arr] (sum2) -- (out);
 \end{tikzpicture}}
 \end{center}
+
+The punch can also enter stage 2 (\ctl{S2}), stage 3 (\ctl{S3}) or just before the clipper
+(\ctl{CLIP}), not drawn.
 
 Everything is computed at an internal rate of at least 352.8\,kHz (8 times that of the host at
 44.1 and 48\,kHz, 4 times at 88.2 and 96\,kHz, twice at 176.4 and 192\,kHz), then brought back to

@@ -52,13 +52,14 @@ enum ThumpstenParam {
     kParamOutput,          // gain before the clipper, dB
     kParamClipper,         // to 0 dBFS: 0 off, 1 soft, 2 hard
     // punch: a second oscillator, independent of the note (no Tune, legato, glide nor bend), its
-    // pitch falling fast from Punch start to Punch end; added before stage 1 or after stage 3
+    // pitch falling fast from Punch start to Punch end; added at one of five points (Punch route)
     kParamPunchLevel,      // level of its envelope at the start, dB (minimum = off; its peak if Punch
                            //   decay is long against its period): before stage 1, against the body
-                           //   sine (peak = 0 dB); after stage 3, dBFS (before Output, like the click)
+                           //   sine (peak = 0 dB); after stage 3, dBFS (before Output, like the click);
+                           //   before stages 2 and 3, against the output of the stage before
     kParamPunchWave,       // 0 sine, 1 triangle, 2 sample (a WAV file: PunchSample.hpp; start, end and
                            //   time without effect; no sample loaded: no punch)
-    kParamPunchRoute,      // 0 pre: into stage 1 with the body; 1 post: added after stage 3, clean
+    kParamPunchRoute,      // where it is added (ThumpstenPunchRoute)
     kParamPunchStart,      // frequency at t = 0, Hz
     kParamPunchEnd,        // frequency it falls to, Hz
     kParamPunchTime,       // time constant of the fall (exponential in octaves), ms
@@ -81,6 +82,9 @@ enum ThumpstenParam {
     kParamPortamento,      // time of that move, ms (linear in semitones; 0: a jump)
     kParamBend,            // live only: pitch bend of the tail, semitones (smoothed, 5 ms), for
                            // automation; the head of the kick is pre-rendered, unbent
+    // added after 1.0.0 (at the end: the hosts know the parameters by their rank)
+    kParamPunchShift,      // sample of the punch: moved in time against the kick, ms (below 0: earlier, its
+                           // start is cut; above 0: later)
     kParamCount
 };
 
@@ -106,10 +110,20 @@ static inline bool thumpstenIsPresetParam(const int i)
 }
 
 enum ThumpstenPunchWave { kPunchSine = 0, kPunchTriangle, kPunchSampleWave, kPunchWaveCount };
-enum ThumpstenPunchRoute { kPunchPre = 0, kPunchPost, kPunchRouteCount };
+// point where the punch enters the chain; not in its order: 0 and 1 are those of 1.0.0
+enum ThumpstenPunchRoute
+{
+    kPunchPre = 0,   // into stage 1, with the body
+    kPunchPost,      // after stage 3, with the click
+    kPunchStage2,    // into stage 2 (after the sweep)
+    kPunchStage3,    // into stage 3
+    kPunchClipper,   // into the clipper: after the low cut and the volume envelope (Output still applies)
+    kPunchRouteCount
+};
+
 
 static const char* const kPunchWaveNames[kPunchWaveCount] = { "Sine", "Triangle", "Sample" };
-static const char* const kPunchRouteNames[kPunchRouteCount] = { "Pre", "Post" };
+static const char* const kPunchRouteNames[kPunchRouteCount] = { "Stage 1", "Output", "Stage 2", "Stage 3", "Clipper" };
 
 enum ThumpstenClipper { kClipperOff = 0, kClipperSoft, kClipperHard, kClipperCount };
 
@@ -171,7 +185,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "clipper",      "Clipper",      "",     0.0f,     2.0f,     1.0f, true  },
     { "punch_level",  "Punch level",  "dB", -60.0f,     6.0f,   -60.0f, false },
     { "punch_wave",   "Punch wave",   "",     0.0f,     2.0f,     0.0f, true  },
-    { "punch_route",  "Punch route",  "",     0.0f,     1.0f,     0.0f, true  },
+    { "punch_route",  "Punch route",  "",     0.0f,     4.0f,     0.0f, true  },
     { "punch_start",  "Punch start",  "Hz",  50.0f, 10000.0f,  2000.0f, false },
     { "punch_end",    "Punch end",    "Hz",  20.0f,  2000.0f,   150.0f, false },
     { "punch_time",   "Punch time",   "ms",   0.5f,   100.0f,     6.0f, false },
@@ -185,6 +199,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "legato",       "Legato",       "",     0.0f,     1.0f,     0.0f, true  },
     { "portamento",   "Portamento",   "ms",   0.0f,  1000.0f,    60.0f, false },
     { "bend",         "Bend",         "st", -24.0f,    24.0f,     0.0f, false },
+    { "punch_shift",  "Punch shift",  "ms", -100.0f,  100.0f,    0.0f, false },
 };
 
 enum ThumpstenMode { kModeRendered = 0, kModeLive };

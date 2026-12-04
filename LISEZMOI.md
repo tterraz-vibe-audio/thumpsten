@@ -34,12 +34,12 @@ manuels, README).
   suréchantillonnée lue par le moteur ; en-tête du fichier).
 - `plugin/UserEnvelope.hpp` : les enveloppes dessinées par l'utilisateur (volume de la sortie,
   dry/wet des étages ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
-- `tests/test_engine.cpp` : 568 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `tests/test_engine.cpp` : 606 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
-  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 57
+  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 58
   paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie).
 - `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
@@ -232,7 +232,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 ## Interface (étape 2b-2)
 - 1510 × 840 logiques (1240 avant le PUNCH), redimensionnable (proportions gardées). Sections
   numérotées dans l'ordre du signal : en haut 1 PITCH → 2 AMP, 3 PUNCH (sélecteurs SINE | TRI et
-  PRE | POST, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 8 CLICK →
+  S1 | S2 | S3 | OUT | CLIP, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 8 CLICK →
   9 OUTPUT (CLIPPER, niveau de sortie) et PLAY (MODE RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE
   TIME, PORTAMENTO, BEND : la façon de jouer, hors préréglages) ; au milieu la chaîne 4 STAGE 1 →
   5 SWEEP → 6 STAGE 2 → 7 STAGE 3 (forme en
@@ -306,7 +306,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   du premier son (-50 dB), mono, 48 kHz et 16 bits au plus, crête à LEVEL ; le contenu (pas le chemin) est
   enregistré : état DPF `punch` (< 40 ko), ligne `punch=` des préréglages de l'utilisateur, jeu A/B
   inactif (`;punch=`), seulement si la forme est WAV. Un préréglage dont la forme n'est pas WAV laisse
-  l'échantillon chargé. LEVEL, DECAY (maximum : aucun déclin), TONE, PRE | POST agissent ; START, END, TIME
+  l'échantillon chargé. LEVEL, DECAY (maximum : aucun déclin), TONE et le point d'insertion agissent ; START, END, TIME
   sans effet. Charger un fichier passe la forme à WAV, et LEVEL à -6 dB s'il était coupé. Les
   échantillons donnés au greffon sont gardés jusqu'à `activate()` (les voix ont un simple pointeur).
   Kicks sans échantillon **identiques au bit** à ceux de la 1.0.0 (6 préréglages, 44,1 à 192 kHz, deux
@@ -323,7 +323,14 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
 - **CLIPPER OFF | SOFT | HARD** (même jour, même demande) : HARD = écrêtage franc à 0 dBFS, à la fréquence
   interne (repliement -95 dB) ; SOFT = l'ancien, kicks identiques au bit. Comme pour `punch_wave`, une
   automation VST3 de `clipper` écrite avec la 1.0.0 (oui) donne HARD.
-- Tests 568 + 79, validateur 47/47 Linux et Windows.
+- **SHIFT** du punch WAV (même jour, même demande ; paramètre `punch_shift`, ±100 ms, ajouté **en fin de liste** :
+  les hôtes connaissent les paramètres par leur rang) : négatif, début du sample coupé (fondu d'entrée de
+  0,5 ms) ; positif, retardé ; bouton à la place de TIME en mode WAV. À 0 : inchangé.
+- **Point d'insertion du punch** S1 | S2 | S3 | OUT | CLIP au lieu de PRE | POST (même jour, même demande) :
+  `punch_route` 0 = S1 (PRE) et 1 = OUT (POST) comme en 1.0.0, puis 2 = S2, 3 = S3, 4 = CLIP (après LOW CUT
+  et l'enveloppe OUT ; OUTPUT s'applique) ; l'ordre de l'interface est dans `kPunchRouteOrder`. Une automation
+  VST3 écrite avec la 1.0.0 (POST) donne CLIP. Anciens kicks identiques au bit.
+- Tests 606 + 79, validateur 47/47 Linux et Windows.
 - **Kicks de référence** (2026-12-04 ; `../Hardstyle Kick 1 D2.wav`, `../Hardstyle Kick 8.wav`, jamais publiés) :
   G1 et C2, note atteinte en 140 et 200 ms, plein niveau jusqu'à 400 et 500 ms, -6 dBFS RMS (Euphoric -2),
   queue presque sinusoïdale plus une couche saturée de 300 à 1500 Hz. Réglages cherchés par optimisation

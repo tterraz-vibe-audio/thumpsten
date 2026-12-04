@@ -185,7 +185,7 @@ boutons sans effet avec les autres réglages sont grisés.
 partie du kick ou la laissent seule ; \ctl{BYP} contourne \ctl{SWEEP} ou un étage en gardant ses réglages.
 C'est une façon d'écouter, entendue à partir du kick suivant : l'affichage et \ctl{EXPORT WAV} la suivent
 (chaque partie s'exporte seule), mais ni les préréglages ni le projet ne la gardent. \ctl{ALL ON}, dans
-l'en-tête, rend le kick entier. Les étages saturent les parties ensemble : un punch \ctl{PRE} seul ne
+l'en-tête, rend le kick entier. Les étages saturent les parties ensemble : un punch envoyé dans \ctl{S1} seul ne
 sonne pas comme dans le kick, et les parties exportées une à une ne redonnent pas exactement le kick.
 
 \subsection{Manipuler les boutons}
@@ -195,7 +195,7 @@ sonne pas comme dans le kick, et les parties exportées une à une ne redonnent 
 \item double-clic ou \textsf{Ctrl}+clic : valeur par défaut ;
 \item clic droit : saisie d'une valeur au clavier (\textsf{Entrée} pour valider,
   \textsf{Échap} pour annuler) ;
-\item sélecteurs (formes, \ctl{SINE | TRI}, \ctl{PRE | POST}, \ctl{RENDERED | LIVE}) : un clic sur
+\item sélecteurs (formes, \ctl{SINE | TRI}, \ctl{S1 | S2}, \ctl{RENDERED | LIVE}) : un clic sur
   la case voulue.
 \end{itemize}
 
@@ -261,7 +261,7 @@ hardstyle, environ un temps.
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{SINE | TRI | WAV} & & SINE & sinus, triangle un peu plus brillant, ou fichier son \\
-\ctl{PRE | POST} & & PRE & avant l'étage 1 (distordu) ou après l'étage 3 (propre) \\
+\ctl{S1 | S2 | S3 | OUT | CLIP} & & S1 & endroit où le punch entre dans la chaîne \\
 \ctl{LEVEL} & $-60$ -- $+6$\dB & off & niveau au départ ; minimum : coupé \\
 \ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & hauteur au départ \\
 \ctl{END} & 20\,Hz -- 2\,kHz & 150\,Hz & hauteur d'arrivée \\
@@ -272,25 +272,32 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 
 \medskip
 Le punch donne une attaque qui ne dépend pas de la note : sa hauteur tombe de \ctl{START} à
-\ctl{END} quelle que soit la note jouée, sans \ctl{TUNE}, ni glide, ni legato, ni bend. En
-\ctl{PRE}, il entre dans l'étage~1 avec le corps et se fond dans sa saturation (un « tok »
-saturé) ; son niveau se compte par rapport au corps (0\dB = le niveau de la sinusoïde du corps).
-En \ctl{POST}, il s'ajoute après l'étage~3, net, comme le clic, en dBFS. Il est coupé par défaut
-et dans tous les préréglages d'usine (figure~\ref{fig:punch}).
+\ctl{END} quelle que soit la note jouée, sans \ctl{TUNE}, ni glide, ni legato, ni bend. Il est
+coupé par défaut et dans tous les préréglages d'usine (figure~\ref{fig:punch}). Le sélecteur choisit où
+il entre :
+\begin{itemize}
+\item \ctl{S1} : dans l'étage~1 avec le corps, il se fond dans sa saturation (un « tok » saturé) ; son
+  niveau se compte par rapport au corps (0\dB = le niveau de la sinusoïde du corps) ;
+\item \ctl{S2}, \ctl{S3} : dans l'étage~2 (après le balayage) ou~3, distordu par moins d'étages ;
+\item \ctl{OUT} : après l'étage~3, net, comme le clic, en dBFS ;
+\item \ctl{CLIP} : juste avant l'écrêteur ; ni l'enveloppe de volume \ctl{OUT} ni \ctl{LOW CUT} n'y
+  touchent, \ctl{OUTPUT} et le fondu de fin si.
+\end{itemize}
 
 \paragraph{WAV.} Le punch est le début d'un fichier son (un « tok », ou un kick entier dont on veut
 l'attaque) à la place de l'oscillateur. Cliquez sur \ctl{WAV} pour choisir le fichier ; sa forme
 d'onde prend la place de \ctl{START} et \ctl{END}, un clic dessus en charge un autre. Les 0,3 premières
 secondes sont gardées, à partir du premier son, en mono, leur crête à \ctl{LEVEL} ; elles sont
 enregistrées dans le projet et dans vos préréglages : le fichier lui-même n'est plus nécessaire.
-\ctl{DECAY} raccourcit l'échantillon (au maximum, il est joué tel quel), \ctl{TONE} l'adoucit. Sa
-hauteur ne suit pas la note.
+\ctl{DECAY} raccourcit l'échantillon (au maximum, il est joué tel quel), \ctl{TONE} l'adoucit ;
+\ctl{SHIFT} ($\pm100$\,ms, à la place de \ctl{TIME}) le décale par rapport au kick :
+vers la gauche, son début est coupé ; vers la droite, il arrive plus tard. Sa hauteur ne suit pas la note.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.85\textwidth]{fig_punch.pdf}
-\caption{Les 60 premières ms : le punch seul, puis Euphoric sans punch, avec un punch \ctl{PRE}
-et avec un punch \ctl{POST}.}
+\caption{Les 60 premières ms : le punch seul, puis Euphoric sans punch, avec un punch dans \ctl{S1}
+et avec un punch dans \ctl{OUT}.}
 \label{fig:punch}
 \end{figure}
 
@@ -487,18 +494,21 @@ préréglage. Un préréglage garde le son, enveloppes comprises, pas la façon 
 \node[box, left=6mm of sum2] (clk) {CLICK};
 \node[box, right=6mm of sum2] (out) {OUTPUT\\(LOW CUT, gain,\\CLIPPER, FADE)};
 \draw[arr] (osc) -- (sum1);
-\draw[arr] (pun.east) -| node[pos=0.25, below, font=\sffamily\scriptsize] {PRE} (sum1);
+\draw[arr] (pun.east) -| node[pos=0.25, below, font=\sffamily\scriptsize] {S1} (sum1);
 \draw[arr] (sum1) -- (s1);
 \draw[arr] (s1) -- (sw);
 \draw[arr] (sw) -- (s2);
 \draw[arr] (s2) -- (s3);
 \draw[arr] (s3) -- (sum2);
 \draw[arr] (clk) -- (sum2);
-\draw[arr, dashed] (pun.south) |- ++(0,-6mm) -| node[pos=0.2, below, font=\sffamily\scriptsize] {POST}
+\draw[arr, dashed] (pun.south) |- ++(0,-6mm) -| node[pos=0.2, below, font=\sffamily\scriptsize] {OUT}
   ($(sum2.south)$);
 \draw[arr] (sum2) -- (out);
 \end{tikzpicture}}
 \end{center}
+
+Le punch peut aussi entrer dans l'étage 2 (\ctl{S2}), l'étage 3 (\ctl{S3}) ou juste avant l'écrêteur
+(\ctl{CLIP}), non dessinés.
 
 Tout est calculé à une fréquence interne d'au moins 352,8\,kHz (8 fois celle de l'hôte à 44,1 et
 48\,kHz, 4 fois à 88,2 et 96\,kHz, 2 fois à 176,4 et 192\,kHz), puis ramené à la fréquence de

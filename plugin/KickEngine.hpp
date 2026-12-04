@@ -40,8 +40,10 @@
  *     Punch level * exp(-60 dB at Punch decay), low-passed at Punch tone (Q 0.707, off at its
  *     maximum), ended at -120 dB (2 Punch decay); real time t: Sustain does not hold it.
  *     Or a sample (setPunchSample, PunchSample.hpp) instead of the oscillator: the same level,
- *     decay (none at its maximum) and tone.
- *     Pre: added to the body before stage 1; Post: added after stage 3, with the click
+ *     decay (none at its maximum) and tone, moved in time by Punch shift: later, the decay starts
+ *     with it; earlier, its start is cut (0.5 ms fade-in).
+ *     Added, as Punch route says, to the input of stage 1 (with the body), 2 (after the sweep) or 3,
+ *     after stage 3 with the click, or just before the clipper (times Output; no low cut, no envelope)
  *   stage 1: shaper(Drive * x), then low cut, peak, high cut (RBJ biquads); Off: bypassed
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
@@ -759,14 +761,19 @@ private:
         fPunchEnd = fP[kParamPunchEnd];
         fPunchRatio = std::log(fP[kParamPunchStart] / fPunchEnd);
         fPunchTri = std::lround(fP[kParamPunchWave]) == kPunchTriangle;
-        fPunchPost = std::lround(fP[kParamPunchRoute]) == kPunchPost;
+        fPunchRoute = static_cast<int>(std::lround(fP[kParamPunchRoute]));
         fPunchAmp = dbToGain(fP[kParamPunchLevel]);
         fPunchE = 1.0; fPunchG = 1.0; fPunchPhase = 0.0;
         if (fPunchWav)
         {
             fPunchStep = fPunchSample->tableRate() / fFi;
+            const double shift = fP[kParamPunchShift] * 1e-3;
+            fPunchDelay = std::lround(std::max(0.0, shift) * fFi);
+            fPunchSkip = std::max(0.0, -shift) * fPunchSample->tableRate();
+            fPunchFadeIn = shift < 0.0 ? std::lround(0.0005 * fFi) : 0;
             // past its end: 20 ms more, for the low-pass
-            const long length = static_cast<long>(std::ceil((fPunchSample->seconds() + 0.02) * fFi));
+            const double left = std::max(0.0, fPunchSample->seconds() - std::max(0.0, -shift));
+            const long length = static_cast<long>(std::ceil((left + 0.02) * fFi));
             if (fP[kParamPunchDecay] >= kThumpstenParams[kParamPunchDecay].max)
             {
                 fPunchDe = 1.0;
@@ -774,6 +781,7 @@ private:
             }
             else
                 fPunchLen = std::min(fPunchLen, length);
+            fPunchLen += fPunchDelay;
         }
         fPunchLp = Biquad();
         if (fP[kParamPunchTone] < kThumpstenParams[kParamPunchTone].max)
@@ -785,7 +793,12 @@ private:
     {
         if (fPunchWav)
         {
-            const double y = fPunchAmp * fPunchE * fPunchSample->at(static_cast<double>(fI) * fPunchStep);
+            const long i = fI - fPunchDelay;
+            if (i < 0)
+                return 0.0;
+            double y = fPunchAmp * fPunchE * fPunchSample->at(static_cast<double>(i) * fPunchStep + fPunchSkip);
+            if (i < fPunchFadeIn)
+                y *= 0.5 - 0.5 * std::cos(M_PI * i / fPunchFadeIn);
             fPunchE *= fPunchDe;
             return fPunchLp.active ? fPunchLp.process(y) : y;
         }
@@ -927,7 +940,7 @@ private:
         if (punchNow)
         {
             punch = punchSample();
-            if (!fPunchPost)
+            if (fPunchRoute == kPunchPre)
                 x += punch;
         }
 
@@ -941,17 +954,23 @@ private:
             x = fSw.process(x);
             fGs *= fDsw;
         }
+        if (punchNow && fPunchRoute == kPunchStage2)
+            x += punch;
         x = stage(1, x, ex);
+        if (punchNow && fPunchRoute == kPunchStage3)
+            x += punch;
         x = stage(2, x, ex);
 
         if (fClickOn && fI < fClickLen)
             x += fClickGain * clickSample();
-        if (punchNow && fPunchPost)
+        if (punchNow && fPunchRoute == kPunchPost)
             x += punch;
 
         x = fGain * fOutHp.process(x);
         if (fRun[kEnvOutput].on)
             x *= fRun[kEnvOutput].gain(ex, fTe);
+        if (punchNow && fPunchRoute == kPunchClipper)
+            x += fGain * punch;
         if (fClipHard)
             x = std::max(-1.0, std::min(1.0, x));
         else if (fClip)
@@ -1007,7 +1026,8 @@ private:
     Biquad fClickBp, fClickLp1, fClickLp2;
     uint64_t fRng = 0;
 
-    bool fPunchOn = false, fPunchTri = false, fPunchPost = false;
+    bool fPunchOn = false, fPunchTri = false;
+    int fPunchRoute = kPunchPre;
     long fPunchLen = 0;
     double fPunchDe = 0, fPunchDg = 0, fPunchEnd = 0, fPunchRatio = 0, fPunchAmp = 0;
     double fPunchE = 0, fPunchG = 0, fPunchPhase = 0;
@@ -1015,6 +1035,8 @@ private:
     bool fPunchWav = false;                      // the sample instead of the oscillator
     const PunchSample* fPunchSample = nullptr;   // not owned
     double fPunchStep = 0;                       // positions of its table per internal sample
+    double fPunchSkip = 0;                       // position it starts from
+    long fPunchDelay = 0, fPunchFadeIn = 0;      // internal samples
 
     KickEnvelopes fEnvs;
     EnvelopeRunner fRun[kEnvCount];

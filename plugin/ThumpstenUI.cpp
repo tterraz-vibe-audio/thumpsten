@@ -167,8 +167,8 @@ static const float kRowPa = 168.0f, kRowPb = 266.0f;     // PUNCH: under its sel
 // segmented selector of the shape of a stage, under its title
 static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStage[s].w - 28, 24 }; }
 
-static const Rect kPunchWave  = { 484, 98, 124, 22 };   // SINE | TRI | WAV
-static const Rect kPunchRoute = { 616, 98, 100, 22 };   // PRE | POST
+static const Rect kPunchWave  = { 484, 98, 94, 22 };    // SINE | TRI | WAV
+static const Rect kPunchRoute = { 584, 98, 132, 22 };   // S1 | S2 | S3 | OUT | CLIP
 static const Rect kPunchFile  = { 560, 134, 156, 72 };  // wave WAV: the sample, instead of START and END
 static const Rect kMode    = { 1126, 104, 170, 26 };     // RENDERED | LIVE
 static const Rect kSustain = { 1304, 104, 84, 26 };
@@ -271,13 +271,16 @@ static const KnobDef kKnobs[] = {
     // 3 PUNCH
     { kParamPunchLevel, 515.0f, kRowPa, 20.0f, "LEVEL",
       "Level of the punch, a second oscillator whose pitch falls fast, whatever the note: the tok "
-      "of the kick. PRE: against the body (0 dB = its level), distorted with it. POST: dBFS, added "
-      "clean after the stages. Minimum: off." },
+      "of the kick. Into S1: against the body (0 dB = its level), distorted with it. Into OUT, CLIP: "
+      "dBFS, clean. Minimum: off." },
     { kParamPunchStart, 600.0f, kRowPa, 20.0f, "START",
       "Frequency of the punch at the start of the kick." },
     { kParamPunchEnd, 685.0f, kRowPa, 20.0f, "END", "Frequency the punch falls to." },
     { kParamPunchTime, 515.0f, kRowPb, 20.0f, "TIME",
       "Time constant of the fall of the punch from START to END (even in octaves)." },
+    { kParamPunchShift, 515.0f, kRowPb, 20.0f, "SHIFT",
+      "Moves the sample against the kick. To the left: earlier, its start is cut (dimmed on the waveform). "
+      "To the right: later."},
     { kParamPunchDecay, 600.0f, kRowPb, 20.0f, "DECAY",
       "Fall of the level of the punch to -60 dB (exponential): short, a snap; long, a tone." },
     { kParamPunchTone, 685.0f, kRowPb, 20.0f, "TONE",
@@ -356,7 +359,7 @@ static const char* const kHelpShape =
 static const char* const kHelpSource =
     "M: mutes this part of the kick; S: solo, the parts that are not solo are silent. To listen only: "
     "heard from the next kick, followed by the display and EXPORT WAV, in no preset nor project. "
-    "A punch before stage 1 (PRE) is distorted with the body: alone, it does not sound as it does in the kick.";
+    "A punch that goes into a stage is distorted with the body: alone, it does not sound as it does in the kick.";
 static const char* const kHelpBypass =
     "Bypasses this treatment, its settings kept. To listen only: heard from the next kick, followed "
     "by the display and EXPORT WAV, in no preset nor project.";
@@ -416,9 +419,10 @@ static const Zone kZones[kNumZones] = {
     { kPunchWave, "PUNCH WAVE", 
       "Wave of the punch: SINE, round; TRI (triangle), a little brighter (odd harmonics); WAV, the "
       "start of a sound file (a tok, a kick), with LEVEL, DECAY and TONE." },
-    { kPunchRoute, "PUNCH ROUTE",
-      "PRE: the punch goes into stage 1 with the body and is distorted with it (a saturated tok). "
-      "POST: it is added after stage 3, clean, like the click." },
+    { kPunchRoute, "PUNCH INTO",
+      "Where the punch enters. S1, S2, S3: into that stage, distorted by it and the next ones (S2: after "
+      "the sweep). OUT: after the stages, clean, like the click. CLIP: just before the clipper, untouched "
+      "by the volume envelope and the LOW CUT." },
     { { kEnvSel.x - 1, kEnvSel.y, kEnvSel.w + 2, kEnvSel.h }, "ENVELOPES",
       "The envelope drawn on the kick: OUT, the volume of the output (before the clipper); S1, S2, "
       "S3, the dry/wet of each distortion stage (top: the stage alone; bottom: its input, dry; "
@@ -440,7 +444,9 @@ static const int kHoverZoneBase = 100;
 
 static const char* const kShapeLabels[kShapeCount] = { "OFF", "SOFT", "HARD", "FOLD", "ASYM" };
 static const char* const kPunchWaveLabels[kPunchWaveCount] = { "SINE", "TRI", "WAV" };
-static const char* const kPunchRouteLabels[kPunchRouteCount] = { "PRE", "POST" };
+// in the order of the chain
+static const char* const kPunchRouteLabels[kPunchRouteCount] = { "S1", "S2", "S3", "OUT", "CLIP" };
+static const int kPunchRouteOrder[kPunchRouteCount] = { kPunchPre, kPunchStage2, kPunchStage3, kPunchPost, kPunchClipper };
 static const char* const kClipperLabels[kClipperCount] = { "OFF", "SOFT", "HARD" };
 static const int kShapeParam[3] = { kParamShape1, kParamShape2, kParamShape3 };
 
@@ -583,6 +589,9 @@ protected:
 # endif
 # ifdef THUMPSTEN_UI_DEMO_PUNCHWAV
             loadPunch(THUMPSTEN_UI_DEMO_PUNCHWAV);   // screenshots: a WAV file (a string)
+#  ifdef THUMPSTEN_UI_DEMO_PUNCHSHIFT
+            setOnce(kParamPunchShift, THUMPSTEN_UI_DEMO_PUNCHSHIFT);
+#  endif
 # endif
         }
 #endif
@@ -774,7 +783,11 @@ protected:
             return true;
         }
         if (punchIsSample() && kPunchFile.contains(x, y)) { browsePunch(); return true; }
-        if (kPunchRoute.contains(x, y)) { setOnce(kParamPunchRoute, segmentAt(kPunchRoute, x, kPunchRouteCount)); return true; }
+        if (kPunchRoute.contains(x, y)) 
+        {
+            setOnce(kParamPunchRoute, kPunchRouteOrder[static_cast<int>(segmentAt(kPunchRoute, x, kPunchRouteCount))]);
+            return true;
+        }
         if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
         if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
         if (kClipper.contains(x, y)) { setOnce(kParamClipper, segmentAt(kClipper, x, kClipperCount)); return true; }
@@ -1058,6 +1071,8 @@ private:
             return std::log(std::fmax(v, q.min) / q.min) / std::log(q.max / q.min);
         if (p == kParamAttack)   // squared travel: the short attacks of a kick on most of it
             return std::sqrt(std::fmax(0.0f, (v - q.min) / (q.max - q.min)));
+        if (p == kParamPunchShift)   // squared travel on both sides of 0: the first ms count
+            return 0.5f + 0.5f * (v < 0.0f ? -std::sqrt(v / q.min) : std::sqrt(v / q.max));
         return (v - q.min) / (q.max - q.min);
     }
 
@@ -1069,6 +1084,11 @@ private:
             return q.min * std::pow(q.max / q.min, n);
         if (p == kParamAttack)
             n *= n;
+        if (p == kParamPunchShift)
+        {
+            const float s = 2.0f * n - 1.0f;
+            return s < 0.0f ? q.min * s * s : q.max * s * s;
+        }
         const float v = q.min + n * (q.max - q.min);
         return q.integer ? std::round(v) : v;
     }
@@ -1991,6 +2011,11 @@ private:
                 std::snprintf(buf, size, "%+.1f st", v);
             return;
         }
+        if (p == kParamPunchShift)
+        {
+            std::snprintf(buf, size, "%+.1f ms", v);
+            return;
+        }
         if (p == kParamPitchCurve && detail)
         {
             std::snprintf(buf, size, "%.0f %% (%s)", v, v < 33.0f ? "fast in Hz" : v > 67.0f ? "even in octaves" : "between");
@@ -2022,7 +2047,7 @@ private:
     {
         if (p >= kParamTune && p <= kParamDecay)
             return thumpsten::kElementBody;
-        if (p >= kParamPunchLevel && p <= kParamPunchTone)
+        if ((p >= kParamPunchLevel && p <= kParamPunchTone) || p == kParamPunchShift)
             return thumpsten::kElementPunch;
         if (p >= kParamClickLevel && p <= kParamClickTone)
             return thumpsten::kElementClick;
@@ -2062,6 +2087,7 @@ private:
         case kParamPunchEnd:
         case kParamPunchTime: return !punchIsSample() && !isOff(kParamPunchLevel);
         case kParamPunchDecay:
+        case kParamPunchShift:
         case kParamPunchTone: return !isOff(kParamPunchLevel);
         case kParamSweepStart:
         case kParamSweepEnd:
@@ -2366,10 +2392,13 @@ private:
                 drawKnob(k);
     }
 
-    // wave WAV: the sample is drawn in their place
+    // wave WAV: the sample is drawn in the place of START and END, SHIFT in that of TIME
     bool knobHidden(const int k) const
     {
-        return punchIsSample() && (kKnobs[k].param == kParamPunchStart || kKnobs[k].param == kParamPunchEnd);
+        const int p = kKnobs[k].param;
+        if (p == kParamPunchShift)
+            return !punchIsSample();
+        return punchIsSample() && (p == kParamPunchStart || p == kParamPunchEnd || p == kParamPunchTime);
     }
 
     void drawPunchFile()
@@ -2409,6 +2438,22 @@ private:
         strokeWidth(1.0f);
         strokeColor(fT->waveLine);
         stroke();
+        // the start cut by SHIFT, dimmed
+        const float cut = std::fmin(1.0f, static_cast<float>(-fValues[kParamPunchShift] * 1e-3 / fPunch->seconds()));
+        if (cut > 0.0f)
+        {
+            Color veil(fT->plot);
+            veil.alpha = 0.75f;
+            beginPath();
+            rect(r.x + 6, r.y + 3, columns * cut, 52);
+            fillColor(veil);
+            fill();
+            beginPath();
+            moveTo(r.x + 6 + columns * cut, r.y + 4);
+            lineTo(r.x + 6 + columns * cut, r.y + 54);
+            strokeColor(fT->gold);
+            stroke();
+        }
         char ms[24];
         std::snprintf(ms, sizeof(ms), "%.0f ms", 1000.0 * fPunch->seconds());
         label(r.x + r.w - 6, r.y + r.h - 9, 9, fT->dim, ALIGN_RIGHT | ALIGN_MIDDLE, ms);
@@ -2431,11 +2476,14 @@ private:
             globalAlpha(0.35f);
         segmented(kPunchWave, kPunchWaveLabels, kPunchWaveCount,
                   static_cast<int>(std::lround(fValues[kParamPunchWave])), 9);
-        segmented(kPunchRoute, kPunchRouteLabels, kPunchRouteCount,
-                  static_cast<int>(std::lround(fValues[kParamPunchRoute])), 9);
+        int route = 0;
+        while (route < kPunchRouteCount - 1 && kPunchRouteOrder[route] != std::lround(fValues[kParamPunchRoute]))
+            ++route;
+        segmented(kPunchRoute, kPunchRouteLabels, kPunchRouteCount, route, 8.5f);
         if (!punchOn)
             globalAlpha(1.0f);
         drawKnobs(kParamPunchLevel, kParamPunchTone);
+        drawKnobs(kParamPunchShift, kParamPunchShift);
         if (punchIsSample())
             drawPunchFile();
         sectionTitle(kSecClick, "8", "CLICK", "", thumpsten::kElementClick);

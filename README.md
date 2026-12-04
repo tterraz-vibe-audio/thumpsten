@@ -14,8 +14,8 @@ and a noise **click**.
   hertz and exponential in octaves; **Tune** against the MIDI note.
 - **Amp**: **Attack** (up to 200 ms), **Hold**, **Decay** (to -60 dB) and **Length** up to 3 s, **Fade**.
 - **Punch**: a second oscillator (sine or triangle) whose pitch falls from **Start** to **End**
-  whatever the note, with its own **Decay** and **Tone**; **Pre** (into stage 1, distorted with the
-  body) or **Post** (added clean after the stages). Or the start of a **WAV file** instead of the
+  whatever the note, with its own **Decay** and **Tone**; sent into stage 1, 2 or 3 (distorted
+  from there on), after the stages (clean) or just before the clipper. Or the start of a **WAV file** instead of the
   oscillator, kept in the project and in your presets.
 - **Three distortion stages**: Soft (tanh), Hard (clip), Fold (wave folder), Asym (even
   harmonics), each with **Drive**, **Low cut**, a **peak** (frequency, gain, Q) and **High cut**:
