@@ -47,10 +47,12 @@
  *   stage 1: shaper(Drive * x), then low cut, peak, high cut (RBJ biquads); Off: bypassed
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
+ *     modulation of the tail (t, from tailStartSamples): the frequency of the peak of one stage times
+ *     2^(Mod depth * sin(2 pi Mod rate t)), every 8 internal samples
  *   sub, if Sub level is above its minimum: the output of stage 3 above Sub split + Sub level * the body
  *     (the oscillator and its envelope, before stage 1) below it: Linkwitz-Riley crossover, 24 dB/octave,
  *     both sides in phase (muted: the low side stays removed from the stages)
- *   + click (t): white noise * exp(-t / Click decay), band-passed at Click tone (Q 0.7), low-passed
+ *   + click (t), or at one of the other points of the punch (Click route): white noise * exp(-t / Click decay), band-passed at Click tone (Q 0.7), low-passed
  *     at min(18 kHz, 0.4 x host rate) (4th order), scaled so that its peak is Click level
  *   out low cut (2nd order high-pass), Output gain, Clipper: soft (linear to -3 dBFS, tanh
  *     shoulder to 0 dBFS) or hard (linear to 0 dBFS, then flat), fade-out (te) over the last Fade ms of Length (raised
@@ -361,7 +363,7 @@ static const int kLiveParams[] = {
     kParamDrive1, kParamLowCut1, kParamPeakFreq1, kParamPeakGain1, kParamPeakQ1, kParamHighCut1,
     kParamDrive2, kParamLowCut2, kParamPeakFreq2, kParamPeakGain2, kParamPeakQ2, kParamHighCut2,
     kParamDrive3, kParamLowCut3, kParamPeakFreq3, kParamPeakGain3, kParamPeakQ3, kParamHighCut3,
-    kParamOutLowCut, kParamOutput };
+    kParamOutLowCut, kParamOutput, kParamModRate, kParamModDepth };
 
 class KickVoice
 {
@@ -502,10 +504,14 @@ public:
         fBendMul = 1.0;
         fBendK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
         fNoteCur = fNoteTarget = fNoteStep = fShift = 0.0;
-        fLiveMoving = false;
+        fLiveChanged = false;
+        fLiveMoving = fP[kParamModDepth] > 0.0f;
         fLiveK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
         for (const int k : kLiveParams)
             fLive[k] = liveDomain(k, fP[k]);
+        fModStage = static_cast<int>(std::lround(fP[kParamModTarget]));
+        fModPhase = 0.0;
+        fModStart = fP[kParamModDepth] > 0.0f ? tailStartSamples(fP, noteHz, fs, factor) * static_cast<long>(factor) : 0;
         fF = 0.0; fDf = 0.0; fFNext = frequencyAt(0);
         fGate = true;
         fTailOut = 0;
@@ -536,14 +542,14 @@ public:
     }
 
     // automation of the parameters that a playing voice follows (kLiveParams; the others are
-    // ignored): drives, filters of the stages, Out low cut, Output; smoothed (5 ms)
+    // ignored): drives, filters of the stages, Out low cut, Output, Mod rate and depth; smoothed (5 ms)
     void setLiveParams(const float* const p)
     {
         for (const int k : kLiveParams)
             if (p[k] != fP[k])
             {
                 fP[k] = p[k];
-                fLiveMoving = true;
+                fLiveMoving = fLiveChanged = true;
             }
     }
     bool active() const { return fActive; }
@@ -666,8 +672,20 @@ private:
         return std::strcmp(kThumpstenParams[k].unit, "Hz") == 0 ? std::exp2(d) : d;
     }
 
-    // one step of the smoothing of the automated parameters (every 8 internal samples)
-    void liveStep()
+    // every 8 internal samples, while something moves: automated parameters, modulation (not inlined: the
+    // other kicks keep their rounding)
+    THUMPSTEN_NOINLINE void liveStep()
+    {
+        if (fLiveChanged)
+            smoothStep();
+        const bool mod = fLive[kParamModDepth] > 0.0;
+        if (mod && fI >= fModStart)
+            modulate();
+        fLiveMoving = fLiveChanged || mod;
+    }
+
+    // one step of the smoothing of the automated parameters
+    void smoothStep()
     {
         bool moving = false, stage[3] = { false, false, false }, out = false;
         for (const int k : kLiveParams)
@@ -681,9 +699,9 @@ private:
                 cur = target;
             else
                 moving = true;
-            if (k >= kParamOutLowCut)
+            if (k == kParamOutLowCut || k == kParamOutput)
                 out = true;
-            else
+            else if (k < kParamOutLowCut)
                 stage[k < kParamShape2 ? 0 : k < kParamShape3 ? 1 : 2] = true;
         }
         static const int kFirst[3] = { kParamDrive1, kParamDrive2, kParamDrive3 };
@@ -700,7 +718,19 @@ private:
             fOutHp.highPass(liveValue(kParamOutLowCut, fLive[kParamOutLowCut]), M_SQRT1_2, fFi);
             fGain = dbToGain(fLive[kParamOutput]);
         }
-        fLiveMoving = moving;
+        fLiveChanged = moving;
+    }
+
+    // the peak of the stage at its modulated frequency, for the next 8 internal samples
+    void modulate()
+    {
+        static const int kPeak[3] = { kParamPeakFreq1, kParamPeakFreq2, kParamPeakFreq3 };   // then gain, Q
+        Biquad& b = fStage[fModStage].peak;
+        const double* const v = fLive + kPeak[fModStage];
+        if (b.active)
+            b.peak(std::min(fMax, std::exp2(v[0] + fLive[kParamModDepth] * std::sin(2.0 * M_PI * fModPhase))), v[1], v[2], fFi);
+        fModPhase += std::exp2(fLive[kParamModRate]) * 8.0 / fFi;
+        fModPhase -= std::floor(fModPhase);
     }
 
     // i: real time (internal samples); legato and glide: fShift
@@ -715,6 +745,7 @@ private:
 
     void setupClick()
     {
+        fClickRoute = static_cast<int>(std::lround(fP[kParamClickRoute]));
         fClickOn = fP[kParamClickLevel] > kThumpstenParams[kParamClickLevel].min + 1e-3f;
         if (!fClickOn)
             return;
@@ -962,14 +993,14 @@ private:
         if (fNoBody)
             x = 0.0;
 
-        double punch = 0.0;
-        const bool punchNow = fPunchOn && fI < fPunchLen;
-        if (punchNow)
-        {
-            punch = punchSample();
-            if (fPunchRoute == kPunchPre)
-                x += punch;
-        }
+        const bool punchNow = fPunchOn && fI < fPunchLen, clickNow = fClickOn && fI < fClickLen;
+        const double punch = punchNow ? punchSample() : 0.0;
+        const double click = clickNow ? fClickGain * clickSample() : 0.0;
+        // written out at each of the five points: a common function changes the rounding of -ffast-math
+        if (clickNow && fClickRoute == kIntoStage1)
+            x += click;
+        if (punchNow && fPunchRoute == kIntoStage1)
+            x += punch;
 
         const double ex = fEnvOn ? envelopePosition() : 0.0;
         x = stage(0, x, ex);
@@ -981,24 +1012,30 @@ private:
             x = fSw.process(x);
             fGs *= fDsw;
         }
-        if (punchNow && fPunchRoute == kPunchStage2)
+        if (clickNow && fClickRoute == kIntoStage2)
+            x += click;
+        if (punchNow && fPunchRoute == kIntoStage2)
             x += punch;
         x = stage(1, x, ex);
-        if (punchNow && fPunchRoute == kPunchStage3)
+        if (clickNow && fClickRoute == kIntoStage3)
+            x += click;
+        if (punchNow && fPunchRoute == kIntoStage3)
             x += punch;
         x = stage(2, x, ex);
         if (fSubOn)
             x = splitSub(x, body);
 
-        if (fClickOn && fI < fClickLen)
-            x += fClickGain * clickSample();
-        if (punchNow && fPunchRoute == kPunchPost)
+        if (clickNow && fClickRoute == kIntoOutput)
+            x += click;
+        if (punchNow && fPunchRoute == kIntoOutput)
             x += punch;
 
         x = fGain * fOutHp.process(x);
         if (fRun[kEnvOutput].on)
             x *= fRun[kEnvOutput].gain(ex, fTe);
-        if (punchNow && fPunchRoute == kPunchClipper)
+        if (clickNow && fClickRoute == kIntoClipper)
+            x += fGain * click;
+        if (punchNow && fPunchRoute == kIntoClipper)
             x += fGain * punch;
         if (fClipHard)
             x = std::max(-1.0, std::min(1.0, x));
@@ -1034,7 +1071,10 @@ private:
     long fGlideLen = 8, fGlideT = 0, fGlideStart = 0;
     double fLive[kParamCount] = {};
     double fLiveK = 0;
-    bool fLiveMoving = false;
+    bool fLiveMoving = false, fLiveChanged = false;   // liveStep() to call; parameters still smoothed
+    int fModStage = 0;
+    long fModStart = 0;
+    double fModPhase = 0;   // cycles
     long fAttack = 0, fHold = 0, fLength = 0, fFade = 1;
     double fDDecay = 0;
     bool fSweep = false;
@@ -1048,6 +1088,7 @@ private:
     double fDRelease = 1, fRelRatio = 1;
 
     bool fClickOn = false;
+    int fClickRoute = kIntoOutput;
     long fClickLen = 0;
     double fClickD = 0, fClickE = 0, fClickGain = 0, fClickPeak = 0;
     double fClickLp = 0;
@@ -1060,7 +1101,7 @@ private:
     Biquad fSubLow[2], fSubHigh[2];
 
     bool fPunchOn = false, fPunchTri = false;
-    int fPunchRoute = kPunchPre;
+    int fPunchRoute = kIntoStage1;
     long fPunchLen = 0;
     double fPunchDe = 0, fPunchDg = 0, fPunchEnd = 0, fPunchRatio = 0, fPunchAmp = 0;
     double fPunchE = 0, fPunchG = 0, fPunchPhase = 0;

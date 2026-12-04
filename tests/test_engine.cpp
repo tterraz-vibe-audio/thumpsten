@@ -778,7 +778,7 @@ int main()
         // the punch alone (Post: added after the stages, linear without the clipper)
         auto punchAlone = [&](float* q, const double hz, const long held) {
             q[kParamClipper] = 0.0f;
-            q[kParamPunchRoute] = kPunchPost;
+            q[kParamPunchRoute] = kIntoOutput;
             std::vector<float> with, without;
             if (held < 0)
                 renderKick(q, hz, 48000, with, true);
@@ -865,7 +865,7 @@ int main()
             defaults(p);
             std::vector<float> x, y;
             renderKick(p, f1, 48000, x, false);
-            p[kParamPunchWave] = kPunchTriangle; p[kParamPunchRoute] = kPunchPost;
+            p[kParamPunchWave] = kPunchTriangle; p[kParamPunchRoute] = kIntoOutput;
             p[kParamPunchStart] = 900.0f; p[kParamPunchEnd] = 60.0f; p[kParamPunchTime] = 20.0f;
             p[kParamPunchDecay] = 100.0f; p[kParamPunchTone] = 1000.0f;
             renderKick(p, f1, 48000, y, false);
@@ -1325,7 +1325,7 @@ int main()
         p[kParamOutLowCut] = 10.0f;
         p[kParamPunchLevel] = -6.0f;
         p[kParamPunchWave] = kPunchSampleWave;
-        p[kParamPunchRoute] = kPunchPost;
+        p[kParamPunchRoute] = kIntoOutput;
         p[kParamPunchDecay] = 500.0f;
         for (const double fs : { 44100.0, 48000.0, 96000.0 })
         {
@@ -1360,14 +1360,14 @@ int main()
             std::memcpy(q, p, sizeof(q));
             q[kParamShape1] = q[kParamShape2] = q[kParamShape3] = kShapeOff;
             q[kParamSweepGain] = 0.0f;
-            run(kPunchPre, ref);
-            for (const int route : { kPunchStage2, kPunchStage3 })
+            run(kIntoStage1, ref);
+            for (const int route : { kIntoStage2, kIntoStage3 })
             {
                 run(route, out);
                 check(out == ref, fmt("punch route %g, stages off: as into stage 1 (bit)", route));
             }
             const int shape[3] = { kParamShape1, kParamShape2, kParamShape3 };
-            const int into[4] = { kPunchPre, kPunchStage2, kPunchStage3, kPunchPost };
+            const int into[4] = { kIntoStage1, kIntoStage2, kIntoStage3, kIntoOutput };
             for (int st = 0; st < 3; ++st)
             {
                 std::memcpy(q, p, sizeof(q));
@@ -1387,11 +1387,11 @@ int main()
             UserEnvelope zero;
             zero.g[0] = zero.g[1] = 0.0f;
             const KickEnvelopes env = outputOnly(zero);
-            run(kPunchPost, out, &env);
+            run(kIntoOutput, out, &env);
             double peak = 0.0, worst = 0.0;
             for (const float y : out)
                 peak = std::max(peak, std::fabs(static_cast<double>(y)));
-            run(kPunchClipper, out, &env);
+            run(kIntoClipper, out, &env);
             const double late = Decimator::latency(8) - KickVoice::latencyFor(48000.0);   // fraction of a sample left
             for (long i = 960; i < 4300; ++i)
                 worst = std::max(worst, std::fabs(out[i] - dbToGain(-12.0) * std::cos(2.0 * M_PI * (i - late) / 48.0)));
@@ -1602,6 +1602,92 @@ int main()
             v.process(b.data() + k.tailStart, static_cast<long>(b.size()) - k.tailStart);
             check(a == b, fmt("sub, preset %g: rendered == head + tail (bit)", pr));
         }
+    }
+
+    // 25. click route: the click alone, as it is into OUT and CLIP (clipper off), except that a volume
+    // envelope at 0 silences it into OUT only; into a stage that distorts, changed
+    {
+        thumpstenApplyPreset(1, p);
+        p[kParamClipper] = 0.0f;
+        p[kParamClickLevel] = -6.0f;
+        const unsigned alone = (1u << kElementBody) | (1u << kElementPunch);
+        UserEnvelope zero;
+        zero.g[0] = zero.g[1] = 0.0f;
+        const KickEnvelopes env = outputOnly(zero);
+        auto peakOf = [&](const int route, const KickEnvelopes* const e, std::vector<float>& x) {
+            p[kParamClickRoute] = static_cast<float>(route);
+            renderKick(p, f1, 48000, x, true, 0, e, nullptr, alone);
+            double m = 0.0;
+            for (const float y : x)
+                m = std::max(m, std::fabs(static_cast<double>(y)));
+            return m;
+        };
+        std::vector<float> a, b;
+        check(peakOf(kIntoOutput, &env, a) == 0.0 && peakOf(kIntoClipper, &env, b) > 0.3, "click: volume envelope at 0, silent into OUT, not into CLIP");
+        peakOf(kIntoOutput, nullptr, a);
+        for (const int route : { kIntoStage1, kIntoStage2 })
+        {
+            peakOf(route, nullptr, b);
+            check(a != b, fmt("click into route %g: distorted", route));
+        }
+    }
+
+    // 26. modulation: no peak gain, nothing (bit); the head is untouched (bit); held tail at 50 Hz, 5 Hz:
+    // the same after one period (10 of the note), another wave half a period later; depth turned up while
+    // held: heard; rendered == head + tail (bit)
+    {
+        thumpstenApplyPreset(1, p);
+        std::vector<float> a, b;
+        p[kParamPeakGain1] = 0.0f;
+        renderKick(p, f1, 48000, a, false);
+        p[kParamModDepth] = 1.5f;
+        renderKick(p, f1, 48000, b, false);
+        check(a == b, "modulation, no peak gain: nothing (bit)");
+        p[kParamPeakGain1] = 12.0f; p[kParamPeakFreq1] = 600.0f; p[kParamPeakQ1] = 2.0f;
+        renderKick(p, f1, 48000, b, false);
+        p[kParamModDepth] = 0.0f;
+        renderKick(p, f1, 48000, a, false);
+        const long tail = KickVoice::tailStartSamples(p, f1, 48000);
+        check(std::equal(a.begin(), a.begin() + tail, b.begin()) && a != b, "modulation: from the start of the tail");
+
+        p[kParamModDepth] = 1.5f; p[kParamModRate] = 5.0f;
+        for (int pr = 0; pr < 2; ++pr)
+        {
+            p[kParamModTarget] = static_cast<float>(pr);
+            renderKick(p, f1, 48000, a, false);
+            RenderedKick k;
+            renderKickAndTail(p, f1, 48000, k);
+            b.assign(k.samples.begin(), k.samples.begin() + k.tailStart);
+            b.resize(k.samples.size());
+            KickVoice v = k.tail;
+            v.release();
+            v.process(b.data() + k.tailStart, static_cast<long>(b.size()) - k.tailStart);
+            check(a == b, fmt("modulation of stage %g: rendered == head + tail (bit)", pr + 1));
+        }
+        p[kParamModTarget] = 0.0f;
+        p[kParamGlide] = 0.0f;
+        p[kParamMode] = 1.0f; p[kParamSustain] = 1.0f;
+        auto rmsGap = [](const std::vector<float>& x, const long i0, const long shift) {
+            double s = 0.0;
+            for (long i = i0; i < i0 + 4800; ++i)
+                s += std::pow(static_cast<double>(x[i]) - x[i + shift], 2.0);
+            return std::sqrt(s / 4800.0);
+        };
+        std::vector<float> x(96000);
+        KickVoice v;
+        v.start(p, 50.0, 48000);
+        v.process(x.data(), 96000);
+        const double same = rmsGap(x, 48000, 9600), other = rmsGap(x, 48000, 4800);
+        check(same < 2e-3 && other > 0.02, fmt("modulation 5 Hz: gap %g after a period, %g after half", same, other));
+        p[kParamModDepth] = 0.0f;
+        KickVoice w;
+        w.start(p, 50.0, 48000);
+        w.process(x.data(), 48000);
+        p[kParamModDepth] = 1.5f;
+        w.setLiveParams(p);
+        w.process(x.data() + 48000, 48000);
+        const double before = rmsGap(x, 33600, 4800), after = rmsGap(x, 72000, 4800);
+        check(before < 2e-3 && after > 0.02, fmt("modulation turned up while held: %g before, %g after", before, after));
     }
 
     std::printf("%d checks, %d failures\n", gChecks, gFailures);

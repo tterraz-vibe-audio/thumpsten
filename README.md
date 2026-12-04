@@ -24,6 +24,7 @@ and a noise **click**.
   of raw kicks.
 - **Click**: a short band-passed noise burst added after the stages.
 - **Sub**: below **Split**, the body without distortion, for a clean low end under a hard drive.
+- **Modulation** of the tail: the peak frequency of a stage goes up and down, for long or held tails.
 - **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
 - **Mute, solo, bypass** of each part of the kick, to listen to it or export it alone.
 - **Rendered** mode: each kick computed once and replayed (almost no CPU; the kicks of the last 16

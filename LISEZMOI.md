@@ -34,12 +34,12 @@ manuels, README).
   suréchantillonnée lue par le moteur ; en-tête du fichier).
 - `plugin/UserEnvelope.hpp` : les enveloppes dessinées par l'utilisateur (volume de la sortie,
   dry/wet des étages ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
-- `tests/test_engine.cpp` : 627 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `tests/test_engine.cpp` : 636 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
-  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 60
+  `Instrument|Drum`, sortie stéréo = le kick mono sur les deux canaux, latence déclarée, 64
   paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie).
 - `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
@@ -328,16 +328,24 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   0,5 ms) ; positif, retardé ; bouton à la place de TIME en mode WAV. À 0 : inchangé.
 - **Point d'insertion du punch** S1 | S2 | S3 | OUT | CLIP au lieu de PRE | POST (même jour, même demande) :
   `punch_route` 0 = S1 (PRE) et 1 = OUT (POST) comme en 1.0.0, puis 2 = S2, 3 = S3, 4 = CLIP (après LOW CUT
-  et l'enveloppe OUT ; OUTPUT s'applique) ; l'ordre de l'interface est dans `kPunchRouteOrder`. Une automation
+  et l'enveloppe OUT ; OUTPUT s'applique) ; l'ordre de l'interface est dans `kRouteOrder`. Une automation
   VST3 écrite avec la 1.0.0 (POST) donne CLIP. Anciens kicks identiques au bit.
 - **SUB** (même jour, idée acceptée par l'utilisateur) : sous SPLIT, le corps sans distorsion à LEVEL ; au-dessus,
   la sortie de l'étage 3 (Linkwitz-Riley 24 dB/octave, les deux côtés en phase : pas de creux, vérifié sur les
   8 préréglages). Paramètres `sub_level` (minimum : coupé, aucune séparation), `sub_split`, en fin de liste ; non
   suivis par l'automation pendant la queue. Section à droite de STAGE 3 (SWEEP resserré de 390 à 250 px), M | S
   comme les autres sources. `splitSub()` hors ligne : sinon l'arrondi de `-ffast-math` changeait sur 23
-  échantillons. Coupé dans tous les préréglages. Idées non faites : hauteur du sample de punch, point
-  d'insertion du click, nouvelle recherche de réglages avec SUB sur les kicks de référence.
-- Tests 627 + 79, validateur 47/47 Linux et Windows.
+  échantillons. Coupé dans tous les préréglages. Idées non faites : hauteur du sample de punch (écartée pour l'instant),
+  nouvelle recherche de réglages avec SUB sur les kicks de référence.
+- **Point d'insertion du click** (même jour, même demande) : `click_route`, en fin de liste, mêmes valeurs que
+  `punch_route` (défaut OUT, comme avant) ; l'énumération s'appelle désormais `ThumpstenRoute` (`kIntoStage1`...).
+- **Modulation de la queue** (même jour, même demande) : PEAK FREQ d'un étage (`mod_target`) × 2^(`mod_depth` sin),
+  `mod_rate` 0,1-20 Hz, depuis `tailStartSamples`, dans les deux modes ; sans effet si l'étage est coupé ou son
+  PEAK GAIN nul (signalé dans PLAY). RATE et DEPTH suivis pendant la queue. Ni le drive ni le volume : ils
+  donnent le vacillement de hauteur de `test1` (session 88). Section PLAY sur deux rangées.
+- `-ffast-math` : toucher à `internalSample()` change parfois l'arrondi de 23 échantillons sur 9 millions
+  (écart 3e-18) ; un code nouveau va dans une fonction `THUMPSTEN_NOINLINE` appelée sous condition.
+- Tests 636 + 79, validateur 47/47 Linux et Windows.
 - **Kicks de référence** (2026-12-04 ; `../Hardstyle Kick 1 D2.wav`, `../Hardstyle Kick 8.wav`, jamais publiés) :
   G1 et C2, note atteinte en 140 et 200 ms, plein niveau jusqu'à 400 et 500 ms, -6 dBFS RMS (Euphoric -2),
   queue presque sinusoïdale plus une couche saturée de 300 à 1500 Hz. Réglages cherchés par optimisation

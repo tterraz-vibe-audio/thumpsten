@@ -59,7 +59,7 @@ enum ThumpstenParam {
                            //   before stages 2 and 3, against the output of the stage before
     kParamPunchWave,       // 0 sine, 1 triangle, 2 sample (a WAV file: PunchSample.hpp; start, end and
                            //   time without effect; no sample loaded: no punch)
-    kParamPunchRoute,      // where it is added (ThumpstenPunchRoute)
+    kParamPunchRoute,      // where it is added (ThumpstenRoute)
     kParamPunchStart,      // frequency at t = 0, Hz
     kParamPunchEnd,        // frequency it falls to, Hz
     kParamPunchTime,       // time constant of the fall (exponential in octaves), ms
@@ -88,6 +88,12 @@ enum ThumpstenParam {
     // sub: the body without distortion below Sub split, the output of the stages above it
     kParamSubLevel,        // of the clean part, dB against the body sine (minimum = off: no split)
     kParamSubSplit,        // Hz
+    kParamClickRoute,      // where the click is added (ThumpstenRoute)
+    // modulation of the tail: the peak frequency of a stage moves up and down (a sine, from its centre at
+    // the start of the tail); without effect if the stage is off or its peak gain 0
+    kParamModTarget,       // stage, 0-2
+    kParamModRate,         // Hz
+    kParamModDepth,        // octaves, each way (0 = off)
     kParamCount
 };
 
@@ -113,20 +119,21 @@ static inline bool thumpstenIsPresetParam(const int i)
 }
 
 enum ThumpstenPunchWave { kPunchSine = 0, kPunchTriangle, kPunchSampleWave, kPunchWaveCount };
-// point where the punch enters the chain; not in its order: 0 and 1 are those of 1.0.0
-enum ThumpstenPunchRoute
+// point where the punch or the click enters the chain; not in its order: 0 and 1 are those of 1.0.0
+enum ThumpstenRoute
 {
-    kPunchPre = 0,   // into stage 1, with the body
-    kPunchPost,      // after stage 3, with the click
-    kPunchStage2,    // into stage 2 (after the sweep)
-    kPunchStage3,    // into stage 3
-    kPunchClipper,   // into the clipper: after the low cut and the volume envelope (Output still applies)
-    kPunchRouteCount
+    kIntoStage1 = 0,   // into stage 1, with the body
+    kIntoOutput,       // after stage 3
+    kIntoStage2,       // into stage 2 (after the sweep)
+    kIntoStage3,       // into stage 3
+    kIntoClipper,      // into the clipper: after the low cut and the volume envelope (Output still applies)
+    kRouteCount
 };
 
-
 static const char* const kPunchWaveNames[kPunchWaveCount] = { "Sine", "Triangle", "Sample" };
-static const char* const kPunchRouteNames[kPunchRouteCount] = { "Stage 1", "Output", "Stage 2", "Stage 3", "Clipper" };
+static const char* const kRouteNames[kRouteCount] = { "Stage 1", "Output", "Stage 2", "Stage 3", "Clipper" };
+
+static const char* const kModTargetNames[3] = { "Stage 1", "Stage 2", "Stage 3" };
 
 enum ThumpstenClipper { kClipperOff = 0, kClipperSoft, kClipperHard, kClipperCount };
 
@@ -205,6 +212,10 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "punch_shift",  "Punch shift",  "ms", -100.0f,  100.0f,    0.0f, false },
     { "sub_level",    "Sub level",    "dB", -60.0f,     6.0f,   -60.0f, false },
     { "sub_split",    "Sub split",    "Hz", 30.0f,    600.0f,   120.0f, false },
+    { "click_route",  "Click route",  "",     0.0f,     4.0f,     1.0f, true  },
+    { "mod_target",   "Mod target",   "",     0.0f,     2.0f,     0.0f, true  },
+    { "mod_rate",     "Mod rate",     "Hz",   0.1f,    20.0f,     2.0f, false },
+    { "mod_depth",    "Mod depth",    "oct",  0.0f,     3.0f,     0.0f, false },
 };
 
 enum ThumpstenMode { kModeRendered = 0, kModeLive };

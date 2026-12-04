@@ -368,11 +368,12 @@ Knob & Range & Default & Role \\ \midrule
 \ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-12$\dBFS & peak of the click; minimum: off \\
 \ctl{DECAY} & 0.2 -- 20\,ms & 2\,ms & time constant: short, a tick; long, a burst \\
 \ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre of the band-pass: low, a thud; high, a tick \\
+\ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & where the click enters the chain (as \ctl{PUNCH}) \\
 \bottomrule
 \end{tabularx}
 
 \medskip
-A short burst of filtered white noise, added after the stages to stay crisp. The noise is the same
+A short burst of filtered white noise, added after the stages by default to stay crisp. The noise is the same
 at every hit: all kicks are identical.
 
 \subsection{9 OUTPUT: the output}
@@ -395,8 +396,8 @@ the level of the kick (127: full level, linear in amplitude).
 \subsection{PLAY: the way of playing}\label{sec:modes}
 
 The mode, \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} and \ctl{BEND} are not part of the
-presets: they stay when one is loaded. \ctl{GLIDE}, \ctl{GLIDE TIME} and \ctl{RELEASE}, which depend
-on the sound, are.
+presets: they stay when one is loaded. \ctl{GLIDE}, \ctl{GLIDE TIME}, \ctl{RELEASE} and the
+modulation, which depend on the sound, are.
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -408,8 +409,16 @@ Knob & Range & Default & Role \\ \midrule
 \ctl{RELEASE} & 10 -- 3,000\,ms & minimum & Live + Sustain: fall after the note-off; minimum: as \ctl{DECAY} \\
 \ctl{LEGATO} & on / off & off & Live: a tied note moves the tail \\
 \ctl{PORTAMENTO} & 0 -- 1,000\,ms & 60\,ms & time of the legato move \\
-\ctl{BEND} & $\pm 24$ semitones & 0 & Live: bend of the tail, for automation \\ \bottomrule
+\ctl{BEND} & $\pm 24$ semitones & 0 & Live: bend of the tail, for automation \\
+\ctl{S1 | S2 | S3} & & S1 & modulation: the stage \\
+\ctl{MOD RATE} & 0.1 -- 20\,Hz & 2\,Hz & modulation: speed \\
+\ctl{MOD DEPTH} & 0 -- 3 octaves & 0 & modulation: depth; 0: off \\ \bottomrule
 \end{tabularx}
+
+\paragraph{Modulation.} During the tail, \ctl{PEAK FREQ} of the chosen stage goes up and down by
+\ctl{MOD DEPTH} octaves: a long or held tail (\ctl{SUSTAIN}) keeps moving. That stage needs a
+\ctl{PEAK GAIN} ($+12$\dB for instance), and preferably an active stage after it. It starts from the same
+point at every note, in both modes. With \ctl{SUB}, the low end does not move.
 
 \paragraph{RENDERED.} Each kick is computed once, whole, then replayed: the note-off is ignored
 and the CPU while playing is almost nil. The kicks of the last 16 notes played are kept; after a
@@ -510,8 +519,7 @@ envelopes included, not the way of playing: \ctl{RENDERED | LIVE}, \ctl{SUSTAIN}
 \end{tikzpicture}}
 \end{center}
 
-The punch can also enter stage 2 (\ctl{S2}), stage 3 (\ctl{S3}) or just before the clipper
-(\ctl{CLIP}), not drawn. \ctl{SUB} replaces, after stage 3, the distorted low end by that of the
+The punch and the click can also enter the other stages or just before the clipper (\ctl{CLIP}), not drawn. \ctl{SUB} replaces, after stage 3, the distorted low end by that of the
 oscillator (Linkwitz-Riley crossover, 24\dB/octave: both sides are in phase).
 
 Everything is computed at an internal rate of at least 352.8\,kHz (8 times that of the host at

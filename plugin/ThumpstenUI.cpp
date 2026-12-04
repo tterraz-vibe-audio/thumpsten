@@ -170,10 +170,12 @@ static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStag
 
 static const Rect kPunchWave  = { 484, 98, 94, 22 };    // SINE | TRI | WAV
 static const Rect kPunchRoute = { 584, 98, 132, 22 };   // S1 | S2 | S3 | OUT | CLIP
+static const Rect kClickRoute = { 754, 98, 142, 22 };
 static const Rect kPunchFile  = { 560, 134, 156, 72 };  // wave WAV: the sample, instead of START and END
-static const Rect kMode    = { 1126, 104, 170, 26 };     // RENDERED | LIVE
-static const Rect kSustain = { 1304, 104, 84, 26 };
-static const Rect kLegato  = { 1396, 104, 80, 26 };
+static const Rect kMode    = { 1126, 98, 170, 22 };      // RENDERED | LIVE
+static const Rect kSustain = { 1304, 98, 84, 22 };
+static const Rect kLegato  = { 1396, 98, 80, 22 };
+static const Rect kModTarget = { 1130, 256, 116, 22 };  // S1 | S2 | S3
 static const Rect kClipper = { 940, 236, 140, 24 };    // OFF | SOFT | HARD
 static const float kMeterX = 940.0f, kMeterY = 292.0f, kMeterW = 108.0f, kMeterH = 9.0f;
 
@@ -288,11 +290,11 @@ static const KnobDef kKnobs[] = {
     { kParamPunchTone, 685.0f, kRowPb, 20.0f, "TONE",
       "Low-pass on the punch (12 dB/octave): softens it. Maximum: off." },
     // 8 CLICK
-    { kParamClickLevel, 785.0f, kRow1a, 20.0f, "LEVEL",
-      "Peak level of the click, a short noise burst added after the distortion; minimum: off." },
-    { kParamClickDecay, 865.0f, kRow1a, 20.0f, "DECAY",
+    { kParamClickLevel, 785.0f, kRowPa, 20.0f, "LEVEL",
+      "Peak level of the click, a short noise burst; minimum: off." },
+    { kParamClickDecay, 865.0f, kRowPa, 20.0f, "DECAY",
       "Decay time constant of the click: short, a tick; long, a burst of noise." },
-    { kParamClickTone, 825.0f, kRow1b, 20.0f, "TONE",
+    { kParamClickTone, 825.0f, kRowPb, 20.0f, "TONE",
       "Centre of the band-pass of the click: low, a thud; high, a tick." },
     // 9 OUTPUT
     { kParamOutLowCut, 965.0f, kRow1a, 20.0f, "LOW CUT",
@@ -301,21 +303,26 @@ static const KnobDef kKnobs[] = {
     { kParamOutput, 1055.0f, kRow1a, 20.0f, "OUTPUT",
       "Gain before the clipper. With CLIPPER on, the peaks above -3 dBFS are rounded to 0 dBFS." },
     // PLAY
-    { kParamGlide, 1150.0f, 214.0f, 20.0f, "GLIDE",
+    { kParamGlide, 1150.0f, 172.0f, 20.0f, "GLIDE",
       "Live mode with SUSTAIN: the held tail glides by this many semitones, from the start of the tail, "
       "in GLIDE TIME; it stops at the note-off and keeps its pitch in the decay. No effect otherwise." },
-    { kParamGlideTime, 1225.0f, 214.0f, 20.0f, "GLIDE TIME",
+    { kParamGlideTime, 1225.0f, 172.0f, 20.0f, "GLIDE TIME",
       "Time of the glide of the held tail (linear in semitones)." },
-    { kParamRelease, 1300.0f, 214.0f, 20.0f, "RELEASE",
+    { kParamRelease, 1300.0f, 172.0f, 20.0f, "RELEASE",
       "Live mode with SUSTAIN: fall to -60 dB after the note-off of a held tail, instead of DECAY; the "
       "rest of LENGTH and FADE is stretched alike. Longer: the tone of the distortion changes more "
       "slowly as the level falls. Minimum: as DECAY." },
-    { kParamPortamento, 1375.0f, 214.0f, 20.0f, "PORTAMENTO",
+    { kParamPortamento, 1375.0f, 172.0f, 20.0f, "PORTAMENTO",
       "Live mode with LEGATO: time of the move of the tail to a new note (linear in semitones; 0: a "
       "jump)." },
-    { kParamBend, 1450.0f, 214.0f, 20.0f, "BEND",
+    { kParamBend, 1450.0f, 172.0f, 20.0f, "BEND",
       "Live mode: bends the tail, in semitones (smoothed in 5 ms), for automation. The pre-rendered head "
       "is not bent; a bend left on bends every new tail." },
+    { kParamModRate, 1300.0f, kRowPb, 20.0f, "MOD RATE",
+      "Speed of the modulation. It starts with the tail, from the same point at every note." },
+    { kParamModDepth, 1375.0f, kRowPb, 20.0f, "MOD DEPTH",
+      "Moves PEAK FREQ of the chosen stage up and down, by this many octaves each way: a long or held tail "
+      "keeps moving. Needs a PEAK GAIN on that stage (try +12 dB, with a stage after it). 0: off." },
     // 4 STAGE 1, 6 STAGE 2, 7 STAGE 3
     STAGE_KNOBS(1, 20.0f),
     STAGE_KNOBS(2, 640.0f),
@@ -347,7 +354,7 @@ static const int kNumKnobs = sizeof(kKnobs) / sizeof(kKnobs[0]);
 enum {
     kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
-    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneEnvSel,
+    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneClickRoute, kZoneModTarget, kZoneEnvSel,
     kZonePunchFile, kZoneAllOn, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
     kNumZones
@@ -431,6 +438,11 @@ static const Zone kZones[kNumZones] = {
       "Where the punch enters. S1, S2, S3: into that stage, distorted by it and the next ones (S2: after "
       "the sweep). OUT: after the stages, clean, like the click. CLIP: just before the clipper, untouched "
       "by the volume envelope and the LOW CUT." },
+    { kClickRoute, "CLICK INTO",
+      "Where the click enters. OUT: after the stages, clean. S1, S2, S3: into that stage, distorted by it and "
+      "the next ones. CLIP: just before the clipper, untouched by the volume envelope and the LOW CUT." },
+    { kModTarget, "MODULATION OF",
+      "Stage whose PEAK FREQ is moved by MOD RATE and MOD DEPTH during the tail." },
     { { kEnvSel.x - 1, kEnvSel.y, kEnvSel.w + 2, kEnvSel.h }, "ENVELOPES",
       "The envelope drawn on the kick: OUT, the volume of the output (before the clipper); S1, S2, "
       "S3, the dry/wet of each distortion stage (top: the stage alone; bottom: its input, dry; "
@@ -454,8 +466,8 @@ static const int kHoverZoneBase = 100;
 static const char* const kShapeLabels[kShapeCount] = { "OFF", "SOFT", "HARD", "FOLD", "ASYM" };
 static const char* const kPunchWaveLabels[kPunchWaveCount] = { "SINE", "TRI", "WAV" };
 // in the order of the chain
-static const char* const kPunchRouteLabels[kPunchRouteCount] = { "S1", "S2", "S3", "OUT", "CLIP" };
-static const int kPunchRouteOrder[kPunchRouteCount] = { kPunchPre, kPunchStage2, kPunchStage3, kPunchPost, kPunchClipper };
+static const char* const kRouteLabels[kRouteCount] = { "S1", "S2", "S3", "OUT", "CLIP" };
+static const int kRouteOrder[kRouteCount] = { kIntoStage1, kIntoStage2, kIntoStage3, kIntoOutput, kIntoClipper };
 static const char* const kClipperLabels[kClipperCount] = { "OFF", "SOFT", "HARD" };
 static const int kShapeParam[3] = { kParamShape1, kParamShape2, kParamShape3 };
 
@@ -593,6 +605,9 @@ protected:
         {
             fDemoPresetDone = true;
             applyPreset(THUMPSTEN_UI_DEMO_PRESET);
+# ifdef THUMPSTEN_UI_DEMO_MOD
+            setOnce(kParamModDepth, THUMPSTEN_UI_DEMO_MOD);   // screenshots: depth of the modulation, octaves
+# endif
 # ifdef THUMPSTEN_UI_DEMO_SUB
             setOnce(kParamSubLevel, THUMPSTEN_UI_DEMO_SUB);   // screenshots: level of the sub, dB
 # endif
@@ -795,11 +810,16 @@ protected:
             return true;
         }
         if (punchIsSample() && kPunchFile.contains(x, y)) { browsePunch(); return true; }
-        if (kPunchRoute.contains(x, y)) 
+        for (const int p : { kParamPunchRoute, kParamClickRoute })
         {
-            setOnce(kParamPunchRoute, kPunchRouteOrder[static_cast<int>(segmentAt(kPunchRoute, x, kPunchRouteCount))]);
-            return true;
+            const Rect& r = p == kParamPunchRoute ? kPunchRoute : kClickRoute;
+            if (r.contains(x, y))
+            {
+                setOnce(p, kRouteOrder[static_cast<int>(segmentAt(r, x, kRouteCount))]);
+                return true;
+            }
         }
+        if (kModTarget.contains(x, y)) { setOnce(kParamModTarget, segmentAt(kModTarget, x, 3)); return true; }
         if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
         if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
         if (kClipper.contains(x, y)) { setOnce(kParamClipper, segmentAt(kClipper, x, kClipperCount)); return true; }
@@ -1991,7 +2011,7 @@ private:
         case kParamHighCut1: case kParamHighCut2: case kParamHighCut3:
             return v >= kThumpstenParams[p].max - 1e-3f;
         case kParamPeakGain1: case kParamPeakGain2: case kParamPeakGain3: return std::fabs(v) <= 1e-3f;
-        case kParamSweepGain: return v <= 1e-3f;
+        case kParamSweepGain: case kParamModDepth: return v <= 1e-3f;
         default: return false;
         }
     }
@@ -2023,9 +2043,9 @@ private:
                 std::snprintf(buf, size, "%+.1f st", v);
             return;
         }
-        if (p == kParamPunchShift)
+        if (p == kParamPunchShift || p == kParamModRate || p == kParamModDepth)
         {
-            std::snprintf(buf, size, "%+.1f ms", v);
+            std::snprintf(buf, size, p == kParamPunchShift ? "%+.1f ms" : p == kParamModRate ? "%.1f Hz" : "%.1f oct", v);
             return;
         }
         if (p == kParamPitchCurve && detail)
@@ -2061,7 +2081,7 @@ private:
             return thumpsten::kElementBody;
         if ((p >= kParamPunchLevel && p <= kParamPunchTone) || p == kParamPunchShift)
             return thumpsten::kElementPunch;
-        if (p >= kParamClickLevel && p <= kParamClickTone)
+        if ((p >= kParamClickLevel && p <= kParamClickTone) || p == kParamClickRoute)
             return thumpsten::kElementClick;
         if (p == kParamSubLevel)
             return thumpsten::kElementSub;
@@ -2106,6 +2126,7 @@ private:
         case kParamPunchDecay:
         case kParamPunchShift:
         case kParamPunchTone: return !isOff(kParamPunchLevel);
+        case kParamModRate: return !isOff(kParamModDepth);
         case kParamSubSplit: return !isOff(kParamSubLevel);
         case kParamSweepStart:
         case kParamSweepEnd:
@@ -2481,6 +2502,14 @@ private:
         restore();
     }
 
+    void routeSelector(const Rect& r, const int param)
+    {
+        int route = 0;
+        while (route < kRouteCount - 1 && kRouteOrder[route] != std::lround(fValues[param]))
+            ++route;
+        segmented(r, kRouteLabels, kRouteCount, route, 8.5f);
+    }
+
     void drawTopSections()
     {
         sectionTitle(kSecPitch, "1", "PITCH", "fall to the note");
@@ -2494,10 +2523,7 @@ private:
             globalAlpha(0.35f);
         segmented(kPunchWave, kPunchWaveLabels, kPunchWaveCount,
                   static_cast<int>(std::lround(fValues[kParamPunchWave])), 9);
-        int route = 0;
-        while (route < kPunchRouteCount - 1 && kPunchRouteOrder[route] != std::lround(fValues[kParamPunchRoute]))
-            ++route;
-        segmented(kPunchRoute, kPunchRouteLabels, kPunchRouteCount, route, 8.5f);
+        routeSelector(kPunchRoute, kParamPunchRoute);
         if (!punchOn)
             globalAlpha(1.0f);
         drawKnobs(kParamPunchLevel, kParamPunchTone);
@@ -2505,6 +2531,12 @@ private:
         if (punchIsSample())
             drawPunchFile();
         sectionTitle(kSecClick, "8", "CLICK", "", thumpsten::kElementClick);
+        const bool clickOn = !isOff(kParamClickLevel) && !fListen.removed(thumpsten::kElementClick);
+        if (!clickOn)
+            globalAlpha(0.35f);
+        routeSelector(kClickRoute, kParamClickRoute);
+        if (!clickOn)
+            globalAlpha(1.0f);
         drawKnobs(kParamClickLevel, kParamClickTone);
         sectionTitle(kSecOut, "9", "OUTPUT", "");
         drawKnobs(kParamOutLowCut, kParamOutput);
@@ -2544,6 +2576,24 @@ private:
         label(kMeterX + kMeterW + 6, kMeterY, 9.5f, db > 0.0f ? fT->gold : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
     }
 
+    void drawModulation()
+    {
+        static const char* const stages[3] = { "S1", "S2", "S3" };
+        const int target = static_cast<int>(std::lround(fValues[kParamModTarget]));
+        const bool on = !isOff(kParamModDepth);
+        label(kModTarget.x, kModTarget.y - 10, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "MODULATION OF", 1.5f);
+        if (!on)
+            globalAlpha(0.35f);
+        segmented(kModTarget, stages, 3, target, 9);
+        if (!on)
+            globalAlpha(1.0f);
+        drawKnobs(kParamModRate, kParamModDepth);
+        // why nothing is heard
+        const int shape = kShapeParam[target];
+        const char* const why = !on ? "" : fValues[shape] < 0.5f ? "this stage is off" : isOff(shape + 4) ? "its PEAK GAIN is 0" : "peak frequency";
+        label(kModTarget.x, kModTarget.y + kModTarget.h + 13, 9.5f, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, why, 0.3f);
+    }
+
     void drawPlaySection()
     {
         const Rect& r = kSecPlay;
@@ -2560,7 +2610,7 @@ private:
         fillColor(fT->onAccent);
         fill();
         label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "PLAY", 2);
-        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "glide, release: in the presets", 0.5f);
+        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, "glide, release, mod: in the presets", 0.5f);
 
         static const char* const modes[2] = { "RENDERED", "LIVE" };
         const bool live = liveMode();
@@ -2572,6 +2622,7 @@ private:
         if (!live)
             globalAlpha(1.0f);
         drawKnobs(kParamGlide, kParamBend);
+        drawModulation();
 
         char b[160];
         if (!live)
@@ -2582,7 +2633,7 @@ private:
             msText(1000.0 * fTailStart / sampleRate(), t, sizeof(t));
             std::snprintf(b, sizeof(b), "head replayed, tail live from %s (at %s)", t, noteText().c_str());
         }
-        label(r.x + r.w * 0.5f, r.y + r.h - 16, 9.5f, fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, b, 0.3f);
+        label(r.x + r.w * 0.5f, r.y + 64, 9.5f, fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, b, 0.3f);
     }
 
     std::string noteText() const

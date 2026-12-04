@@ -108,7 +108,11 @@ protected:
             enumeration(p, kPunchWaveNames, kPunchWaveCount);
             break;
         case kParamPunchRoute:
-            enumeration(p, kPunchRouteNames, kPunchRouteCount);
+        case kParamClickRoute:
+            enumeration(p, kRouteNames, kRouteCount);
+            break;
+        case kParamModTarget:
+            enumeration(p, kModTargetNames, 3);
             break;
         case kParamClipper:
             enumeration(p, kClipperNames, kClipperCount);

@@ -379,11 +379,12 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-12$\dBFS & crête du clic ; minimum : coupé \\
 \ctl{DECAY} & 0,2 -- 20\,ms & 2\,ms & constante de temps : court, un « tic » ; long, un souffle \\
 \ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre du passe-bande : bas, un choc ; haut, un tic \\
+\ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & endroit où le clic entre dans la chaîne (comme \ctl{PUNCH}) \\
 \bottomrule
 \end{tabularx}
 
 \medskip
-Un bref souffle de bruit blanc filtré, ajouté après les étages pour rester net. Le bruit est le
+Un bref souffle de bruit blanc filtré, ajouté par défaut après les étages pour rester net. Le bruit est le
 même à chaque coup : tous les kicks sont identiques.
 
 \subsection{9 OUTPUT : la sortie}
@@ -406,8 +407,8 @@ règle le niveau du kick (127 : plein niveau, linéaire en amplitude).
 \subsection{PLAY : la façon de jouer}\label{sec:modes}
 
 Le mode, \ctl{SUSTAIN}, \ctl{LEGATO}, \ctl{PORTAMENTO} et \ctl{BEND} ne font pas partie des
-préréglages : ils restent quand on en charge un. \ctl{GLIDE}, \ctl{GLIDE TIME} et \ctl{RELEASE},
-qui dépendent du son, en font partie.
+préréglages : ils restent quand on en charge un. \ctl{GLIDE}, \ctl{GLIDE TIME}, \ctl{RELEASE}
+et la modulation, qui dépendent du son, en font partie.
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
@@ -419,8 +420,16 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{RELEASE} & 10 -- 3\,000\,ms & minimum & Live + Sustain : chute après le relâchement ; minimum : comme \ctl{DECAY} \\
 \ctl{LEGATO} & oui / non & non & Live : une note liée fait glisser la queue \\
 \ctl{PORTAMENTO} & 0 -- 1\,000\,ms & 60\,ms & durée du glissement legato \\
-\ctl{BEND} & $\pm 24$ demi-tons & 0 & Live : courbure de la queue, pour l'automation \\ \bottomrule
+\ctl{BEND} & $\pm 24$ demi-tons & 0 & Live : courbure de la queue, pour l'automation \\
+\ctl{S1 | S2 | S3} & & S1 & modulation : étage visé \\
+\ctl{MOD RATE} & 0,1 -- 20\,Hz & 2\,Hz & modulation : vitesse \\
+\ctl{MOD DEPTH} & 0 -- 3 octaves & 0 & modulation : profondeur ; 0 : coupée \\ \bottomrule
 \end{tabularx}
+
+\paragraph{Modulation.} Pendant la queue, \ctl{PEAK FREQ} de l'étage choisi monte et descend de
+\ctl{MOD DEPTH} octaves : une queue longue ou tenue (\ctl{SUSTAIN}) reste vivante. Il faut un
+\ctl{PEAK GAIN} sur cet étage (par exemple $+12$\dB), et de préférence un étage actif après lui. Elle part
+du même point à chaque note, dans les deux modes. Avec \ctl{SUB}, le grave ne bouge pas.
 
 \paragraph{RENDERED.} Chaque kick est calculé une fois, en entier, puis rejoué : le relâchement
 de la touche est ignoré et le calcul pendant le jeu est presque nul. Les kicks des 16 dernières
@@ -453,7 +462,7 @@ deux modes donnent les mêmes échantillons. En Live :
 \item \ctl{BEND} : courbe la queue (lissé en 5\,ms), pour l'automation ; la tête n'est pas
   courbée. Un bend laissé non nul courbe la queue de chaque kick.
 \item \textbf{Automation} : \ctl{DRIVE} et les filtres des trois étages, le \ctl{LOW CUT} et
-  l'\ctl{OUTPUT} de sortie suivent l'automation dans la queue (lissés en 5\,ms). Les autres
+  l'\ctl{OUTPUT} de sortie, \ctl{MOD RATE} et \ctl{MOD DEPTH} suivent l'automation dans la queue (lissés en 5\,ms). Les autres
   réglages sont pris au début de chaque kick.
 \end{itemize}
 
@@ -522,8 +531,8 @@ préréglage. Un préréglage garde le son, enveloppes comprises, pas la façon 
 \end{tikzpicture}}
 \end{center}
 
-Le punch peut aussi entrer dans l'étage 2 (\ctl{S2}), l'étage 3 (\ctl{S3}) ou juste avant l'écrêteur
-(\ctl{CLIP}), non dessinés. \ctl{SUB} remplace, après l'étage 3, le grave distordu par celui de
+Le punch et le clic peuvent aussi entrer dans les autres étages ou juste avant l'écrêteur (\ctl{CLIP}),
+non dessinés. \ctl{SUB} remplace, après l'étage 3, le grave distordu par celui de
 l'oscillateur (séparation de Linkwitz-Riley, 24\dB/octave : les deux côtés sont en phase).
 
 Tout est calculé à une fréquence interne d'au moins 352,8\,kHz (8 fois celle de l'hôte à 44,1 et
