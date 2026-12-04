@@ -106,8 +106,7 @@ enum ThumpstenParam {
 // the plugin adds those that are not of the kick: the engine, the player and the presets ignore them
 enum {
     kParamLevel = kParamCount,   // output: level, dBFS, peak with a fall
-    kParamTempo,                 // BPM, of PLAY (a loop)
-    kParamTempoHost,             // 0/1: the tempo of the host instead, when it gives one
+    kParamTempo,                 // BPM, of PLAY (a loop), when the host gives none
     kParamHostTempo,             // output: tempo of the host, BPM (0: none)
     kParamLooping,               // output, 0/1: PLAY is on
     kParamTotal
@@ -242,7 +241,6 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     // not of the kick
     { "level",        "Output level", "dB", -60.0f,     6.0f,   -60.0f, false },
     { "tempo",        "Tempo",        "BPM", 40.0f,   400.0f,   150.0f, false },
-    { "tempo_host",   "Tempo of the host", "", 0.0f,    1.0f,     1.0f, true  },
     { "host_tempo",   "Host tempo",   "BPM",  0.0f,  1000.0f,     0.0f, false },
     { "looping",      "Looping",      "",     0.0f,     1.0f,     0.0f, true  },
 };

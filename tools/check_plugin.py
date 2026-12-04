@@ -72,11 +72,10 @@ def main():
             ok = err < 1e-6
             failures += 0 if ok else 1
             print("mutes %s: largest gap to render %.1e %s" % (text, err, "" if ok else "FAIL"))
-        # PLAY: its own tempo, the host stopped, the host playing (from the middle of a beat), HOST off, a project
+        # PLAY: its own tempo, the host stopped, the host playing (from the middle of a beat), a project
         notes = os.path.join(d, "notes.wav")
         for name, args, first, beat in (("own tempo", ["tempo=120"], 0, 500), ("host stopped", ["-T", "150"], 0, 400),
                                         ("host playing", ["-T", "120@6.5"], 250, 500),
-                                        ("HOST off", ["-T", "90@6.5", "tempo_host=0", "tempo=120"], 0, 500),
                                         ("from a project", None, None, 0)):
             loop = ["-l", "!29", *args] if args is not None else ["-l", "29"]
             on = [a for t in range(first, 1900, beat) for a in ("-n", "29@%d" % t)] if beat else []

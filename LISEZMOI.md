@@ -39,7 +39,7 @@ manuels, README).
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
-  `Instrument|Drum`, sortie stéréo = le même kick sur les deux canaux, sauf kick stéréo, latence déclarée, 73
+  `Instrument|Drum`, sortie stéréo = le même kick sur les deux canaux, sauf kick stéréo, latence déclarée, 72
   paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie et réglages de PLAY).
 - `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
@@ -238,7 +238,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   6 SWEEP → 7 STAGE 2 → 8 STAGE 3 (forme en
   sélecteur OFF | SOFT | HARD | FOLD | ASYM, six boutons) → 9 OUTPUT (CLIPPER, niveau de sortie) ; en bas le kick à NOTE (forme d'onde
   min/max remplie, hauteur de l'oscillateur en échelle log, fin de Hold en pointillé, début de la
-  queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, TEMPO et HOST, PLAY
+  queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, TEMPO, PLAY
   (la note en boucle, un kick par temps : § « Pour reprendre »), EXPORT WAV (boîte
   d'enregistrement de DPF ; flottant 32 bits, stéréo si le kick l'est, fréquence de l'hôte, latence retirée ; nom
   proposé « Thumpsten <préréglage> <note>.wav »).
@@ -375,10 +375,10 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   publiée : extrait du morceau). À la prochaine release : nouveau numéro, PDF des manuels à recompiler.
 - **PLAY en boucle, TEMPO** (2026-12-04, demande de l'utilisateur, **après la 1.1.0, non publié**) :
   PLAY joue NOTE en boucle, un kick par noire, jusqu'au clic suivant (même fenêtre fermée) ; tempo réglable
-  (40-400 BPM, 150 par défaut) ou celui de l'hôte s'il en donne un (HOST, allumé par défaut). Hôte en lecture :
+  (40-400 BPM, 150 par défaut) ou celui de l'hôte s'il en donne un (affiché dans TEMPO, alors grisé ; pas de bouton HOST, décision). Hôte en lecture :
   kicks sur ses temps ; sinon premier kick immédiat. Touche tenue 3/4 de temps (Sustain entendu tenu puis relâché).
-  Boucle dans le DSP (`plugin/KickLoop.hpp`, état `loop` jamais enregistré) ; paramètres `tempo`, `tempo_host`
-  enregistrés avec le projet, après le niveau de sortie (moteur et préréglages ne les voient pas) ; 73 paramètres.
+  Boucle dans le DSP (`plugin/KickLoop.hpp`, état `loop` jamais enregistré) ; paramètre `tempo`
+  enregistré avec le projet, après le niveau de sortie (moteur et préréglages ne les voient pas) ; 72 paramètres.
   Tests du lecteur 237, `check_plugin.py` (mêmes échantillons que les notes envoyées en MIDI), validateur VST3
   47/47 Linux et Windows ; clics et boucle non essayés dans un vrai hôte. Greffons de `bin/` recompilés, installateur
   non refait ; captures et PDF des manuels à refaire à la prochaine release.

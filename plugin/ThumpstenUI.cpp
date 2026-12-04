@@ -157,8 +157,7 @@ static const Rect kBottom    = { 20, 622, 1470, 206 };
 static const Rect kWave      = { 76, 640, 954, 156 };    // the kick: waveform and pitch
 static const Rect kSpec      = { 1102, 640, 226, 112 };  // spectrum of the tail
 static const Rect kNoteBox   = { 1354, 640, 124, 24 };
-static const Rect kTempoBox  = { 1354, 669, 78, 24 };
-static const Rect kTempoHost = { 1436, 669, 42, 24 };    // the tempo of the host
+static const Rect kTempoBox  = { 1354, 669, 124, 24 };
 static const Rect kAudition  = { 1354, 698, 124, 24 };   // PLAY (the note, in a loop)
 static const Rect kExport    = { 1354, 727, 124, 24 };   // EXPORT WAV
 static const Rect kEnvSel    = { 24, 742, 48, 59 };      // envelope edited: OUT, S1, S2, S3
@@ -357,8 +356,8 @@ static const KnobDef kKnobs[] = {
       "DRY and WET act below this frequency; above it, the kick does not change. Keep it above the note (F1: 44 Hz)." },
     // under the spectrum
     { kParamTempo, kTempoBox.x + kTempoBox.w * 0.5f, kTempoBox.y + kTempoBox.h * 0.5f, 12.0f, "TEMPO",
-      "Tempo of PLAY. Drag or wheel (Shift: fine), right-click to type it. Used when HOST is off or when the "
-      "host gives no tempo." },
+      "Tempo of PLAY. Drag or wheel (Shift: fine), right-click to type it. When the host gives a "
+      "tempo, that one is used." },
 };
 
 #undef STAGE_KNOBS
@@ -378,7 +377,7 @@ enum {
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
     kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneClickRoute, kZoneModTarget, kZoneEnvSel,
     kZoneClickStereo,
-    kZonePunchFile, kZoneAllOn, kZoneTempo, kZoneTempoHost, kZoneListen,   // kZoneListen: one per element (KickElement)
+    kZonePunchFile, kZoneAllOn, kZoneTempo, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
     kNumZones
 };
@@ -435,7 +434,7 @@ static const Zone kZones[kNumZones] = {
       "Click the left or right half, or the wheel: down or up a semitone." },
     { kAudition, "PLAY",
       "Plays NOTE in a loop, one kick per beat, until the next click (even with the window closed). While the "
-      "host plays and HOST is on, the kicks are on its beats. A new NOTE is heard from the next beat." },
+      "host plays, the kicks are on its beats. A new NOTE is heard from the next beat." },
     { kExport, "EXPORT WAV",
       "Writes the kick at NOTE to a WAV file (32-bit float, stereo if the kick is, sample rate of the host, latency "
       "removed): to drop it into a sampler or the arrangement." },
@@ -478,9 +477,7 @@ static const Zone kZones[kNumZones] = {
       "The sample of the punch. Click: load a WAV file. Its first 0.3 s are kept in the project (and "
       "in your presets), from the first sound on, in stereo if the file is, peak at LEVEL. DECAY at its maximum: as recorded." },
     { kAllOn, "ALL ON", "An element is muted, solo or bypassed: click to hear the whole kick again." },
-    { kTempoBox, "TEMPO", "Tempo of PLAY: that of the host. Turn HOST off to set another one." },
-    { kTempoHost, "HOST",
-      "PLAY follows the tempo of the host. When the host gives none (standalone program), the tempo at the left is used." },
+    { kTempoBox, "TEMPO", "Tempo of PLAY: that of the host." },
     { listenRect(thumpsten::kElementBody), "BODY: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementPunch), "PUNCH: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementClick), "CLICK: MUTE, SOLO", kHelpSource },
@@ -531,6 +528,9 @@ public:
 #ifdef THUMPSTEN_UI_DEMO
         fHover = THUMPSTEN_UI_DEMO;   // screenshots: a tooltip and a level, since there is no audio
         fValues[kParamLevel] = -0.4f;
+# ifdef THUMPSTEN_UI_DEMO_HOST
+        fValues[kParamHostTempo] = THUMPSTEN_UI_DEMO_HOST;   // BPM
+# endif
 #endif
     }
 
@@ -542,8 +542,8 @@ protected:
         if (index >= static_cast<uint32_t>(kParamTotal) || fValues[index] == value)
             return;
 #ifdef THUMPSTEN_UI_DEMO
-        if (index == static_cast<uint32_t>(kParamLevel))
-            return;   // keep the level of the screenshot
+        if (thumpstenIsOutputParam(static_cast<int>(index)))
+            return;   // keep the level (and the tempo of the host) of the screenshot
 #endif
         fValues[index] = value;
         if (thumpstenIsOutputParam(static_cast<int>(index)))
@@ -866,7 +866,6 @@ protected:
             setLooping(!looping());
             return true;
         }
-        if (kTempoHost.contains(x, y)) { toggle(kParamTempoHost); return true; }
         if (kExport.contains(x, y)) { browseExport(); return true; }
         if (kEnvSel.contains(x, y))
         {
@@ -1222,8 +1221,8 @@ private:
         repaint();
     }
 
-    // the tempo used by PLAY is that of the host
-    bool hostTempo() const { return fValues[kParamTempoHost] > 0.5f && fValues[kParamHostTempo] > 0.0f; }
+    // the host gives a tempo: PLAY follows it
+    bool hostTempo() const { return fValues[kParamHostTempo] > 0.0f; }
 
     void toggle(const int p) { setOnce(p, fValues[p] > 0.5f ? 0.0f : 1.0f); }
 
@@ -2516,7 +2515,7 @@ private:
         return punchIsSample() && (p == kParamPunchStart || p == kParamPunchEnd || p == kParamPunchTime);
     }
 
-    // number box of the tempo: that of the host (dim) or that of the user
+    // number box of the tempo: that of the host (greyed, not set here) or that of the user
     void drawTempo()
     {
         int k = 0;
@@ -2524,6 +2523,8 @@ private:
             ++k;
         const bool host = hostTempo(), active = k == fDrag || k == fEdit;
         const Rect& r = kTempoBox;
+        if (host)
+            globalAlpha(0.5f);
         beginPath();
         roundedRect(r.x, r.y, r.w, r.h, 5);
         fillColor(fT->well);
@@ -2536,12 +2537,10 @@ private:
             std::snprintf(b, sizeof(b), "%s_", fEditText);
         else
             std::snprintf(b, sizeof(b), "%.5g BPM", 0.1 * std::round(10.0 * fValues[host ? kParamHostTempo : kParamTempo]));
-        label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 11, active ? fT->gold : host ? fT->dim : fT->text,
+        label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 11, active ? fT->gold : fT->text,
               ALIGN_CENTER | ALIGN_MIDDLE, b);
-        button(kTempoHost, hostTempo(), nullptr);   // lit when followed
-        const Color& c = hostTempo() ? fT->onAccent : fValues[kParamTempoHost] > 0.5f ? fT->gold : fT->dim;
-        label(kTempoHost.x + kTempoHost.w * 0.5f, kTempoHost.y + kTempoHost.h * 0.5f, 8.5f, c,
-              ALIGN_CENTER | ALIGN_MIDDLE, "HOST", 1);
+        if (host)
+            globalAlpha(1.0f);
     }
 
     void drawPunchFile()

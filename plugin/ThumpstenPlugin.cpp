@@ -10,7 +10,7 @@
  *
  * Parameters: those of ThumpstenParams.hpp (same order, same symbols), then the output level
  * (output parameter, dBFS, peak with a 250 ms fall) and those of PLAY (KickLoop.hpp: NOTE in a loop,
- * at the tempo of the host or of the user; started by the state "loop", never saved).  A thread of the plugin renders the kicks of
+ * at the tempo of the host, or of the user if it gives none; started by the state "loop", never saved).  A thread of the plugin renders the kicks of
  * the notes played (KickPlayer::serviceWorker every 5 ms).  Factory presets set the sound, not
  * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept) and flatten the envelopes.
  * States: those of the interface (A / B set, note of the display), kept for the host only; the
@@ -111,7 +111,6 @@ protected:
         case kParamSustain:
         case kParamLegato:
         case kParamClickStereo:
-        case kParamTempoHost:
         case kParamLooping:
             p.hints |= kParameterIsBoolean;
             break;
@@ -197,7 +196,6 @@ protected:
         {
         case kParamLevel: return fLevelDb;
         case kParamTempo: return fTempo;
-        case kParamTempoHost: return fTempoHost ? 1.0f : 0.0f;
         case kParamHostTempo: return fHostTempo;
         case kParamLooping: return fLoopNote.load(std::memory_order_relaxed) >= 0 ? 1.0f : 0.0f;
         }
@@ -210,8 +208,6 @@ protected:
             fPlayer.setParam(static_cast<int>(index), value);
         else if (index == kParamTempo)
             fTempo = value;
-        else if (index == kParamTempoHost)
-            fTempoHost = value > 0.5f;
     }
 
     void activate() override
@@ -296,14 +292,13 @@ private:
         const TimePosition& t = getTimePosition();
         const bool host = t.bbt.valid && t.bbt.beatsPerMinute > 0.0;
         fHostTempo = host ? static_cast<float>(t.bbt.beatsPerMinute) : 0.0f;
-        const bool follow = host && fTempoHost;
         double phase = -1.0;
-        if (follow && t.playing && t.bbt.ticksPerBeat > 0.0 && t.bbt.beatType > 0.0f)
+        if (host && t.playing && t.bbt.ticksPerBeat > 0.0 && t.bbt.beatType > 0.0f)
         {
             phase = (t.bbt.beat - 1 + t.bbt.tick / t.bbt.ticksPerBeat) * 4.0 / t.bbt.beatType;   // quarter notes
             phase -= std::floor(phase);
         }
-        return fLoop.run(fLoopNote.load(std::memory_order_relaxed), follow ? t.bbt.beatsPerMinute : fTempo,
+        return fLoop.run(fLoopNote.load(std::memory_order_relaxed), host ? t.bbt.beatsPerMinute : fTempo,
                          getSampleRate(), frames, phase, fEvents, n, kMaxEvents + kMaxLoopEvents);
     }
 
@@ -374,7 +369,6 @@ private:
     KickLoop fLoop;
     std::atomic<int> fLoopNote { -1 };    // PLAY: its note, -1 when stopped; setState -> run
     float fTempo = kThumpstenParams[kParamTempo].def, fHostTempo = 0.0f;
-    bool fTempoHost = true;
     float fLevel = 0.0f, fLevelDb = -60.0f;
 
     std::thread fWorker;
