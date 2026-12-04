@@ -33,7 +33,7 @@
 
 \title{\textsf{\textbf{THUMP}}\textcolor{forge}{\textsf{\textbf{STEN}}}\\[4pt]
 \large Générateur de kicks --- manuel d'utilisation et description de l'algorithme}
-\author{Version 1.0.0}
+\author{Version 1.1.0}
 \date{}
 
 \begin{document}
@@ -86,7 +86,7 @@ logiciel de musique.
 % ==============================================================================================
 \section{Installation}
 
-\paragraph{Windows (64 bits).} Lancez \texttt{Thumpsten-1.0.0-setup.exe}. L'installateur propose :
+\paragraph{Windows (64 bits).} Lancez \texttt{Thumpsten-1.1.0-setup.exe}. L'installateur propose :
 \begin{itemize}
 \item \textbf{VST3} (obligatoire) : \texttt{C:\textbackslash Program Files\textbackslash Common
   Files\textbackslash VST3\textbackslash thumpsten.vst3} ;
@@ -180,6 +180,14 @@ boutons sans effet avec les autres réglages sont grisés.
   fréquence de l'hôte, latence retirée).
 \end{itemize}
 
+\subsection{Couper ou isoler une partie}
+\ctl{M} et \ctl{S}, dans les titres d'\ctl{AMP} (le corps), de \ctl{PUNCH} et de \ctl{CLICK}, coupent une
+partie du kick ou la laissent seule ; \ctl{BYP} contourne \ctl{SWEEP} ou un étage en gardant ses réglages.
+C'est une façon d'écouter, entendue à partir du kick suivant : l'affichage et \ctl{EXPORT WAV} la suivent
+(chaque partie s'exporte seule), mais ni les préréglages ni le projet ne la gardent. \ctl{ALL ON}, dans
+l'en-tête, rend le kick entier. Les étages saturent les parties ensemble : un punch \ctl{PRE} seul ne
+sonne pas comme dans le kick, et les parties exportées une à une ne redonnent pas exactement le kick.
+
 \subsection{Manipuler les boutons}
 \begin{itemize}
 \item glisser verticalement ; avec \textsf{Maj}, réglage fin ;
@@ -252,7 +260,7 @@ hardstyle, environ un temps.
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{SINE | TRI} & & SINE & forme d'onde : sinus, ou triangle un peu plus brillant \\
+\ctl{SINE | TRI | WAV} & & SINE & sinus, triangle un peu plus brillant, ou fichier son \\
 \ctl{PRE | POST} & & PRE & avant l'étage 1 (distordu) ou après l'étage 3 (propre) \\
 \ctl{LEVEL} & $-60$ -- $+6$\dB & off & niveau au départ ; minimum : coupé \\
 \ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & hauteur au départ \\
@@ -269,6 +277,14 @@ Le punch donne une attaque qui ne dépend pas de la note : sa hauteur tombe de \
 saturé) ; son niveau se compte par rapport au corps (0\dB = le niveau de la sinusoïde du corps).
 En \ctl{POST}, il s'ajoute après l'étage~3, net, comme le clic, en dBFS. Il est coupé par défaut
 et dans tous les préréglages d'usine (figure~\ref{fig:punch}).
+
+\paragraph{WAV.} Le punch est le début d'un fichier son (un « tok », ou un kick entier dont on veut
+l'attaque) à la place de l'oscillateur. Cliquez sur \ctl{WAV} pour choisir le fichier ; sa forme
+d'onde prend la place de \ctl{START} et \ctl{END}, un clic dessus en charge un autre. Les 0,3 premières
+secondes sont gardées, à partir du premier son, en mono, leur crête à \ctl{LEVEL} ; elles sont
+enregistrées dans le projet et dans vos préréglages : le fichier lui-même n'est plus nécessaire.
+\ctl{DECAY} raccourcit l'échantillon (au maximum, il est joué tel quel), \ctl{TONE} l'adoucit. Sa
+hauteur ne suit pas la note.
 
 \begin{figure}[htbp]
 \centering
@@ -355,11 +371,12 @@ même à chaque coup : tous les kicks sont identiques.
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{LOW CUT} & 10 -- 200\,Hz & 25\,Hz & passe-haut 12\dB/octave : grondement et continu \\
 \ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain avant l'écrêteur \\
-\ctl{CLIPPER} & oui / non & oui & écrêteur doux à 0\dBFS \\ \bottomrule
+\ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & écrêteur à 0\dBFS \\ \bottomrule
 \end{tabularx}
 
 \medskip
-L'écrêteur est linéaire jusqu'à $-3$\dBFS puis arrondit les crêtes jusqu'à 0\dBFS. Sans lui, le
+En \ctl{SOFT}, l'écrêteur est linéaire jusqu'à $-3$\dBFS puis arrondit les crêtes jusqu'à 0\dBFS ; en
+\ctl{HARD}, il est linéaire jusqu'à 0\dBFS puis plat : plus fort et plus dur. Sans lui, le
 niveau peut dépasser 0\dBFS. L'enveloppe de volume dessinée sur le kick agit juste avant
 l'écrêteur. \ctl{LEVEL} montre la crête de la sortie du greffon. La vélocité MIDI
 règle le niveau du kick (127 : plein niveau, linéaire en amplitude).
@@ -506,6 +523,7 @@ de niveau \ctl{LEVEL} au départ puis $-60$\dB à \ctl{DECAY}, passé dans un pa
 d'ordre 2 à \ctl{TONE}, arrêté à $-120$\dB. Il suit le temps réel : le sustain ne le tient pas.
 Le triangle est calculé sans correction : ses harmoniques au-delà de la moitié de la fréquence
 interne se replient, sous $-60$\dB dans la bande audible même pour un départ à 10\,kHz.
+L'échantillon WAV (48\,kHz au plus) est interpolé à la fréquence interne.
 
 \subsection{Étages, balayage, clic et sortie}
 Chaque étage applique sa forme à $\text{DRIVE}\times x$ (sorties dans $[-1, 1]$), puis un

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Thumpsten - end-to-end check of the Linux plugin (run by build.sh): the CLAP plugin, loaded by
 build/clap_host, plays the kick of build/render (to 1e-6: -ffast-math in the plugin), in both modes,
-live from the start and from the cache.
+live from the start and from the cache; the same with a punch from a WAV file, given through the
+state of the project; elements muted: heard when the interface asks, ignored in a project.
 Copyright (C) 2026 Thumpsten authors - SPDX-License-Identifier: GPL-3.0-or-later"""
 import os
 import subprocess
@@ -44,6 +45,32 @@ def main():
                 ok = err < 1e-6
                 failures += 0 if ok else 1
                 print("mode %s, %s: largest gap to render %.1e %s" % (mode, name, err, "" if ok else "FAIL"))
+        # punch from a WAV file: the kick rendered above, as the sample
+        subprocess.run([RENDER, "-w", ref, "punch_level=-3", "punch_decay=200", os.path.join(d, "punch.wav")],
+                       check=True, stdout=subprocess.DEVNULL)
+        r = read(os.path.join(d, "punch.wav"))
+        out = os.path.join(d, "host.wav")
+        subprocess.run([HOST, PLUGIN, out, "-t", "1400", "-p", ref, "punch_wave=2", "punch_level=-3", "punch_decay=200",
+                        "-n", "29@20", "-w", "100", "-n", "29@700"], check=True, stdout=subprocess.DEVNULL)
+        h = read(out)
+        for name, at in (("live", 960), ("cache", 33600)):
+            seg = h[at + LATENCY:at + LATENCY + len(r)]
+            err = np.max(np.abs(seg - r[:len(seg)]))
+            ok = err < 1e-6
+            failures += 0 if ok else 1
+            print("punch from a WAV file, %s: largest gap to render %.1e %s" % (name, err, "" if ok else "FAIL"))
+        # elements muted: "!" (the interface) is followed, a project is not
+        whole, body = os.path.join(d, "whole.wav"), os.path.join(d, "body.wav")
+        subprocess.run([RENDER, whole], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([RENDER, "-m", "2000000", body], check=True, stdout=subprocess.DEVNULL)
+        for text, ref in (("!2000000", body), ("2000000", whole)):
+            r = read(ref)
+            subprocess.run([HOST, PLUGIN, out, "-t", "700", "-m", text, "-n", "29@20"], check=True, stdout=subprocess.DEVNULL)
+            seg = read(out)[960 + LATENCY:960 + LATENCY + len(r)]
+            err = np.max(np.abs(seg - r[:len(seg)]))
+            ok = err < 1e-6
+            failures += 0 if ok else 1
+            print("mutes %s: largest gap to render %.1e %s" % (text, err, "" if ok else "FAIL"))
     return 1 if failures else 0
 
 

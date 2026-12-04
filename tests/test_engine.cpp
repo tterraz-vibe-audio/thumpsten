@@ -63,6 +63,14 @@
  * 20. Dry/wet of the stages (KickEnvelopes): text read back, unknown key ignored, invalid: flat;
  *     wet 0 on a stage == the stage OFF (to the bit); wet 0.5, the rest linear: the mean of the
  *     kicks with and without the stage (1e-5).
+ * 21. Punch from a WAV file (PunchSample): PCM and float formats, silence before the onset dropped,
+ *     0.3 s kept, 96 kHz brought to 48 without folding, invalid files and texts refused; played
+ *     at Punch level at any rate (a 1 kHz cosine, 1.2 % of full scale), Punch decay; no sample: no
+ *     punch (bit); rendered == live == head + live tail, every preset, both routes (bit).
+ * 22. Elements muted (Listening): masks, text; each one the same kick as its own setting off (bit), head
+ *     + live tail too; sources all muted: silence.
+ * 23. Hard clipper: nothing below 0 dBFS (bit); above, peak 0 dBFS, louder than the soft one;
+ *     aliasing < -80 dB.
  */
 #include "KickEngine.hpp"
 
@@ -1209,6 +1217,260 @@ int main()
             for (size_t i = 0; i < m.size(); ++i)
                 err = std::max(err, std::fabs(m[i] - 0.5 * (static_cast<double>(a[i]) + b[i])));
             check(err < 1e-5, fmt("wet 0.5: the mean of the stage and of its input (%g)", err));
+        }
+    }
+
+    // 21. punch from a WAV file
+    {
+        // WAV in memory: format 1 (PCM) or 3 (float)
+        auto wav = [](const std::vector<double>& x, const unsigned rate, const unsigned bits, const unsigned format,
+                      const unsigned channels) {
+            std::vector<uint8_t> d;
+            auto put = [&d](const uint64_t v, const int n) {
+                for (int i = 0; i < n; ++i)
+                    d.push_back(static_cast<uint8_t>(v >> (8 * i)));
+            };
+            auto tag = [&d](const char* const t) { d.insert(d.end(), t, t + 4); };
+            const unsigned width = bits / 8;
+            tag("RIFF"); put(0, 4); tag("WAVE");
+            tag("LIST"); put(3, 4); put(0, 4);   // a chunk to skip, odd size
+            tag("fmt "); put(16, 4); put(format, 2); put(channels, 2); put(rate, 4);
+            put(static_cast<uint64_t>(rate) * channels * width, 4); put(channels * width, 2); put(bits, 2);
+            tag("data"); put(x.size() * channels * width, 4);
+            for (const double v : x)
+                for (unsigned c = 0; c < channels; ++c)
+                {
+                    if (format == 3 && bits == 32)
+                    {
+                        const float f = static_cast<float>(v);
+                        uint32_t u;
+                        std::memcpy(&u, &f, 4);
+                        put(u, 4);
+                    }
+                    else if (format == 3)
+                    {
+                        uint64_t u;
+                        std::memcpy(&u, &v, 8);
+                        put(u, 8);
+                    }
+                    else if (bits == 8)
+                        put(static_cast<uint64_t>(std::lround(v * 127.0) + 128), 1);
+                    else
+                        put(static_cast<uint64_t>(std::llround(v * (std::pow(2.0, bits - 1.0) - 1.0))), static_cast<int>(width));
+                }
+            return d;
+        };
+        auto load = [&](const std::vector<uint8_t>& d, std::string& error) {
+            return PunchSample::decode(PunchSample::encodeWav(d.data(), d.size(), "/some folder/tok 1.wav", error).c_str());
+        };
+        // 10 ms of silence, then 100 ms of a cosine (it starts at its peak), amplitude 0.25
+        auto tone = [](const double rate, const double hz, const double seconds) {
+            std::vector<double> x(static_cast<size_t>(0.01 * rate), 0.0);
+            for (long i = 0; i < std::lround(seconds * rate); ++i)
+                x.push_back(0.25 * std::cos(2.0 * M_PI * hz * i / rate));
+            return x;
+        };
+        std::string error;
+        const PunchSamplePtr s = load(wav(tone(44100, 1000, 0.1), 44100, 16, 1, 2), error);
+        check(s && s->name == "tok 1.wav" && std::fabs(s->seconds() - 0.1) < 1e-3 && std::fabs(s->wave[0] - 1.0f) < 1e-3f,
+              "punch sample: name, silence dropped, peak 1 " + error);
+        if (s == nullptr)
+        {
+            std::printf("%d checks, %d failures\n", gChecks, gFailures);
+            return 1;
+        }
+        check(PunchSample::decode(s->text.c_str())->wave == s->wave, "punch sample: text read back");
+        for (const unsigned f : { 108u, 124u, 132u, 332u, 364u })   // format, bits
+        {
+            const PunchSamplePtr o = load(wav(tone(44100, 1000, 0.1), 44100, f % 100, f / 100, 1), error);
+            double gap = o && o->wave.size() == s->wave.size() ? 0.0 : 1.0;
+            for (size_t i = 0; gap < 1.0 && i < s->wave.size(); ++i)
+                gap = std::max(gap, std::fabs(static_cast<double>(o->wave[i]) - s->wave[i]));
+            check(gap < (f == 108 ? 0.03 : 2e-4), fmt("punch sample, format %g: gap %g", f, gap));
+        }
+        const PunchSamplePtr longOne = load(wav(tone(96000, 1000, 2.0), 96000, 24, 1, 1), error);
+        check(longOne && longOne->rate == 48000 && std::fabs(longOne->seconds() - 0.3) < 1e-9
+              && longOne->text.size() < 40000 && std::fabs(longOne->wave.back()) < 1e-3f,
+              "punch sample: 96 kHz, 2 s: 48 kHz, 0.3 s, faded out");
+        // above the band kept of a 96 kHz file: removed, not folded back
+        {
+            std::vector<double> x = tone(96000, 1000, 0.1), y = tone(96000, 35000, 0.1);
+            for (size_t i = 0; i < x.size(); ++i)
+                x[i] += y[i];
+            const PunchSamplePtr o = load(wav(x, 96000, 32, 3, 1), error);
+            double num = 0.0, den = 0.0, left = 0.0;   // against the 1 kHz cosine, away from the ends
+            for (size_t i = 480; o && i < 4320; ++i)
+            {
+                const double c = std::cos(2.0 * M_PI * 1000.0 * i / 48000.0);
+                num += c * o->wave[i];
+                den += c * c;
+            }
+            for (size_t i = 480; o && i < 4320; ++i)
+                left = std::max(left, std::fabs(o->wave[i] - num / den * std::cos(2.0 * M_PI * 1000.0 * i / 48000.0)));
+            check(o && left < 1e-3, fmt("punch sample: 35 kHz removed, %g left", left));
+        }
+        const std::vector<uint8_t> good = wav(tone(44100, 1000, 0.1), 44100, 16, 1, 1);
+        check(!load({}, error) && !error.empty() && !load({ 'R', 'I', 'F', 'F' }, error)
+              && !load(std::vector<uint8_t>(good.begin(), good.begin() + 40), error)
+              && !load(wav(std::vector<double>(1000, 0.0), 44100, 16, 1, 1), error) && error == "silent file"
+              && !load(wav(tone(44100, 1000, 0.1), 44100, 12, 1, 1), error), "punch sample: invalid files refused");
+        for (size_t n = 0; n < good.size(); n += 7)   // cut anywhere: no crash
+            load(std::vector<uint8_t>(good.begin(), good.begin() + static_cast<long>(n)), error);
+        check(!PunchSample::decode("") && !PunchSample::decode("PWAV1 48000 ") && !PunchSample::decode("PWAV1 0 AAAA")
+              && !PunchSample::decode("PWAV1 48000 AA*A") && !PunchSample::decode(nullptr), "punch sample: invalid text");
+
+        // played after stage 3, clipper off, no decay: the cosine itself at Punch level, at any rate
+        defaults(p);
+        p[kParamClipper] = 0.0f;
+        p[kParamOutLowCut] = 10.0f;
+        p[kParamPunchLevel] = -6.0f;
+        p[kParamPunchWave] = kPunchSampleWave;
+        p[kParamPunchRoute] = kPunchPost;
+        p[kParamPunchDecay] = 500.0f;
+        for (const double fs : { 44100.0, 48000.0, 96000.0 })
+        {
+            std::vector<float> with, without;
+            renderKick(p, f1, fs, with, true, 0, nullptr, s.get());
+            renderKick(p, f1, fs, without, true);   // no sample: no punch
+            double worst = 0.0;
+            for (long i = std::lround(0.02 * fs); i < std::lround(0.09 * fs); ++i)
+            {
+                const double y = static_cast<double>(with[i]) - without[i];
+                // the 10 Hz low cut turns 1 kHz by 0.8 degree: 1.5 % of the amplitude
+                worst = std::max(worst, std::fabs(y - dbToGain(-6.0) * std::cos(2.0 * M_PI * 1000.0 * i / fs)));
+            }
+            check(worst < 0.012, fmt("punch sample played at %g Hz: largest gap %g", fs, worst));
+            float q[kParamCount];
+            std::memcpy(q, p, sizeof(q));
+            q[kParamPunchLevel] = kThumpstenParams[kParamPunchLevel].min;
+            std::vector<float> off;
+            renderKick(q, f1, fs, off, true);
+            check(off == without, "wave Sample without a sample: no punch (bit)");
+        }
+        // Punch decay: -30 dB half of it later
+        {
+            p[kParamPunchDecay] = 100.0f;
+            std::vector<float> with, without;
+            renderKick(p, f1, 48000, with, true, 0, nullptr, s.get());
+            renderKick(p, f1, 48000, without, true);
+            double num = 0.0;   // 1 ms at 50 ms
+            for (long i = 2376; i < 2424; ++i)
+                num += std::pow(static_cast<double>(with[i]) - without[i], 2.0);
+            const double db = 20.0 * std::log10(std::sqrt(num / 24.0)) + 36.0;
+            check(std::fabs(db) < 0.5, fmt("punch sample, decay: %g dB off -36 at half", db));
+        }
+        // rendered == live from the start == head + live tail, to the bit
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+            for (const float route : { 0.0f, 1.0f })
+            {
+                thumpstenApplyPreset(pr, p);
+                p[kParamPunchLevel] = 0.0f;
+                p[kParamPunchWave] = kPunchSampleWave;
+                p[kParamPunchRoute] = route;
+                p[kParamPunchDecay] = 400.0f;
+                std::vector<float> a;
+                renderKick(p, f1, 48000, a, false, 0, nullptr, longOne.get());
+                RenderedKick k;
+                renderKickAndTail(p, f1, 48000, k, 0, nullptr, longOne.get());
+                std::vector<float> b(k.samples.begin(), k.samples.begin() + k.tailStart);
+                b.resize(k.samples.size());
+                KickVoice v = k.tail;
+                v.release();
+                v.process(b.data() + k.tailStart, static_cast<long>(b.size()) - k.tailStart);
+                float peak = 0.0f;
+                for (const float y : a)
+                    peak = std::max(peak, std::fabs(y));
+                check(a == k.samples && a == b && peak <= 1.0f, fmt("punch sample: rendered == live, preset %g, route %g", pr, route));
+            }
+    }
+
+    // 22. elements muted
+    {
+        Listening l;
+        check(l.mask() == 0 && !l.any() && l.toString().empty(), "listening: the whole kick");
+        l.toggle(kElementPunch, Listening::kSolo);
+        check(l.mask() == ((1u << kElementBody) | (1u << kElementClick)), "solo: the others silent");
+        l.toggle(kElementClick, Listening::kSolo);
+        l.toggle(kElementStage2, Listening::kMuted);
+        check(l.mask() == ((1u << kElementBody) | (1u << kElementStage2)), "two solos and a bypass");
+        Listening back;
+        back.fromString(l.toString());
+        check(back.mask() == l.mask() && back.any(), "listening read back");
+        back.fromString("0930020");
+        check(back.mask() == 0, "listening: invalid states ignored");
+        l.toggle(kElementPunch, Listening::kSolo);
+        l.toggle(kElementClick, Listening::kMuted);
+        check(l.mask() == ((1u << kElementClick) | (1u << kElementStage2)), "solo off, mute");
+
+        struct Same { int element, param; float value; };
+        const Same same[6] = { { kElementPunch, kParamPunchLevel, -60.0f }, { kElementClick, kParamClickLevel, -60.0f },
+                               { kElementStage1, kParamShape1, kShapeOff }, { kElementSweep, kParamSweepGain, 0.0f },
+                               { kElementStage2, kParamShape2, kShapeOff }, { kElementStage3, kParamShape3, kShapeOff } };
+        for (const Same& m : same)
+        {
+            thumpstenApplyPreset(2, p);   // Raw: every stage and the sweep on
+            p[kParamPunchLevel] = -6.0f;
+            std::vector<float> whole, muted, off;
+            RenderedKick k;
+            renderKick(p, f1, 48000, whole, false);
+            renderKick(p, f1, 48000, muted, false, 0, nullptr, nullptr, 1u << m.element);
+            renderKickAndTail(p, f1, 48000, k, 0, nullptr, nullptr, 1u << m.element);
+            p[m.param] = m.value;
+            renderKick(p, f1, 48000, off, false);
+            check(muted == off && muted != whole && k.samples == off, fmt("element %g muted == its own setting off", m.element));
+        }
+        // the body muted: what is left is the punch and the click; all muted: silence
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+        {
+            thumpstenApplyPreset(pr, p);
+            p[kParamPunchLevel] = -6.0f;
+            std::vector<float> a, b;
+            renderKick(p, f1, 48000, a, false, 0, nullptr, nullptr, 7u);
+            renderKick(p, f1, 48000, b, false, 0, nullptr, nullptr, 1u);
+            double pa = 0.0, pb = 0.0;
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                pa = std::max(pa, std::fabs(static_cast<double>(a[i])));
+                pb = std::max(pb, std::fabs(static_cast<double>(b[i])));
+            }
+            check(pa < 1e-6 && pb > 0.05, fmt("sources muted: peak %g, body muted: %g, preset %g", pa, pb, pr));
+        }
+    }
+
+    // 23. hard clipper
+    {
+        std::vector<float> off, hard, soft;
+        clean(p);
+        p[kParamOutput] = -6.0f;
+        renderKick(p, f1, 48000, off, false);
+        p[kParamClipper] = kClipperHard;
+        renderKick(p, f1, 48000, hard, false);
+        check(off == hard, "hard clipper: nothing below 0 dBFS");
+        p[kParamOutput] = 12.0f;
+        renderKick(p, f1, 48000, hard, false);
+        p[kParamClipper] = kClipperSoft;
+        renderKick(p, f1, 48000, soft, false);
+        double peak = 0.0;
+        for (const float y : hard)
+            peak = std::max(peak, std::fabs(static_cast<double>(y)));
+        const double rh = rms(hard, 4800, 9600), rs = rms(soft, 4800, 9600);
+        check(peak <= 1.0 && peak > 0.999 && rh > rs, fmt("hard clipper: peak %g, rms %g, soft %g", peak, rh, rs));
+
+        // aliasing, as in 5
+        const double note = 48000.0 * kCycles / kN;
+        clean(p);
+        p[kParamOutput] = 12.0f;
+        p[kParamHold] = 1000.0f;
+        p[kParamLength] = 3000.0f;
+        p[kParamDecay] = 3000.0f;
+        for (const int c : { kClipperSoft, kClipperHard })
+        {
+            p[kParamClipper] = static_cast<float>(c);
+            p[kParamMode] = kModeLive;
+            p[kParamSustain] = 1.0f;
+            const double db = inharmonicDb(live(p, note, 48000, 200000, 64, true), 60000);
+            std::printf("clipper %d, inharmonic energy %.1f dB\n", c, db);
+            check(db < -80.0, fmt("clipper %g, aliasing %g dB", c, db));
         }
     }
 

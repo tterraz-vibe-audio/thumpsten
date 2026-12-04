@@ -20,6 +20,8 @@
  *  7. All sound off: silence after the fade; all notes off: the sustain is released.
  *  8. Debounce: no render within 30 ms of a change, then the render.
  *  9. Cache: 20 notes played, the oldest ones dropped (16 kept).
+ * 11. Sample of the punch: the kick of renderKick with it, to the bit, live then from the cache; a
+ *     sample given or taken away invalidates the cache; elements muted (setMuted): the same.
  * 10. process() allocates nothing (operator new counted), the worker's kicks installed included.
  */
 #include "KickPlayer.hpp"
@@ -547,6 +549,61 @@ int main()
             allocs += gNews.load() - before;
         }
         check(allocs == 0, "allocations in process(): " + std::to_string(allocs));
+    }
+
+    // 11. sample of the punch
+    {
+        thumpstenDefaults(p);
+        p[kParamPunchLevel] = -3.0f;
+        p[kParamPunchWave] = kPunchSampleWave;
+        const PunchSamplePtr s = PunchSample::decode("PWAV1 8000 /38AgP9/AID/fwCA/38AgP9/AID/fwCA x.wav");
+        check(s != nullptr, "sample decoded");
+        std::vector<float> with, without;
+        renderKick(p, midiToHz(kNote), kFs, with, false, 0, nullptr, s.get());
+        renderKick(p, midiToHz(kNote), kFs, without, false);
+        check(with != without, "the sample is heard");
+        KickPlayer pl;
+        pl.setRate(kFs);
+        setAll(pl, p);
+        for (int pass = 0; pass < 4; ++pass)
+        {
+            const bool on = pass < 2;
+            if (pass == 0)
+                pl.setPunchSample(s.get());
+            if (pass == 2)
+                pl.setPunchSample(nullptr);
+            const std::vector<float>& want = on ? with : without;
+            std::vector<float> out(want.size());
+            KickPlayer::Event e = { 0, KickPlayer::kNoteOn, static_cast<uint8_t>(kNote), 127 };
+            pl.process(&e, 1, out.data(), 1);
+            check(pl.playingFromCache() == (pass % 2 == 1), "sample: cache used only if up to date, pass " + std::to_string(pass));
+            pl.process(nullptr, 0, out.data() + 1, static_cast<uint32_t>(out.size()) - 1);
+            check(out == want, "sample: the kick of renderKick, pass " + std::to_string(pass));
+            pl.process(nullptr, 0, out.data(), 64);   // ended
+            pl.serviceWorker(0.0);
+        }
+    }
+
+    {
+        thumpstenApplyPreset(1, p);
+        std::vector<float> want;
+        renderKick(p, midiToHz(kNote), kFs, want, false, 0, nullptr, nullptr, 1u << kElementClick);
+        KickPlayer pl;
+        pl.setRate(kFs);
+        setAll(pl, p);
+        play(pl, { { 0, KickPlayer::kNoteOn, static_cast<uint8_t>(kNote), 127 } }, 48000);
+        pl.serviceWorker(0.0);
+        pl.setMuted(1u << kElementClick);
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            std::vector<float> out(want.size());
+            KickPlayer::Event e = { 0, KickPlayer::kNoteOn, static_cast<uint8_t>(kNote), 127 };
+            pl.process(&e, 1, out.data(), 1);
+            check(pl.playingFromCache() == (pass == 1), "mute: cache used only if up to date, pass " + std::to_string(pass));
+            pl.process(nullptr, 0, out.data() + 1, static_cast<uint32_t>(out.size()) - 1);
+            check(out == want, "mute: the kick of renderKick, pass " + std::to_string(pass));
+            pl.serviceWorker(0.0);
+        }
     }
 
     std::printf("%d checks, %d failures\n", gChecks, gFailures);

@@ -33,6 +33,9 @@
  *   velocity: gain velocity / 127 after the voice (linear in amplitude);
  *   envelopes of the user (setEnvelopes): a setting of the sound like the parameters (a new
  *     generation); a kick already sounding keeps the envelope it started with;
+ *   sample of the punch (setPunchSample): a setting of the sound too; the caller keeps it alive
+ *     as long as a kick or the cache may use it (after setRate(): only the current one);
+ *   elements muted (setMuted, Listening::mask): a setting of the sound too, from the next kick;
  *   all notes off (CC 123): release; all sound off (CC 120): every kick fades out as above.
  * Output: mono (the caller copies it to both channels), latency KickVoice::latencyFor(rate).
  */
@@ -162,6 +165,26 @@ public:
 
     const KickEnvelopes& envelopes() const { return fEnvs; }
 
+    // audio thread (or the host's, never at the same time as process); s is not owned
+    void setPunchSample(const PunchSample* const s)
+    {
+        if (s == fPunch.load(std::memory_order_relaxed))
+            return;
+        fPunch.store(s, std::memory_order_release);
+        fGen.fetch_add(1, std::memory_order_release);
+    }
+
+    // audio thread
+    void setMuted(const unsigned mask)
+    {
+        if (mask == fMuted.load(std::memory_order_relaxed))
+            return;
+        fMuted.store(mask, std::memory_order_release);
+        fGen.fetch_add(1, std::memory_order_release);
+    }
+
+    const PunchSample* punchSample() const { return fPunch.load(std::memory_order_relaxed); }
+
     // audio thread: events sorted by frame; out: `frames` mono samples (overwritten)
     void process(const Event* const events, const int count, float* const out, const uint32_t frames)
     {
@@ -242,6 +265,8 @@ public:
                 }
             }
             const double fs = fSharedRate.load(std::memory_order_relaxed);
+            const PunchSample* const punch = fPunch.load(std::memory_order_acquire);
+            const unsigned muted = fMuted.load(std::memory_order_acquire);
             if (fGen.load(std::memory_order_acquire) != g)
                 return did;   // changed while copying: later
             for (UserEnvelope& e : env.e)
@@ -250,7 +275,7 @@ public:
             k->note = n;
             k->gen = g;
             k->rate = fs;
-            renderKickAndTail(p, midiToHz(n), fs, k->k, 0, &env);
+            renderKickAndTail(p, midiToHz(n), fs, k->k, 0, &env, punch, muted);
             if (!fFresh.push(k))
             {
                 delete k;
@@ -552,6 +577,8 @@ private:
         else
             q[kParamSustain] = 0.0f;
         v.v.setEnvelopes(fEnvs);
+        v.v.setPunchSample(punchSample());
+        v.v.setMuted(fMuted.load(std::memory_order_relaxed));
         v.v.start(q, midiToHz(note), fRate);
         if (!v.liveMode)
             v.v.release();
@@ -658,6 +685,8 @@ private:
     KickEnvelopes fEnvs;   // audio side
     std::atomic<int> fEnvCount[kEnvCount];
     std::atomic<float> fEnvShared[kEnvCount][3][UserEnvelope::kMaxPoints];   // u, g, t: for the worker
+    std::atomic<const PunchSample*> fPunch { nullptr };
+    std::atomic<unsigned> fMuted { 0 };
     std::atomic<double> fSharedRate { 48000.0 };
     std::atomic<unsigned> fGen { 1 };
     SpscRing<CachedKick*, 256> fFresh;    // worker -> audio

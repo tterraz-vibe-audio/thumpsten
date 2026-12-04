@@ -19,6 +19,12 @@
  *           drag the small diamond of a segment for its tension, double-click to add a point,
  *           double-click or right-click a point to remove it, double-click an end: flat; state
  *           "envelopes" (the plugin plays them), part of the presets and of the A / B sets;
+ *   PUNCH, wave WAV: the start of a WAV file instead of the oscillator (PunchSample.hpp; state
+ *           "punch", part of the presets of the user and of the A / B sets whose wave is WAV); its
+ *           waveform and name take the place of START and END, a click there loads another file;
+ *   M, S in the titles of AMP (the body), PUNCH and CLICK, BYP in those of SWEEP and the stages: mute,
+ *           solo, bypass (Listening.hpp, state "listen"): a way to listen, followed by the display
+ *           and EXPORT WAV, in no preset nor project; ALL ON (header) ends them;
  *   KEYS (header): an on-screen keyboard, C0 to C5, folded under the window (the window grows by
  *           kKeysH; a preference of the user, ThumpstenPrefs.hpp): notes sent as MIDI while held,
  *           velocity from the height of the click, a drag goes from key to key (legato in Live).
@@ -161,12 +167,13 @@ static const float kRowPa = 168.0f, kRowPb = 266.0f;     // PUNCH: under its sel
 // segmented selector of the shape of a stage, under its title
 static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStage[s].w - 28, 24 }; }
 
-static const Rect kPunchWave  = { 484, 98, 112, 22 };   // SINE | TRI
-static const Rect kPunchRoute = { 604, 98, 112, 22 };   // PRE | POST
+static const Rect kPunchWave  = { 484, 98, 124, 22 };   // SINE | TRI | WAV
+static const Rect kPunchRoute = { 616, 98, 100, 22 };   // PRE | POST
+static const Rect kPunchFile  = { 560, 134, 156, 72 };  // wave WAV: the sample, instead of START and END
 static const Rect kMode    = { 1126, 104, 170, 26 };     // RENDERED | LIVE
 static const Rect kSustain = { 1304, 104, 84, 26 };
 static const Rect kLegato  = { 1396, 104, 80, 26 };
-static const Rect kClipper = { 940, 236, 140, 24 };
+static const Rect kClipper = { 940, 236, 140, 24 };    // OFF | SOFT | HARD
 static const float kMeterX = 940.0f, kMeterY = 292.0f, kMeterW = 108.0f, kMeterH = 9.0f;
 
 static const Rect kPreset  = { 790, 16, 230, 26 };     // drop-down box; the list opens below it
@@ -175,6 +182,16 @@ static const Rect kCopy    = { 1082, 17, 34, 24 };     // copy the current set t
 static const Rect kTheme   = { 1126, 17, 100, 24 };
 static const Rect kRandom  = { 1234, 17, 64, 24 };
 static const Rect kKeysBtn = { 1306, 17, 56, 24 };     // shows or folds the keyboard
+static const Rect kAllOn   = { 1370, 17, 64, 24 };     // shown when an element is muted, solo or bypassed
+
+// M and S (sources) or BYP (treatments), at the right of the title of the section of an element
+static Rect listenRect(const int element)
+{
+    const Rect& r = element == thumpsten::kElementBody ? kSecAmp : element == thumpsten::kElementPunch ? kSecPunch
+                  : element == thumpsten::kElementClick ? kSecClick : element == thumpsten::kElementSweep ? kSecSweep
+                  : kSecStage[element == thumpsten::kElementStage1 ? 0 : element == thumpsten::kElementStage2 ? 1 : 2];
+    return { r.x + r.w - 50, r.y + 9, 40, 16 };
+}
 
 // on-screen keyboard, under the window when shown: C0 (MIDI 12) to C5 (72)
 static const Rect kKeysPanel = { 20, kH - 2, 1470, 98 };
@@ -320,6 +337,8 @@ enum {
     kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
     kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneEnvSel,
+    kZonePunchFile, kZoneAllOn, kZoneListen,   // kZoneListen: one per element (KickElement)
+    kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
     kNumZones
 };
 
@@ -333,6 +352,14 @@ static const char* const kHelpShape =
     "Shaper of the stage. OFF: the stage is bypassed. SOFT: tanh, round. HARD: clipping, square and "
     "loud. FOLD: wave folder, metallic. ASYM: biased tanh, even harmonics (and a DC, removed). Each "
     "stage distorts the output of the one before.";
+
+static const char* const kHelpSource =
+    "M: mutes this part of the kick; S: solo, the parts that are not solo are silent. To listen only: "
+    "heard from the next kick, followed by the display and EXPORT WAV, in no preset nor project. "
+    "A punch before stage 1 (PRE) is distorted with the body: alone, it does not sound as it does in the kick.";
+static const char* const kHelpBypass =
+    "Bypasses this treatment, its settings kept. To listen only: heard from the next kick, followed "
+    "by the display and EXPORT WAV, in no preset nor project.";
 
 static const Zone kZones[kNumZones] = {
     { shapeRect(0), "SHAPE 1", kHelpShape },
@@ -349,8 +376,8 @@ static const Zone kZones[kNumZones] = {
       "Live mode: a note played while another key is held moves the tail to its pitch (in PORTAMENTO) "
       "instead of starting a new kick; releasing it goes back to the note still held." },
     { kClipper, "CLIPPER",
-      "Soft clipper at the output: linear to -3 dBFS, then a rounded shoulder to 0 dBFS. Off: the "
-      "level may go over 0 dBFS." },
+      "Clipper at the output. SOFT: linear to -3 dBFS, then a rounded shoulder to 0 dBFS. HARD: linear to "
+      "0 dBFS, then flat, louder and harsher. OFF: the level may go over 0 dBFS." },
     { { kMeterX - 6, kMeterY - 16, 150, 26 }, "LEVEL", "Peak level at the output of the plugin, dBFS." },
     { kWave, "KICK",
       "The kick at NOTE, at the sample rate of the host: waveform and pitch of the oscillator (right "
@@ -386,7 +413,9 @@ static const Zone kZones[kNumZones] = {
       "Shows or folds an on-screen keyboard (C0 to C5) under the window. A key sends its note as MIDI "
       "while held, louder the lower it is clicked; drag to go from key to key (legato in Live mode). "
       "The dot marks NOTE. Kept for all instances and projects." },
-    { kPunchWave, "PUNCH WAVE", "Wave of the punch: SINE, round; TRI (triangle), a little brighter (odd harmonics)." },
+    { kPunchWave, "PUNCH WAVE", 
+      "Wave of the punch: SINE, round; TRI (triangle), a little brighter (odd harmonics); WAV, the "
+      "start of a sound file (a tok, a kick), with LEVEL, DECAY and TONE." },
     { kPunchRoute, "PUNCH ROUTE",
       "PRE: the punch goes into stage 1 with the body and is distorted with it (a saturated tok). "
       "POST: it is added after stage 3, clean, like the click." },
@@ -394,13 +423,25 @@ static const Zone kZones[kNumZones] = {
       "The envelope drawn on the kick: OUT, the volume of the output (before the clipper); S1, S2, "
       "S3, the dry/wet of each distortion stage (top: the stage alone; bottom: its input, dry; "
       "dim when the stage is OFF). The others that do something are drawn thin." },
+    { kPunchFile, "PUNCH SAMPLE",
+      "The sample of the punch. Click: load a WAV file. Its first 0.3 s are kept in the project (and "
+      "in your presets), from the first sound on, peak at LEVEL. DECAY at its maximum: as recorded." },
+    { kAllOn, "ALL ON", "An element is muted, solo or bypassed: click to hear the whole kick again." },
+    { listenRect(thumpsten::kElementBody), "BODY: MUTE, SOLO", kHelpSource },
+    { listenRect(thumpsten::kElementPunch), "PUNCH: MUTE, SOLO", kHelpSource },
+    { listenRect(thumpsten::kElementClick), "CLICK: MUTE, SOLO", kHelpSource },
+    { listenRect(thumpsten::kElementStage1), "STAGE 1: BYPASS", kHelpBypass },
+    { listenRect(thumpsten::kElementSweep), "SWEEP: BYPASS", kHelpBypass },
+    { listenRect(thumpsten::kElementStage2), "STAGE 2: BYPASS", kHelpBypass },
+    { listenRect(thumpsten::kElementStage3), "STAGE 3: BYPASS", kHelpBypass },
 };
 
 static const int kHoverZoneBase = 100;
 
 static const char* const kShapeLabels[kShapeCount] = { "OFF", "SOFT", "HARD", "FOLD", "ASYM" };
-static const char* const kPunchWaveLabels[kPunchWaveCount] = { "SINE", "TRI" };
+static const char* const kPunchWaveLabels[kPunchWaveCount] = { "SINE", "TRI", "WAV" };
 static const char* const kPunchRouteLabels[kPunchRouteCount] = { "PRE", "POST" };
+static const char* const kClipperLabels[kClipperCount] = { "OFF", "SOFT", "HARD" };
 static const int kShapeParam[3] = { kParamShape1, kParamShape2, kParamShape3 };
 
 // ------------------------------------------------------------------------------------------------
@@ -473,6 +514,23 @@ protected:
                 repaint();
             }
         }
+        else if (std::strcmp(key, kStateKeys[kStatePunch]) == 0)
+        {
+            if (value != punchText(fPunch))
+            {
+                fPunch = thumpsten::PunchSample::decode(value);
+                fKickDirty = true;
+                repaint();
+            }
+        }
+        else if (std::strcmp(key, kStateKeys[kStateListen]) == 0 && value[0] != '!')
+        {
+            // a project loaded with the interface open gives its mutes here, the plugin ignores them: told
+            // what is shown (uiIdle)
+            fListen.fromString(value);
+            fListenSend = fKickDirty = true;
+            repaint();
+        }
         else if (std::strcmp(key, kStateKeys[kStateNote]) == 0 && value[0] != '\0')
         {
             const int n = std::atoi(value);
@@ -502,12 +560,15 @@ protected:
         repaint();
     }
 
-    // EXPORT WAV: the file chosen (nullptr: cancelled)
+    // EXPORT WAV or sample of the punch: the file chosen (nullptr: cancelled)
     void uiFileBrowserSelected(const char* const filename) override
     {
         if (filename == nullptr)
             return;
-        exportWav(filename);
+        if (fBrowsePunch)
+            loadPunch(filename);
+        else
+            exportWav(filename);
     }
 
     void uiIdle() override
@@ -519,6 +580,9 @@ protected:
             applyPreset(THUMPSTEN_UI_DEMO_PRESET);
 # ifdef THUMPSTEN_UI_DEMO_PUNCH
             setOnce(kParamPunchLevel, THUMPSTEN_UI_DEMO_PUNCH);   // screenshots: the punch on (dB)
+# endif
+# ifdef THUMPSTEN_UI_DEMO_PUNCHWAV
+            loadPunch(THUMPSTEN_UI_DEMO_PUNCHWAV);   // screenshots: a WAV file (a string)
 # endif
         }
 #endif
@@ -549,6 +613,11 @@ protected:
             setOnce(kParamMode, 1.0f);
             setOnce(kParamSustain, 1.0f);
         }
+#endif
+        if (fListenSend)
+            sendListening();
+#ifdef THUMPSTEN_UI_DEMO_LISTEN
+        fListen.fromString(THUMPSTEN_UI_DEMO_LISTEN);   // screenshots (a string)
 #endif
         const auto now = std::chrono::steady_clock::now();
         // the kick: rendered again at most every 60 ms while a setting moves
@@ -695,11 +764,34 @@ protected:
                 return true;
             }
         if (kMode.contains(x, y)) { setOnce(kParamMode, segmentAt(kMode, x, 2)); return true; }
-        if (kPunchWave.contains(x, y)) { setOnce(kParamPunchWave, segmentAt(kPunchWave, x, kPunchWaveCount)); return true; }
+        if (kPunchWave.contains(x, y))
+        {
+            const int w = segmentAt(kPunchWave, x, kPunchWaveCount);
+            if (w == kPunchSampleWave && !fPunch)
+                browsePunch();   // the wave is set when a file is loaded
+            else
+                setOnce(kParamPunchWave, static_cast<float>(w));
+            return true;
+        }
+        if (punchIsSample() && kPunchFile.contains(x, y)) { browsePunch(); return true; }
         if (kPunchRoute.contains(x, y)) { setOnce(kParamPunchRoute, segmentAt(kPunchRoute, x, kPunchRouteCount)); return true; }
         if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
         if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
-        if (kClipper.contains(x, y)) { toggle(kParamClipper); return true; }
+        if (kClipper.contains(x, y)) { setOnce(kParamClipper, segmentAt(kClipper, x, kClipperCount)); return true; }
+        if (fListen.any() && kAllOn.contains(x, y))
+        {
+            fListen = thumpsten::Listening();
+            sendListening();
+            return true;
+        }
+        for (int e = 0; e < thumpsten::kElementCount; ++e)
+            if (listenRect(e).contains(x, y))
+            {
+                const bool solo = e < thumpsten::kSourceCount && segmentAt(listenRect(e), x, 2) > 0.5f;
+                fListen.toggle(e, solo ? thumpsten::Listening::kSolo : thumpsten::Listening::kMuted);
+                sendListening();
+                return true;
+            }
         if (kNoteBox.contains(x, y)) { setNote(fNote + (x < kNoteBox.x + kNoteBox.w * 0.5f ? -1 : 1)); return true; }
         if (kAudition.contains(x, y))
         {
@@ -808,7 +900,8 @@ protected:
         int h = knobAt(x, y);
         if (h < 0)
             for (int z = 0; z < kNumZones; ++z)
-                if (kZones[z].r.contains(x, y))
+                if (kZones[z].r.contains(x, y) && (z != kZonePunchFile || punchIsSample())
+                    && (z != kZoneAllOn || fListen.any()))
                 {
                     h = kHoverZoneBase + z;
                     break;
@@ -1007,6 +1100,14 @@ private:
         editParameter(p, true);
         changeValue(p, v);
         editParameter(p, false);
+    }
+
+    void sendListening()
+    {
+        fListenSend = false;
+        setState(kStateKeys[kStateListen], ("!" + fListen.toString()).c_str());
+        fKickDirty = true;
+        repaint();
     }
 
     void toggle(const int p) { setOnce(p, fValues[p] > 0.5f ? 0.0f : 1.0f); }
@@ -1393,6 +1494,8 @@ private:
             s.values[i] = fValues[i];
             s.presetValues[i] = fPresetValues[i];
         }
+        s.punch = fPunch;
+        s.presetPunch = fPresetPunch;
         s.envs = fEnvs;
         s.presetEnvs = fPresetEnvs;
         s.preset = fPreset;
@@ -1415,6 +1518,8 @@ private:
             fPresetValues[i] = s.presetValues[i];
         setEnvelopes(s.envs);
         fPresetEnvs = s.presetEnvs;
+        takePunch(s.punch);
+        fPresetPunch = s.presetPunch;
         fPreset = s.preset;
         fPresetUser = s.user;
         fPresetName = s.name;
@@ -1443,11 +1548,16 @@ private:
                   + ThumpstenUserPresets::number(other.set ? other.values[i] : fValues[i]);
             first = false;
         }
+        // last: the name of a file may hold anything
+        const float wave = other.set ? other.values[kParamPunchWave] : fValues[kParamPunchWave];
+        const thumpsten::PunchSamplePtr punch = other.set ? other.punch : fPunch;
+        if (std::lround(wave) == kPunchSampleWave && punch)
+            text += ";punch=" + punch->text;
         setState(kStateKeys[kStateAB], text.c_str());
     }
 
-    // "slot=<0|1>;env=<envelope>;other=<symbol>:<value>,..." (symbols: the set survives parameters
-    // added later; no env: flat)
+    // "slot=<0|1>;env=<envelope>;other=<symbol>:<value>,...[;punch=<sample>]" (symbols: the set
+    // survives parameters added later; no env: flat)
     void readABState(const char* const value)
     {
         const char* const slot = std::strstr(value, "slot=");
@@ -1458,7 +1568,7 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             values[i] = kThumpstenParams[i].def;
         std::string item;
-        std::istringstream list(other + 6);
+        std::istringstream list(std::string(other + 6, std::strcspn(other + 6, ";")));
         while (std::getline(list, item, ','))
         {
             const size_t colon = item.find(':');
@@ -1481,6 +1591,8 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             s.values[i] = s.presetValues[i] = values[i];
         s.envs = s.presetEnvs = env;
+        const char* const punch = std::strstr(other, ";punch=");
+        s.punch = s.presetPunch = punch != nullptr ? thumpsten::PunchSample::decode(punch + 7) : nullptr;
         s.preset = -1;
         s.user = false;
         s.name = fSlot == 0 ? "Set B" : "Set A";
@@ -1511,7 +1623,9 @@ private:
                 values[i] = fValues[i];
             else if (q.integer)
             {
-                std::uniform_int_distribution<int> pick(static_cast<int>(q.min), static_cast<int>(q.max));
+                // no sample loaded: the punch is not the sample
+                const int most = i == kParamPunchWave && !fPunch ? kPunchTriangle : static_cast<int>(q.max);
+                std::uniform_int_distribution<int> pick(static_cast<int>(q.min), most);
                 values[i] = static_cast<float>(pick(fRandom));
             }
             else
@@ -1521,7 +1635,8 @@ private:
             }
         }
         loadValues(values);
-        fPresetEnvs = fEnvs;   // the envelopes are kept
+        fPresetEnvs = fEnvs;   // the envelopes and the sample of the punch are kept
+        fPresetPunch = fPunch;
         fPreset = -1;
         fPresetUser = false;
         fPresetName = "Random";
@@ -1534,6 +1649,7 @@ private:
         loadValues(p);
         setEnvelopes(thumpsten::KickEnvelopes());   // factory presets: flat
         fPresetEnvs = fEnvs;
+        fPresetPunch = fPunch;   // kept, not used (wave: sine)
         fPreset = index;
         fPresetUser = false;
         fPresetName = kThumpstenPresets[index].name;
@@ -1543,9 +1659,12 @@ private:
     {
         float values[kParamCount];
         thumpsten::KickEnvelopes env;
-        if (!ThumpstenUserPresets::load(name, values, &env))
+        std::string punch;
+        if (!ThumpstenUserPresets::load(name, values, &env, &punch))
             return;
         loadValues(values);
+        takePunch(thumpsten::PunchSample::decode(punch.c_str()));
+        fPresetPunch = fPunch;
         setEnvelopes(env);
         fPresetEnvs = env;
         fPreset = -1;
@@ -1718,7 +1837,7 @@ private:
         float values[kParamCount];
         for (int i = 0; i < kParamCount; ++i)
             values[i] = fValues[i];
-        if (!ThumpstenUserPresets::save(name, values, fEnvs))
+        if (!ThumpstenUserPresets::save(name, values, fEnvs, punchIsSample() ? punchText(fPunch) : std::string()))
         {
             fNameError = true;
             repaint();
@@ -1727,6 +1846,7 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             fPresetValues[i] = values[i];
         fPresetEnvs = fEnvs;
+        fPresetPunch = fPunch;
         fNaming = false;
         fPreset = -1;
         fPresetUser = true;
@@ -1758,6 +1878,8 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             if (thumpstenIsPresetParam(i) && std::fabs(fValues[i] - fPresetValues[i]) > 1e-4f)
                 return true;
+        if (punchIsSample() && punchText(fPunch) != punchText(fPresetPunch))
+            return true;
         return fEnvs != fPresetEnvs;
     }
 
@@ -1782,6 +1904,8 @@ private:
         {
             const KnobDef& k = kKnobs[i];
             const float dx = x - k.cx, dy = y - k.cy, r = k.r + 8.0f;
+            if (knobHidden(i))
+                continue;
             if (dx * dx + dy * dy <= r * r)
                 return i;
         }
@@ -1829,6 +1953,7 @@ private:
         {
         case kParamClickLevel: case kParamPunchLevel: return v <= kThumpstenParams[p].min + 1e-3f;
         case kParamPunchTone: return v >= kThumpstenParams[p].max - 1e-3f;
+        case kParamPunchDecay: return punchIsSample() && v >= kThumpstenParams[p].max - 1e-3f;
         case kParamLowCut1: case kParamLowCut2: case kParamLowCut3:
             return v <= kThumpstenParams[p].min + 1e-3f;
         case kParamHighCut1: case kParamHighCut2: case kParamHighCut3:
@@ -1892,10 +2017,30 @@ private:
 
     bool liveMode() const { return fValues[kParamMode] > 0.5f; }
 
+    // element of the kick a setting belongs to; -1: none (the settings of the whole kick)
+    static int elementOf(const int p)
+    {
+        if (p >= kParamTune && p <= kParamDecay)
+            return thumpsten::kElementBody;
+        if (p >= kParamPunchLevel && p <= kParamPunchTone)
+            return thumpsten::kElementPunch;
+        if (p >= kParamClickLevel && p <= kParamClickTone)
+            return thumpsten::kElementClick;
+        if (p >= kParamSweepGain && p <= kParamSweepQ)
+            return thumpsten::kElementSweep;
+        static const int stages[3] = { thumpsten::kElementStage1, thumpsten::kElementStage2, thumpsten::kElementStage3 };
+        for (int s = 0; s < 3; ++s)
+            if (p >= kShapeParam[s] && p < kShapeParam[s] + kStageParamCount)
+                return stages[s];
+        return -1;
+    }
+
     // knobs without effect with the other settings: drawn faint
     bool knobActive(const int k) const
     {
         const int p = kKnobs[k].param;
+        if (fListen.removed(elementOf(p)))
+            return false;
         const bool live = liveMode();
         const bool sustain = live && fValues[kParamSustain] > 0.5f;
         for (int st = 0; st < 3; ++st)
@@ -1915,7 +2060,7 @@ private:
         case kParamClickTone: return !isOff(kParamClickLevel);
         case kParamPunchStart:
         case kParamPunchEnd:
-        case kParamPunchTime:
+        case kParamPunchTime: return !punchIsSample() && !isOff(kParamPunchLevel);
         case kParamPunchDecay:
         case kParamPunchTone: return !isOff(kParamPunchLevel);
         case kParamSweepStart:
@@ -1961,7 +2106,7 @@ private:
         stroke();
     }
 
-    void sectionTitle(const Rect& r, const char* number, const char* title, const char* subtitle)
+    void sectionTitle(const Rect& r, const char* number, const char* title, const char* subtitle, const int element = -1)
     {
         const float cx = r.x + 18, cy = r.y + 17;
         beginPath();
@@ -1970,7 +2115,19 @@ private:
         fill();
         label(cx, cy + 0.5f, 10, fT->onAccent, ALIGN_CENTER | ALIGN_MIDDLE, number);
         label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, title, 2);
-        label(r.x + r.w - 12, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, subtitle, 0.5f);
+        label(element < 0 ? r.x + r.w - 12 : listenRect(element).x - 8, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE,
+              subtitle, 0.5f);
+        if (element < 0)
+            return;
+        const Rect b = listenRect(element);
+        const int state = fListen.state[element];
+        if (element >= thumpsten::kSourceCount)
+        {
+            button(b, state != thumpsten::Listening::kOn, "BYP", 8.5f);
+            return;
+        }
+        button({ b.x, b.y, 19, b.h }, state == thumpsten::Listening::kMuted, "M", 8.5f);
+        button({ b.x + 21, b.y, 19, b.h }, state == thumpsten::Listening::kSolo, "S", 8.5f);
     }
 
     void divider(const float x0, const float x1, const float y)
@@ -2153,6 +2310,8 @@ private:
         segmented(kTheme, kThemeNames, ThumpstenPrefs::kThemeCount, fTheme, 9);
         button(kRandom, false, "RANDOM", 9);
         button(kKeysBtn, fKeysShown, "KEYS", 9);
+        if (fListen.any())
+            button(kAllOn, true, "ALL ON", 9);
     }
 
     void drawKeyboard()
@@ -2203,17 +2362,70 @@ private:
     void drawKnobs(const int param0, const int param1)
     {
         for (int k = 0; k < kNumKnobs; ++k)
-            if (kKnobs[k].param >= param0 && kKnobs[k].param <= param1)
+            if (kKnobs[k].param >= param0 && kKnobs[k].param <= param1 && !knobHidden(k))
                 drawKnob(k);
+    }
+
+    // wave WAV: the sample is drawn in their place
+    bool knobHidden(const int k) const
+    {
+        return punchIsSample() && (kKnobs[k].param == kParamPunchStart || kKnobs[k].param == kParamPunchEnd);
+    }
+
+    void drawPunchFile()
+    {
+        const Rect& r = kPunchFile;
+        const bool hover = fHover == hoverOf(r);
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 5);
+        fillColor(fT->plot);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(hover ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        if (!fPunch)
+        {
+            label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 10, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, "click: load a WAV file");
+            return;
+        }
+        // waveform: min and max of each column
+        const std::vector<float>& w = fPunch->wave;
+        const int columns = static_cast<int>(r.w) - 12;
+        const float cy = r.y + 29.0f, half = 24.0f;
+        beginPath();
+        for (int c = 0; c < columns; ++c)
+        {
+            const size_t a = w.size() * static_cast<size_t>(c) / static_cast<size_t>(columns);
+            const size_t b = std::max(a + 1, w.size() * static_cast<size_t>(c + 1) / static_cast<size_t>(columns));
+            float lo = w[a], hi = w[a];
+            for (size_t i = a; i < b && i < w.size(); ++i)
+            {
+                lo = std::fmin(lo, w[i]);
+                hi = std::fmax(hi, w[i]);
+            }
+            moveTo(r.x + 6.5f + c, cy - half * hi - 0.5f);
+            lineTo(r.x + 6.5f + c, cy - half * lo + 0.5f);
+        }
+        strokeWidth(1.0f);
+        strokeColor(fT->waveLine);
+        stroke();
+        char ms[24];
+        std::snprintf(ms, sizeof(ms), "%.0f ms", 1000.0 * fPunch->seconds());
+        label(r.x + r.w - 6, r.y + r.h - 9, 9, fT->dim, ALIGN_RIGHT | ALIGN_MIDDLE, ms);
+        save();
+        intersectScissor(r.x + 6, r.y, r.w - 54, r.h);
+        label(r.x + 6, r.y + r.h - 9, 9, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, fPunch->name.c_str());
+        restore();
     }
 
     void drawTopSections()
     {
         sectionTitle(kSecPitch, "1", "PITCH", "fall to the note");
         drawKnobs(kParamTune, kParamPitchCurve);
-        sectionTitle(kSecAmp, "2", "AMP", "envelope");
+        sectionTitle(kSecAmp, "2", "AMP", "body, envelope", thumpsten::kElementBody);
         drawKnobs(kParamAttack, kParamFade);
-        sectionTitle(kSecPunch, "3", "PUNCH", "own oscillator");
+        sectionTitle(kSecPunch, "3", "PUNCH", punchIsSample() ? "from a WAV file" : "own oscillator",
+                     thumpsten::kElementPunch);
         const bool punchOn = !isOff(kParamPunchLevel);
         if (!punchOn)
             globalAlpha(0.35f);
@@ -2224,11 +2436,14 @@ private:
         if (!punchOn)
             globalAlpha(1.0f);
         drawKnobs(kParamPunchLevel, kParamPunchTone);
-        sectionTitle(kSecClick, "8", "CLICK", "noise burst");
+        if (punchIsSample())
+            drawPunchFile();
+        sectionTitle(kSecClick, "8", "CLICK", "", thumpsten::kElementClick);
         drawKnobs(kParamClickLevel, kParamClickTone);
         sectionTitle(kSecOut, "9", "OUTPUT", "");
         drawKnobs(kParamOutLowCut, kParamOutput);
-        toggleButton(kClipper, fValues[kParamClipper] > 0.5f, "CLIPPER");
+        label(kClipper.x, kClipper.y - 9, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "CLIPPER", 1.5f);
+        segmented(kClipper, kClipperLabels, kClipperCount, static_cast<int>(std::lround(fValues[kParamClipper])), 9);
         drawMeter();
     }
 
@@ -2317,14 +2532,15 @@ private:
         static const char* const titles[3] = { "STAGE 1", "STAGE 2", "STAGE 3" };
         static const char* const subs[3] = { "shaper, filters", "after the sweep", "last stage" };
         static const int first[3] = { kParamDrive1, kParamDrive2, kParamDrive3 };
+        static const int stages[3] = { thumpsten::kElementStage1, thumpsten::kElementStage2, thumpsten::kElementStage3 };
         for (int s = 0; s < 3; ++s)
         {
-            sectionTitle(kSecStage[s], numbers[s], titles[s], subs[s]);
+            sectionTitle(kSecStage[s], numbers[s], titles[s], subs[s], stages[s]);
             segmented(shapeRect(s), kShapeLabels, kShapeCount,
                       static_cast<int>(std::lround(fValues[kShapeParam[s]])), 9);
             drawKnobs(first[s], first[s] + kStageParamCount - 2);
         }
-        sectionTitle(kSecSweep, "5", "SWEEP", "resonant peak");
+        sectionTitle(kSecSweep, "5", "SWEEP", "resonant peak", thumpsten::kElementSweep);
         drawKnobs(kParamSweepGain, kParamSweepQ);
         char b[96], f0[24], f1[24], t[24];
         if (isOff(kParamSweepGain))
@@ -2446,7 +2662,7 @@ private:
         float p[kParamCount];
         for (int i = 0; i < kParamCount; ++i)
             p[i] = fValues[i];
-        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, fKick, true, 0, &fEnvs);
+        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, fKick, true, 0, &fEnvs, fPunch.get(), fListen.mask());
         fTailStart = std::min(thumpsten::KickVoice::tailStartSamples(p, thumpsten::midiToHz(fNote), fs),
                               static_cast<long>(fKick.size()));   // Length shorter than the head
         const unsigned factor = thumpsten::KickVoice::oversamplingFor(fs);
@@ -2810,9 +3026,23 @@ private:
 
     // ---- EXPORT WAV
 
+    // the sources heard, for the name of the file, when one is left out: " punch", " body click"...
+    std::string heardSources() const
+    {
+        static const char* const names[thumpsten::kSourceCount] = { " body", " punch", " click" };
+        std::string s;
+        bool all = true;
+        for (int e = 0; e < thumpsten::kSourceCount; ++e)
+            if (fListen.removed(e))
+                all = false;
+            else
+                s += names[e];
+        return all ? std::string() : s;
+    }
+
     void browseExport()
     {
-        fExportName = "Thumpsten " + std::string(fPresetName == "Random" ? "kick" : fPresetName) + " " + noteText() + ".wav";
+        fExportName = "Thumpsten " + std::string(fPresetName == "Random" ? "kick" : fPresetName) + " " + noteText() + heardSources() + ".wav";
         for (char& c : fExportName)
             if (std::strchr("<>:\"/\\|?*", c) != nullptr)
                 c = '_';
@@ -2820,6 +3050,7 @@ private:
         opts.title = "Thumpsten: export the kick as WAV";
         opts.saving = true;
         opts.defaultName = fExportName.c_str();
+        fBrowsePunch = false;
         openFileBrowser(opts);
     }
 
@@ -2850,6 +3081,78 @@ private:
     }
 #endif
 
+    // ---- sample of the punch
+
+    bool punchIsSample() const { return std::lround(fValues[kParamPunchWave]) == kPunchSampleWave; }
+    static std::string punchText(const thumpsten::PunchSamplePtr& s) { return s ? s->text : std::string(); }
+
+    void browsePunch()
+    {
+        FileBrowserOptions opts;
+        opts.title = "Thumpsten: WAV file of the punch";
+        fBrowsePunch = true;
+        openFileBrowser(opts);
+    }
+
+    // the file chosen: its start goes to the plugin (and the host, with the project); the wave becomes
+    // WAV, the level -6 dB if the punch was off
+    void loadPunch(const char* const path)
+    {
+        std::vector<uint8_t> data;
+        std::string error;
+#ifdef _WIN32
+        std::FILE* const f = _wfopen(widen(path).c_str(), L"rb");
+#else
+        std::FILE* const f = std::fopen(path, "rb");
+#endif
+        if (f == nullptr)
+            error = "cannot open the file";
+        else
+        {
+            const size_t most = 64u << 20;   // far more than needed
+            std::vector<uint8_t> block(1u << 16);
+            size_t n;
+            while (data.size() < most && (n = std::fread(block.data(), 1, block.size(), f)) > 0)
+                data.insert(data.end(), block.begin(), block.begin() + static_cast<long>(n));
+            std::fclose(f);
+        }
+        thumpsten::PunchSamplePtr s;
+        if (error.empty())
+            s = thumpsten::PunchSample::decode(
+                thumpsten::PunchSample::encodeWav(data.data(), data.size(), path, error).c_str());
+        if (!s)
+        {
+            fStatus = "punch: " + (error.empty() ? std::string("cannot read the file") : error);
+            fStatusError = true;
+            fStatusTime = std::chrono::steady_clock::now();
+            repaint();
+            return;
+        }
+        setPunch(s);
+        setOnce(kParamPunchWave, static_cast<float>(kPunchSampleWave));
+        if (isOff(kParamPunchLevel))
+            setOnce(kParamPunchLevel, -6.0f);
+        repaint();
+    }
+
+    void setPunch(const thumpsten::PunchSamplePtr& s)
+    {
+        if (punchText(s) == punchText(fPunch))
+            return;
+        fPunch = s;
+        setState(kStateKeys[kStatePunch], punchText(s).c_str());
+        fKickDirty = true;
+        repaint();
+    }
+
+    // sample of a preset or of an A / B set just loaded: one whose wave is not WAV keeps the current
+    // sample (not heard)
+    void takePunch(const thumpsten::PunchSamplePtr& s)
+    {
+        if (punchIsSample())
+            setPunch(s);
+    }
+
     void exportWav(const char* const chosen)
     {
         std::string path = chosen;
@@ -2860,7 +3163,7 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             p[i] = fValues[i];
         std::vector<float> x;
-        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, x, true, 0, &fEnvs);
+        thumpsten::renderKick(p, thumpsten::midiToHz(fNote), fs, x, true, 0, &fEnvs, fPunch.get(), fListen.mask());
 #ifdef _WIN32
         std::FILE* const f = _wfopen(widen(path.c_str()).c_str(), L"wb");
 #else
@@ -3124,6 +3427,11 @@ private:
     // volume envelope of the output, its value when the preset was loaded (for the "*"), editing
     thumpsten::KickEnvelopes fEnvs, fPresetEnvs;
     int fEnvSel = thumpsten::kEnvOutput;   // the envelope edited
+    // sample of the punch (none: nullptr), its value when the preset was loaded
+    thumpsten::PunchSamplePtr fPunch, fPresetPunch;
+    thumpsten::Listening fListen;   // elements muted, solo or bypassed
+    bool fListenSend = false;       // to be told to the plugin
+    bool fBrowsePunch = false;   // the file browser open is that of the punch, not of EXPORT WAV
     enum { kEnvNone, kEnvPoint, kEnvTension };
     int fEnvDragKind = kEnvNone, fEnvDragIndex = -1;
     int fEnvHoverKind = kEnvNone, fEnvHoverIndex = -1;
@@ -3159,6 +3467,7 @@ private:
         float values[kParamCount];
         float presetValues[kParamCount];
         thumpsten::KickEnvelopes envs, presetEnvs;
+        thumpsten::PunchSamplePtr punch, presetPunch;
         int preset = 0;
         bool user = false;
         std::string name;

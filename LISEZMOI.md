@@ -30,9 +30,11 @@ manuels, README).
   `process`, `setBend`, `setNote`, `setLiveParams`), `renderKick` (le kick entier dans un tampon),
   `renderKickAndTail` (de plus, la voix copiée au début de la queue). Chaîne et lois détaillées dans
   l'en-tête.
+- `plugin/PunchSample.hpp` : le punch tiré d'un fichier WAV (lecture, texte de l'état `punch`, table
+  suréchantillonnée lue par le moteur ; en-tête du fichier).
 - `plugin/UserEnvelope.hpp` : les enveloppes dessinées par l'utilisateur (volume de la sortie,
   dry/wet des étages ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
-- `tests/test_engine.cpp` : 400 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `tests/test_engine.cpp` : 460 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
@@ -43,7 +45,7 @@ manuels, README).
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
   l'utilisateur, dossier `presets/` à côté), repris de Noise Padifier ; `tests/test_prefs.cpp`,
   `tests/test_user_presets.cpp`.
-- `tests/test_player.cpp` : 50 vérifications du lecteur (liste en tête ; aucune allocation dans
+- `tests/test_player.cpp` : 79 vérifications du lecteur (liste en tête ; aucune allocation dans
   `process()`, `operator new` compté).
 - `tools/clap_host.cpp` → `build/clap_host` : hôte CLAP minimal (notes, réglages datés, WAV) ;
   `tools/check_plugin.py` : le greffon Linux joue le kick de `render` (à 1e-6), lancé par
@@ -299,6 +301,36 @@ changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayag
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
+- **Version 1.1.0 en cours, non publiée** (2026-12-04) : **punch tiré d'un fichier WAV** (K-D2, demande de
+  l'utilisateur), troisième forme de PUNCH (SINE | TRI | WAV ; `punch_wave` = 2). 0,3 s gardées à partir
+  du premier son (-50 dB), mono, 48 kHz et 16 bits au plus, crête à LEVEL ; le contenu (pas le chemin) est
+  enregistré : état DPF `punch` (< 40 ko), ligne `punch=` des préréglages de l'utilisateur, jeu A/B
+  inactif (`;punch=`), seulement si la forme est WAV. Un préréglage dont la forme n'est pas WAV laisse
+  l'échantillon chargé. LEVEL, DECAY (maximum : aucun déclin), TONE, PRE | POST agissent ; START, END, TIME
+  sans effet. Charger un fichier passe la forme à WAV, et LEVEL à -6 dB s'il était coupé. Les
+  échantillons donnés au greffon sont gardés jusqu'à `activate()` (les voix ont un simple pointeur).
+  Kicks sans échantillon **identiques au bit** à ceux de la 1.0.0 (6 préréglages, 44,1 à 192 kHz, deux
+  jeux d'options). Seule différence : une automation VST3 de `punch_wave` écrite avec la 1.0.0 (valeur
+  normalisée) donne WAV au lieu de TRI. Tests 438 + 75, essai par l'hôte CLAP (`clap_host -p`),
+  validateur 47/47 Linux et Windows, captures sous Wine. `render -w FICHIER.wav` ; capture :
+  `-DTHUMPSTEN_UI_DEMO_PUNCHWAV='\"Z:<chemin>\"'`. Restent : écoute, boîte de choix du fichier dans un
+  vrai hôte, captures `doc/captures/` à refaire avant la release. Idée : hauteur de l'échantillon réglable.
+- **Mute, solo, bypass** (2026-12-04, demande de l'utilisateur, dans la 1.1.0) : `plugin/Listening.hpp` ;
+  M | S sur corps (AMP), PUNCH, CLICK, BYP sur SWEEP et les étages, ALL ON dans l'en-tête. Outil d'écoute :
+  ni préréglage ni projet ; affichage et EXPORT WAV suivent (nom du fichier complété). État DPF `listen` :
+  l'interface l'envoie précédé de « ! », le greffon ignore un texte sans « ! » (relu d'un projet). Un kick
+  qui sonne n'est pas touché (au coup suivant). `render -m`, `clap_host -m`. Non manié à la souris.
+- **CLIPPER OFF | SOFT | HARD** (même jour, même demande) : HARD = écrêtage franc à 0 dBFS, à la fréquence
+  interne (repliement -95 dB) ; SOFT = l'ancien, kicks identiques au bit. Comme pour `punch_wave`, une
+  automation VST3 de `clipper` écrite avec la 1.0.0 (oui) donne HARD.
+- Tests 460 + 79, validateur 47/47 Linux et Windows.
+- **Kicks de référence** (2026-12-04 ; `../Hardstyle Kick 1 D2.wav`, `../Hardstyle Kick 8.wav`, jamais publiés) :
+  G1 et C2, note atteinte en 140 et 200 ms, plein niveau jusqu'à 400 et 500 ms, -6 dBFS RMS (Euphoric -2),
+  queue presque sinusoïdale plus une couche saturée de 300 à 1500 Hz. Réglages cherchés par optimisation
+  (CMA-ES, distance de spectrogrammes ; `build/fit_kick/`, non suivi ; 25 min par kick sur 7 cœurs) :
+  distance 12,4 (Euphoric) → 3,1 et 3,3. Deux essais par kick dans `build/ecoute_kicks/` (WAV, et
+  `.preset` à copier dans le dossier des préréglages) : **à écouter**, puis à arrondir et à ajouter aux
+  préréglages d'usine (en fin de liste) si retenus.
 - **Suite** : préréglages à l'oreille (kicks de référence de l'utilisateur, `tools/analyse_kick.py`),
   essai dans un vrai hôte (clics, PLAY et clavier à l'écran par `sendNote`, boîte d'enregistrement,
   redimensionnement et repli du clavier, automation en Live), programme autonome joué pour de vrai

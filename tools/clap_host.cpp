@@ -4,14 +4,18 @@
  * float, mono; latency kept, printed).
  *
  *   clap_host PLUGIN.clap out.wav [-r RATE] [-b BLOCK] [-t MS]
- *             [-n NOTE@MS[:VEL]] [-o NOTE@MS] [symbol=value[@MS] ...] [-w MS]
+ *             [-n NOTE@MS[:VEL]] [-o NOTE@MS] [symbol=value[@MS] ...] [-w MS] [-p PUNCH.wav] [-m MUTES]
  *   -n note-on (velocity 0-127, default 127), -o note-off, symbol=value@MS a parameter change
  *   (default at 0), -t length (default 1500 ms), -w sleep MS (real time) after the first block,
- *   so the plugin's thread renders the kicks (default 0: the first notes are played live).
+ *   so the plugin's thread renders the kicks (default 0: the first notes are played live), -p the
+ *   sample of the punch, given as a project does (state "punch"), then saved, compared and loaded
+ *   again after the activation (set punch_wave and punch_level too), -m the elements muted
+ *   (Listening.hpp), as the interface sends them with a "!", as a project gives them without.
  *
  * Copyright (C) 2026 Thumpsten authors
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#include "PunchSample.hpp"
 #include "ThumpstenParams.hpp"
 #include "../dpf/distrho/src/clap/entry.h"
 #include "../dpf/distrho/src/clap/events.h"
@@ -20,6 +24,7 @@
 #include "../dpf/distrho/src/clap/process.h"
 #include "../dpf/distrho/src/clap/ext/latency.h"
 #include "../dpf/distrho/src/clap/ext/params.h"
+#include "../dpf/distrho/src/clap/ext/state.h"
 
 #include <algorithm>
 #include <chrono>
@@ -79,6 +84,43 @@ struct EventList
     }
 };
 
+// project file in memory
+struct Memory
+{
+    std::string data;
+    size_t pos = 0;
+    static int64_t read(const clap_istream* s, void* to, uint64_t n)
+    {
+        Memory& m = *static_cast<Memory*>(s->ctx);
+        const size_t k = std::min<size_t>(n, m.data.size() - m.pos);
+        std::memcpy(to, m.data.data() + m.pos, k);
+        m.pos += k;
+        return static_cast<int64_t>(k);
+    }
+    static int64_t write(const clap_ostream* s, const void* from, uint64_t n)
+    {
+        static_cast<Memory*>(s->ctx)->data.append(static_cast<const char*>(from), n);
+        return static_cast<int64_t>(n);
+    }
+};
+
+static bool loadState(const clap_plugin* const plugin, const std::string& data)
+{
+    const clap_plugin_state* const st = static_cast<const clap_plugin_state*>(plugin->get_extension(plugin, CLAP_EXT_STATE));
+    Memory m;
+    m.data = data;
+    const clap_istream in { &m, Memory::read };
+    return st && st->load(plugin, &in);
+}
+
+static std::string saveState(const clap_plugin* const plugin)
+{
+    const clap_plugin_state* const st = static_cast<const clap_plugin_state*>(plugin->get_extension(plugin, CLAP_EXT_STATE));
+    Memory m;
+    const clap_ostream out { &m, Memory::write };
+    return st && st->save(plugin, &out) ? m.data : std::string();
+}
+
 static bool pushEvent(const clap_output_events*, const clap_event_header*) { return true; }
 
 static const void* hostExtension(const clap_host*, const char*) { return nullptr; }
@@ -94,11 +136,12 @@ int main(int argc, char** argv)
     }
     double rate = 48000.0, total = 1500.0, waitMs = 0.0;
     int block = 256;
+    std::string punch, listen;
     std::vector<Ev> evs;
     for (int i = 3; i < argc; ++i)
     {
         const std::string a = argv[i];
-        if ((a == "-r" || a == "-b" || a == "-t" || a == "-n" || a == "-o" || a == "-w") && i + 1 < argc)
+        if ((a == "-r" || a == "-b" || a == "-t" || a == "-n" || a == "-o" || a == "-w" || a == "-p" || a == "-m") && i + 1 < argc)
         {
             const char* const v = argv[++i];
             const char* const at = std::strchr(v, '@');
@@ -106,6 +149,24 @@ int main(int argc, char** argv)
             else if (a == "-b") block = std::atoi(v);
             else if (a == "-t") total = std::atof(v);
             else if (a == "-w") waitMs = std::atof(v);
+            else if (a == "-m") listen = v;
+            else if (a == "-p")
+            {
+                std::vector<uint8_t> d;
+                if (FILE* const f = std::fopen(v, "rb"))
+                {
+                    for (int c; (c = std::fgetc(f)) != EOF;)
+                        d.push_back(static_cast<uint8_t>(c));
+                    std::fclose(f);
+                }
+                std::string error;
+                punch = thumpsten::PunchSample::encodeWav(d.data(), d.size(), v, error);
+                if (punch.empty())
+                {
+                    std::fprintf(stderr, "%s: %s\n", v, error.c_str());
+                    return 1;
+                }
+            }
             else
             {
                 const char* const colon = at ? std::strchr(at, ':') : nullptr;
@@ -158,6 +219,25 @@ int main(int argc, char** argv)
         return 1;
     std::printf("%s %s, latency %u samples, %u parameters\n", desc->name, desc->version,
                 lat ? lat->get(plugin) : 0u, params ? params->count(plugin) : 0u);
+
+    if (!punch.empty())
+    {
+        const char begin[] = "__dpf_state_begin__\0punch", end[] = "\0__dpf_state_end__\0\xfe";
+        const std::string project = std::string(begin, sizeof(begin)) + punch + std::string(end, sizeof(end) - 1);
+        const bool loaded = loadState(plugin, project);
+        const std::string saved = saveState(plugin);
+        const bool kept = saved.find(punch) != std::string::npos;
+        std::printf("punch sample loaded: %s, saved again: %s\n", loaded ? "yes" : "NO", kept ? "yes" : "NO");
+        if (!loaded || !kept || !loadState(plugin, saved))
+            return 1;
+    }
+
+    if (!listen.empty())
+    {
+        const char begin[] = "__dpf_state_begin__\0listen", end[] = "\0__dpf_state_end__\0\xfe";
+        if (!loadState(plugin, std::string(begin, sizeof(begin)) + listen + std::string(end, sizeof(end) - 1)))
+            return 1;
+    }
 
     const long frames = std::lround(total * 1e-3 * rate);
     std::vector<float> outL(frames), outR(frames);

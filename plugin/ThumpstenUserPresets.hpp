@@ -4,7 +4,8 @@
  *
  * Folder: presets/ next to thumpsten.conf (ThumpstenPrefs.hpp), one file "<name>.preset" per
  * preset, "key=value" lines (keys: symbols of the parameters; "envelopes": the envelopes drawn
- * by the user, KickEnvelopes::toString, absent: flat).  Numbers are written and read by streams
+ * by the user, KickEnvelopes::toString, absent: flat; "punch": the sample of the punch, written
+ * when Punch wave is Sample, PunchSample.hpp).  Numbers are written and read by streams
  * in the classic locale: the same file whatever the locale of the host (decimal point).  Missing keys take the
  * default value, unknown lines are ignored, values are clamped to their range.
  * Names: printable ASCII, no character forbidden in a Windows file name, 1..kMaxNameLength
@@ -218,9 +219,10 @@ static inline std::vector<std::string> list()
 
 // reads a preset; false if the file cannot be read (values then unchanged)
 static const char kEnvelopeKey[] = "envelopes";
+static const char kPunchKey[] = "punch";
 
 static inline bool load(const std::string& name, float values[kParamCount],
-                        thumpsten::KickEnvelopes* const envelope = nullptr)
+                        thumpsten::KickEnvelopes* const envelope = nullptr, std::string* const punch = nullptr)
 {
     if (!validName(name))
         return false;
@@ -231,8 +233,11 @@ static inline bool load(const std::string& name, float values[kParamCount],
         values[i] = kThumpstenParams[i].def;
     if (envelope != nullptr)
         *envelope = thumpsten::KickEnvelopes();
-    char line[8192];   // envelopes: up to about 4 x 1 000 characters
-    while (std::fgets(line, sizeof(line), f) != nullptr)
+    if (punch != nullptr)
+        punch->clear();
+    std::vector<char> buffer(65536);   // the sample of the punch: up to about 40 000 characters
+    char* const line = buffer.data();
+    while (std::fgets(line, static_cast<int>(buffer.size()), f) != nullptr)
     {
         line[std::strcspn(line, "\r\n")] = '\0';
         const char* const eq = std::strchr(line, '=');
@@ -243,6 +248,12 @@ static inline bool load(const std::string& name, float values[kParamCount],
         {
             if (envelope != nullptr)
                 envelope->fromString(eq + 1);
+            continue;
+        }
+        if (keyLength == sizeof(kPunchKey) - 1 && std::strncmp(line, kPunchKey, keyLength) == 0)
+        {
+            if (punch != nullptr)
+                *punch = eq + 1;
             continue;
         }
         for (int i = 0; i < kParamCount; ++i)
@@ -285,7 +296,8 @@ static inline std::string number(const float v)
 // writes a preset (replaces a preset of the same name); false if the name is invalid, is the
 // name of a factory preset, or the file cannot be written
 static inline bool save(const std::string& name, const float values[kParamCount],
-                        const thumpsten::KickEnvelopes& envelope = thumpsten::KickEnvelopes())
+                        const thumpsten::KickEnvelopes& envelope = thumpsten::KickEnvelopes(),
+                        const std::string& punch = std::string())
 {
     if (!validName(name) || isFactoryName(name))
         return false;
@@ -304,6 +316,8 @@ static inline bool save(const std::string& name, const float values[kParamCount]
     }
     if (!envelope.flat())
         ok = ok && std::fprintf(f, "%s=%s\n", kEnvelopeKey, envelope.toString().c_str()) > 0;
+    if (!punch.empty())
+        ok = ok && std::fprintf(f, "%s=%s\n", kPunchKey, punch.c_str()) > 0;
     return std::fclose(f) == 0 && ok;
 }
 

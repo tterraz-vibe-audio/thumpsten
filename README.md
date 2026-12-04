@@ -15,14 +15,16 @@ and a noise **click**.
 - **Amp**: **Attack** (up to 200 ms), **Hold**, **Decay** (to -60 dB) and **Length** up to 3 s, **Fade**.
 - **Punch**: a second oscillator (sine or triangle) whose pitch falls from **Start** to **End**
   whatever the note, with its own **Decay** and **Tone**; **Pre** (into stage 1, distorted with the
-  body) or **Post** (added clean after the stages).
+  body) or **Post** (added clean after the stages). Or the start of a **WAV file** instead of the
+  oscillator, kept in the project and in your presets.
 - **Three distortion stages**: Soft (tanh), Hard (clip), Fold (wave folder), Asym (even
   harmonics), each with **Drive**, **Low cut**, a **peak** (frequency, gain, Q) and **High cut**:
   distort, equalise, distort again.
 - **Sweep**: a resonant peak falling from **Start** to **End** between stages 1 and 2, the screech
   of raw kicks.
 - **Click**: a short band-passed noise burst added after the stages.
-- **Output**: low cut, gain and a soft clipper to 0 dBFS.
+- **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
+- **Mute, solo, bypass** of each part of the kick, to listen to it or export it alone.
 - **Rendered** mode: each kick computed once and replayed (almost no CPU; the kicks of the last 16
   notes are cached). **Live** mode: the head is replayed, the tail runs live: **Sustain** (the tail
   holds while the key is down) and its **Release**, **Glide** of the held tail, **Legato** with **Portamento**,
@@ -50,7 +52,7 @@ and a noise **click**.
 
 ## Installation
 
-**Windows**: run `Thumpsten-1.0.0-setup.exe` (VST3, optional CLAP, standalone program and user
+**Windows**: run `Thumpsten-1.1.0-setup.exe` (VST3, optional CLAP, standalone program and user
 manuals). Manually: copy the `thumpsten.vst3` folder to `C:\Program Files\Common Files\VST3\` and
 `thumpsten.clap` to `C:\Program Files\Common Files\CLAP\`; `thumpsten.exe` runs from anywhere.
 

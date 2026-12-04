@@ -92,6 +92,14 @@ int main()
         check(load("bright", r, &back) && back.flat(), "no envelope saved: flat");
         check(erase("Shaped"), "delete the preset with an envelope");
     }
+    // sample of the punch: a long line, read back; absent: empty
+    {
+        std::string text = "PWAV1 48000 " + std::string(38400, 'A') + " a=b;other=1.wav", back = "x";
+        check(save("Sampled", a, thumpsten::KickEnvelopes(), text) && load("Sampled", r, nullptr, &back)
+              && back == text && sameValues(a, r), "sample of the punch read back exactly");
+        check(load("bright", r, nullptr, &back) && back.empty(), "no sample saved: none");
+        check(erase("Sampled"), "delete the preset with a sample");
+    }
     check(!erase("Calm"), "delete a missing preset fails");
 
     // hand-written file: missing keys take the default, unknown lines are ignored, values are

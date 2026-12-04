@@ -13,8 +13,10 @@
  * the notes played (KickPlayer::serviceWorker every 5 ms).  Factory presets set the sound, not
  * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept) and flatten the envelopes.
  * States: those of the interface (A / B set, note of the display), kept for the host only; the
- * envelopes drawn by the user (state "envelopes": output volume, wet of the stages), handed to
- * the audio thread.
+ * envelopes drawn by the user (state "envelopes": output volume, wet of the stages) and the
+ * sample of the punch (state "punch", PunchSample.hpp; kept by the factory presets), handed to
+ * the audio thread; the elements muted or solo (state "listen", Listening.hpp), from the interface
+ * only: not restored with the project.
  */
 
 #include "DistrhoPlugin.hpp"
@@ -65,7 +67,7 @@ protected:
     }
     const char* getMaker() const override { return "Thumpsten"; }
     const char* getLicense() const override { return "GPL-3.0-or-later"; }
-    uint32_t getVersion() const override { return d_version(1, 0, 0); }
+    uint32_t getVersion() const override { return d_version(1, 1, 0); }
 
     void initParameter(const uint32_t index, Parameter& p) override
     {
@@ -109,6 +111,8 @@ protected:
             enumeration(p, kPunchRouteNames, kPunchRouteCount);
             break;
         case kParamClipper:
+            enumeration(p, kClipperNames, kClipperCount);
+            break;
         case kParamSustain:
         case kParamLegato:
             p.hints |= kParameterIsBoolean;
@@ -130,12 +134,23 @@ protected:
         state.key = kStateKeys[index];
         state.defaultValue = "";
         state.label = index == kStateAB ? "A/B comparison" : index == kStateNote ? "Note of the display"
-                                                                                 : "Envelopes";
-        state.hints = index == kStateEnvelopes ? 0 : kStateIsOnlyForUI;
+                    : index == kStateEnvelopes ? "Envelopes"
+                    : index == kStatePunch ? "Punch sample" : "Elements muted";
+        state.hints = index == kStateAB || index == kStateNote ? kStateIsOnlyForUI : 0;
     }
 
     void setState(const char* const key, const char* const value) override
     {
+        if (std::strcmp(key, kStateKeys[kStateListen]) == 0)
+        {
+            if (value[0] != '!')
+                return;   // from a project
+            Listening l;
+            l.fromString(value + 1);
+            fStates[kStateListen] = l.toString().c_str();
+            fMuted.store(l.mask(), std::memory_order_relaxed);
+            return;
+        }
         for (int i = 0; i < kStateCount; ++i)
             if (std::strcmp(key, kStateKeys[i]) == 0)
                 fStates[i] = value;
@@ -145,6 +160,8 @@ protected:
             e.fromString(value);
             setPendingEnvelopes(e);
         }
+        else if (std::strcmp(key, kStateKeys[kStatePunch]) == 0)
+            setPendingPunch(value);
     }
 
     String getState(const char* const key) const override
@@ -188,6 +205,14 @@ protected:
         std::lock_guard<std::mutex> lock(fWorkerMutex);   // the worker is not inside the player
         fPlayer.setRate(getSampleRate());
         fLevel = 0.0f;
+        // nothing plays and the cache is empty: the former samples of the punch can go
+        std::lock_guard<std::mutex> next(fEnvMutex);
+        const PunchSample* const used = fPunchPending ? fPunchNext : fPlayer.punchSample();
+        fPlayer.setPunchSample(used);
+        fPunchPending = false;
+        for (size_t i = fPunches.size(); i-- > 0;)
+            if (fPunches[i].get() != used)
+                fPunches.erase(fPunches.begin() + static_cast<long>(i));
     }
 
     void sampleRateChanged(const double rate) override
@@ -198,7 +223,7 @@ protected:
     void run(const float**, float** outputs, const uint32_t frames,
              const MidiEvent* midiEvents, const uint32_t midiEventCount) override
     {
-        // the envelopes set by setState (another thread): taken if not being written
+        // the envelopes and the punch set by setState (another thread): taken if not being written
         if (fEnvMutex.try_lock())
         {
             if (fEnvPending)
@@ -206,8 +231,14 @@ protected:
                 fPlayer.setEnvelopes(fEnvNext);
                 fEnvPending = false;
             }
+            if (fPunchPending)
+            {
+                fPlayer.setPunchSample(fPunchNext);
+                fPunchPending = false;
+            }
             fEnvMutex.unlock();
         }
+        fPlayer.setMuted(fMuted.load(std::memory_order_relaxed));
         uint32_t n = 0;
         for (uint32_t i = 0; i < midiEventCount && n < kMaxEvents; ++i)
         {
@@ -263,6 +294,24 @@ private:
         fEnvPending = true;
     }
 
+    // the samples given are kept until activate(): the audio thread and the cache may use them; one
+    // given again (A / B) is found by its text
+    void setPendingPunch(const char* const text)
+    {
+        std::lock_guard<std::mutex> lock(fEnvMutex);
+        fPunchNext = nullptr;
+        for (const PunchSamplePtr& s : fPunches)
+            if (s->text == text)
+                fPunchNext = s.get();
+        if (fPunchNext == nullptr)
+            if (const PunchSamplePtr s = PunchSample::decode(text))
+            {
+                fPunches.push_back(s);
+                fPunchNext = s.get();
+            }
+        fPunchPending = true;
+    }
+
     void workerLoop()
     {
         std::unique_lock<std::mutex> wake(fWakeMutex);
@@ -280,9 +329,13 @@ private:
 
     KickPlayer fPlayer;
     String fStates[kStateCount];
-    std::mutex fEnvMutex;          // fEnvNext, fEnvPending: setState -> run (try_lock there)
+    std::mutex fEnvMutex;          // the next five: setState -> run (try_lock there)
     KickEnvelopes fEnvNext;
     bool fEnvPending = false;
+    std::vector<PunchSamplePtr> fPunches;
+    const PunchSample* fPunchNext = nullptr;
+    bool fPunchPending = false;
+    std::atomic<unsigned> fMuted { 0 };   // Listening::mask: setState -> run
     KickPlayer::Event fEvents[kMaxEvents];
     float fLevel = 0.0f, fLevelDb = -60.0f;
 

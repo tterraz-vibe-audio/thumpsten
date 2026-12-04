@@ -50,18 +50,19 @@ enum ThumpstenParam {
     // output
     kParamOutLowCut,       // final high-pass (removes the DC of the asymmetric shaper), Hz
     kParamOutput,          // gain before the clipper, dB
-    kParamClipper,         // soft clipper to 0 dBFS (0/1)
+    kParamClipper,         // to 0 dBFS: 0 off, 1 soft, 2 hard
     // punch: a second oscillator, independent of the note (no Tune, legato, glide nor bend), its
     // pitch falling fast from Punch start to Punch end; added before stage 1 or after stage 3
     kParamPunchLevel,      // level of its envelope at the start, dB (minimum = off; its peak if Punch
                            //   decay is long against its period): before stage 1, against the body
                            //   sine (peak = 0 dB); after stage 3, dBFS (before Output, like the click)
-    kParamPunchWave,       // 0 sine, 1 triangle
+    kParamPunchWave,       // 0 sine, 1 triangle, 2 sample (a WAV file: PunchSample.hpp; start, end and
+                           //   time without effect; no sample loaded: no punch)
     kParamPunchRoute,      // 0 pre: into stage 1 with the body; 1 post: added after stage 3, clean
     kParamPunchStart,      // frequency at t = 0, Hz
     kParamPunchEnd,        // frequency it falls to, Hz
     kParamPunchTime,       // time constant of the fall (exponential in octaves), ms
-    kParamPunchDecay,      // exponential fall of its level, time to -60 dB, ms
+    kParamPunchDecay,      // exponential fall of its level, time to -60 dB, ms (sample, maximum: none)
     kParamPunchTone,       // low-pass, 12 dB/octave, Hz (maximum = off)
     // playing
     kParamMode,            // 0 rendered: the kick is computed whole in advance, then replayed (note-off
@@ -91,9 +92,10 @@ static const int kStageParamCount = kParamHighCut1 - kParamShape1 + 1;   // 7
 // states of the plugin, saved with the project: used by the interface only, the inactive A / B
 // set ("slot=<0|1>;env=<envelope>;other=<values>") and the note of the display, PLAY and EXPORT
 // (MIDI number); used by the sound, the envelopes drawn by the user (output volume, wet of the
-// stages: KickEnvelopes::toString, empty: flat)
-enum { kStateAB = 0, kStateNote, kStateEnvelopes, kStateCount };
-static const char* const kStateKeys[kStateCount] = { "ab", "note", "envelopes" };
+// stages: KickEnvelopes::toString, empty: flat) and the sample of the punch (PunchSample.hpp,
+// empty: none); the elements muted or solo (Listening.hpp), not restored with the project
+enum { kStateAB = 0, kStateNote, kStateEnvelopes, kStatePunch, kStateListen, kStateCount };
+static const char* const kStateKeys[kStateCount] = { "ab", "note", "envelopes", "punch", "listen" };
 
 // settings of the sound, part of the presets (factory and user) and of the A / B sets; the
 // others are the way of playing, kept when a preset is loaded
@@ -103,11 +105,15 @@ static inline bool thumpstenIsPresetParam(const int i)
         && i != kParamPortamento && i != kParamBend;
 }
 
-enum ThumpstenPunchWave { kPunchSine = 0, kPunchTriangle, kPunchWaveCount };
+enum ThumpstenPunchWave { kPunchSine = 0, kPunchTriangle, kPunchSampleWave, kPunchWaveCount };
 enum ThumpstenPunchRoute { kPunchPre = 0, kPunchPost, kPunchRouteCount };
 
-static const char* const kPunchWaveNames[kPunchWaveCount] = { "Sine", "Triangle" };
+static const char* const kPunchWaveNames[kPunchWaveCount] = { "Sine", "Triangle", "Sample" };
 static const char* const kPunchRouteNames[kPunchRouteCount] = { "Pre", "Post" };
+
+enum ThumpstenClipper { kClipperOff = 0, kClipperSoft, kClipperHard, kClipperCount };
+
+static const char* const kClipperNames[kClipperCount] = { "Off", "Soft", "Hard" };
 
 enum ThumpstenShape { kShapeOff = 0, kShapeSoft, kShapeHard, kShapeFold, kShapeAsym, kShapeCount };
 
@@ -162,9 +168,9 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "high_cut3",    "High cut 3",   "Hz", 500.0f, 20000.0f, 20000.0f, false },
     { "out_low_cut",  "Out low cut",  "Hz",  10.0f,   200.0f,    25.0f, false },
     { "output",       "Output",       "dB", -24.0f,    12.0f,     0.0f, false },
-    { "clipper",      "Clipper",      "",     0.0f,     1.0f,     1.0f, true  },
+    { "clipper",      "Clipper",      "",     0.0f,     2.0f,     1.0f, true  },
     { "punch_level",  "Punch level",  "dB", -60.0f,     6.0f,   -60.0f, false },
-    { "punch_wave",   "Punch wave",   "",     0.0f,     1.0f,     0.0f, true  },
+    { "punch_wave",   "Punch wave",   "",     0.0f,     2.0f,     0.0f, true  },
     { "punch_route",  "Punch route",  "",     0.0f,     1.0f,     0.0f, true  },
     { "punch_start",  "Punch start",  "Hz",  50.0f, 10000.0f,  2000.0f, false },
     { "punch_end",    "Punch end",    "Hz",  20.0f,  2000.0f,   150.0f, false },

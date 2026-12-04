@@ -24,8 +24,9 @@
 #define DISTRHO_PLUGIN_WANT_PROGRAMS 1
 #define DISTRHO_PLUGIN_WANT_STATE    1   // A/B comparison and note of the display, with the project
 #define DISTRHO_PLUGIN_WANT_FULL_STATE 1 // the plugin keeps the state strings (getState)
+#define DISTRHO_PLUGIN_MINIMUM_BUFFER_SIZE 65536   // LV2: room for the state "punch" (< 40 kB)
 #define DISTRHO_UI_USE_NANOVG        1
-#define DISTRHO_UI_FILE_BROWSER      1   // EXPORT WAV
+#define DISTRHO_UI_FILE_BROWSER      1   // EXPORT WAV, sample of the punch
 #define DISTRHO_UI_USER_RESIZABLE    1
 #define DISTRHO_UI_DEFAULT_WIDTH     1510
 #define DISTRHO_UI_DEFAULT_HEIGHT    840

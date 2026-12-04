@@ -2,7 +2,7 @@
  * Thumpsten - renders a kick into a WAV file (32-bit float, mono), outside the plugin.
  *
  *   render [-p PRESET] [-n NOTE] [-r RATE] [-f FACTOR] [-s HELD] [-b ST@MS] [-g NOTE@MS]
- *          [-a symbol=value@MS] [-e ENVELOPE] [symbol=value ...] out.wav
+ *          [-a symbol=value@MS] [-e ENVELOPE] [-w PUNCH.wav] [-m MUTES] [symbol=value ...] out.wav
  *   render -l          list of the parameters (symbol, range, default) and of the presets
  *
  * Without -s, -b, -g, -a: the rendered mode (the kick whole).  Otherwise the live mode as the
@@ -12,7 +12,9 @@
  * parameter followed by the tail (drives, filters of the stages, out_low_cut, output;
  * repeatable).  Events before the start of the live tail apply at its start.  -e: envelopes,
  * "out=u:g:t u:g:t ...|stage1=..." (UserEnvelope.hpp, KickEnvelopes; one argument, quoted; a bare
- * "u:g:t ..." is the output volume).  Latency removed.
+ * "u:g:t ..." is the output volume).  -w: the punch from a WAV file (sets punch_wave; give
+ * punch_level too).  -m: elements muted (Listening::toString, e.g. 0200000: the punch alone).
+ * Latency removed.
  * PRESET: name or number (default: Default); NOTE: MIDI note (default 29, F1 = 43.65 Hz);
  * RATE: Hz (default 48000); FACTOR: oversampling forced (default: the engine's choice).
  * Prints the render time, the peak and the length.
@@ -76,6 +78,8 @@ int main(int argc, char** argv)
     const char* outPath = nullptr;
     std::vector<std::pair<int, float>> overrides;
     KickEnvelopes env;
+    PunchSamplePtr punch;
+    Listening listen;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -86,7 +90,7 @@ int main(int argc, char** argv)
             return 0;
         }
         if ((a == "-p" || a == "-n" || a == "-r" || a == "-f" || a == "-s" || a == "-b" || a == "-g" || a == "-a"
-             || a == "-e")
+             || a == "-e" || a == "-w" || a == "-m")
             && i + 1 < argc)
         {
             const char* const v = argv[++i];
@@ -116,6 +120,26 @@ int main(int argc, char** argv)
                     std::fprintf(stderr, "bad envelope: %s (\"out=u:g:t ...|stage1=...\")\n", v);
                     return 1;
                 }
+            }
+            else if (a == "-m")
+                listen.fromString(v);
+            else if (a == "-w")
+            {
+                std::vector<uint8_t> data;
+                if (FILE* const f = std::fopen(v, "rb"))
+                {
+                    for (int c; (c = std::fgetc(f)) != EOF;)
+                        data.push_back(static_cast<uint8_t>(c));
+                    std::fclose(f);
+                }
+                std::string error;
+                punch = PunchSample::decode(PunchSample::encodeWav(data.data(), data.size(), v, error).c_str());
+                if (!punch)
+                {
+                    std::fprintf(stderr, "%s: %s\n", v, error.c_str());
+                    return 1;
+                }
+                overrides.push_back({ kParamPunchWave, static_cast<float>(kPunchSampleWave) });
             }
             else if (a == "-b" || a == "-g")
             {
@@ -169,12 +193,12 @@ int main(int argc, char** argv)
     std::vector<float> out;
     const auto t0 = std::chrono::steady_clock::now();
     if (held < 0.0 && events.empty())
-        renderKick(p, midiToHz(note), rate, out, true, factor, &env);
+        renderKick(p, midiToHz(note), rate, out, true, factor, &env, punch.get(), listen.mask());
     else
     {
         p[kParamSustain] = held >= 0.0 ? 1.0f : 0.0f;
         RenderedKick rk;
-        renderKickAndTail(p, midiToHz(note), rate, rk, factor, &env);
+        renderKickAndTail(p, midiToHz(note), rate, rk, factor, &env, punch.get(), listen.mask());
         out.assign(rk.samples.begin(), rk.samples.begin() + rk.tailStart);
         KickVoice v = rk.tail;
         const long lat = v.latency();

@@ -39,14 +39,16 @@
  *     Punch end * (Punch start / Punch end)^exp(-t / Punch time) (capped at 0.45 fi), times
  *     Punch level * exp(-60 dB at Punch decay), low-passed at Punch tone (Q 0.707, off at its
  *     maximum), ended at -120 dB (2 Punch decay); real time t: Sustain does not hold it.
+ *     Or a sample (setPunchSample, PunchSample.hpp) instead of the oscillator: the same level,
+ *     decay (none at its maximum) and tone.
  *     Pre: added to the body before stage 1; Post: added after stage 3, with the click
  *   stage 1: shaper(Drive * x), then low cut, peak, high cut (RBJ biquads); Off: bypassed
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
  *   + click (t): white noise * exp(-t / Click decay), band-passed at Click tone (Q 0.7), low-passed
  *     at min(18 kHz, 0.4 x host rate) (4th order), scaled so that its peak is Click level
- *   out low cut (2nd order high-pass), Output gain, soft clipper (linear to -3 dBFS, tanh
- *     shoulder to 0 dBFS) if Clipper, fade-out (te) over the last Fade ms of Length (raised
+ *   out low cut (2nd order high-pass), Output gain, Clipper: soft (linear to -3 dBFS, tanh
+ *     shoulder to 0 dBFS) or hard (linear to 0 dBFS, then flat), fade-out (te) over the last Fade ms of Length (raised
  *     cosine; zero after Length; Length is at least Attack + Fade, lengthSamples)
  *   envelopes drawn by the user (KickEnvelopes, setEnvelopes), at te / Length (frozen with the
  *     sustain; after the note-off of a held tail, their rest is stretched like the rest of
@@ -56,6 +58,8 @@
  *     takes Release (time to -60 dB) instead of Decay, and the rest of Length and Fade are
  *     stretched by Release / Decay (the end of the kick stays where it was on the envelope); a
  *     note-off within Attack + Hold gives the usual kick
+ * Elements left out to listen to the others (setMuted, Listening.hpp): a source is silent, a
+ *   treatment bypassed, as with their own settings (level at its minimum, shape Off, gain 0).
  * then decimation to the host rate and, with Clipper, a hard ceiling at 0 dBFS (only the small
  * overshoot of the decimation filters).
  *
@@ -73,6 +77,8 @@
 #ifndef THUMPSTEN_KICK_ENGINE_HPP_INCLUDED
 #define THUMPSTEN_KICK_ENGINE_HPP_INCLUDED
 
+#include "Listening.hpp"
+#include "PunchSample.hpp"
 #include "UserEnvelope.hpp"
 #include "ThumpstenParams.hpp"
 
@@ -430,6 +436,13 @@ public:
     THUMPSTEN_NOINLINE void start(const float* const p, const double noteHz, const double fs, unsigned factor = 0)
     {
         std::memcpy(fP, p, sizeof(fP));
+        leaveOut(kElementPunch, kParamPunchLevel, kThumpstenParams[kParamPunchLevel].min);
+        leaveOut(kElementClick, kParamClickLevel, kThumpstenParams[kParamClickLevel].min);
+        leaveOut(kElementStage1, kParamShape1, kShapeOff);
+        leaveOut(kElementSweep, kParamSweepGain, 0.0f);
+        leaveOut(kElementStage2, kParamShape2, kShapeOff);
+        leaveOut(kElementStage3, kParamShape3, kShapeOff);
+        fNoBody = (fMuted & (1u << kElementBody)) != 0;
         if (factor == 0)
             factor = oversamplingFor(fs);
         fFactor = factor;
@@ -467,6 +480,7 @@ public:
         fOutHp.highPass(fP[kParamOutLowCut], M_SQRT1_2, fFi);
         fGain = dbToGain(fP[kParamOutput]);
         fClip = fP[kParamClipper] > 0.5f;
+        fClipHard = std::lround(fP[kParamClipper]) == kClipperHard;
         fSustain = fP[kParamMode] > 0.5f && fP[kParamSustain] > 0.5f;
         fRelease = fSustain && fP[kParamRelease] > kThumpstenParams[kParamRelease].min + 1e-3f;
         fDRelease = fRelease ? std::exp(-std::log(1000.0) / (fP[kParamRelease] * 1e-3 * fFi)) : fDDecay;
@@ -497,6 +511,11 @@ public:
     // envelopes of the user (output volume, wet of the stages), for the next start() (flat by default)
     void setEnvelopes(const KickEnvelopes& e) { fEnvs = e; }
     const KickEnvelopes& envelopes() const { return fEnvs; }
+    // sample of the punch, for the next start(); kept alive by the caller while the voice (or a
+    // copy of it) runs; nullptr: none
+    void setPunchSample(const PunchSample* const s) { fPunchSample = s; }
+    // elements left out (Listening::mask), for the next start()
+    void setMuted(const unsigned mask) { fMuted = mask; }
     void setBend(const double semitones) { fBendTarget = semitones; }
 
     // legato: the tail moves to noteHz (the MIDI note; Tune is added) in Portamento ms, linearly in
@@ -549,6 +568,12 @@ public:
     }
 
 private:
+    void leaveOut(const int element, const int param, const float value)
+    {
+        if (fMuted & (1u << element))
+            fP[param] = value;
+    }
+
     static double pitchBlend(const double fs0, const double fe, const double g, const double c)
     {
         const double lnLin = std::log(fe + (fs0 - fe) * g);
@@ -722,6 +747,9 @@ private:
     void setupPunch()
     {
         fPunchOn = fP[kParamPunchLevel] > kThumpstenParams[kParamPunchLevel].min + 1e-3f;
+        fPunchWav = std::lround(fP[kParamPunchWave]) == kPunchSampleWave;
+        if (fPunchWav && fPunchSample == nullptr)
+            fPunchOn = false;
         if (!fPunchOn)
             return;
         const double decay = fP[kParamPunchDecay] * 1e-3;
@@ -734,6 +762,19 @@ private:
         fPunchPost = std::lround(fP[kParamPunchRoute]) == kPunchPost;
         fPunchAmp = dbToGain(fP[kParamPunchLevel]);
         fPunchE = 1.0; fPunchG = 1.0; fPunchPhase = 0.0;
+        if (fPunchWav)
+        {
+            fPunchStep = fPunchSample->tableRate() / fFi;
+            // past its end: 20 ms more, for the low-pass
+            const long length = static_cast<long>(std::ceil((fPunchSample->seconds() + 0.02) * fFi));
+            if (fP[kParamPunchDecay] >= kThumpstenParams[kParamPunchDecay].max)
+            {
+                fPunchDe = 1.0;
+                fPunchLen = length;
+            }
+            else
+                fPunchLen = std::min(fPunchLen, length);
+        }
         fPunchLp = Biquad();
         if (fP[kParamPunchTone] < kThumpstenParams[kParamPunchTone].max)
             fPunchLp.lowPass(std::min(0.45 * fFi, static_cast<double>(fP[kParamPunchTone])), M_SQRT1_2, fFi);
@@ -742,6 +783,12 @@ private:
     // one sample of the punch, at fI (< fPunchLen)
     double punchSample()
     {
+        if (fPunchWav)
+        {
+            const double y = fPunchAmp * fPunchE * fPunchSample->at(static_cast<double>(fI) * fPunchStep);
+            fPunchE *= fPunchDe;
+            return fPunchLp.active ? fPunchLp.process(y) : y;
+        }
         const double f = std::min(fMax, fPunchEnd * std::exp(fPunchRatio * fPunchG));
         fPunchG *= fPunchDg;
         double w;
@@ -872,6 +919,8 @@ private:
         if (fPhase >= 2.0 * M_PI)
             fPhase -= 2.0 * M_PI;
         fF += fDf;
+        if (fNoBody)
+            x = 0.0;
 
         double punch = 0.0;
         const bool punchNow = fPunchOn && fI < fPunchLen;
@@ -903,7 +952,9 @@ private:
         x = fGain * fOutHp.process(x);
         if (fRun[kEnvOutput].on)
             x *= fRun[kEnvOutput].gain(ex, fTe);
-        if (fClip)
+        if (fClipHard)
+            x = std::max(-1.0, std::min(1.0, x));
+        else if (fClip)
         {
             const double t = 0.70794578438413791, r = 1.0 - t;   // -3 dBFS
             const double m = std::fabs(x);
@@ -942,7 +993,9 @@ private:
     double fSwEnd = 0, fSwRatio = 0, fDsw = 0, fGs = 0;
     Biquad fSw, fOutHp;
     double fGain = 1;
-    bool fClip = false, fSustain = false;
+    bool fClip = false, fClipHard = false, fSustain = false;
+    unsigned fMuted = 0;
+    bool fNoBody = false;
     bool fRelease = false, fHeld = false;   // Release set; the tail is held (sustain)
     double fDRelease = 1, fRelRatio = 1;
 
@@ -959,6 +1012,9 @@ private:
     double fPunchDe = 0, fPunchDg = 0, fPunchEnd = 0, fPunchRatio = 0, fPunchAmp = 0;
     double fPunchE = 0, fPunchG = 0, fPunchPhase = 0;
     Biquad fPunchLp;
+    bool fPunchWav = false;                      // the sample instead of the oscillator
+    const PunchSample* fPunchSample = nullptr;   // not owned
+    double fPunchStep = 0;                       // positions of its table per internal sample
 
     KickEnvelopes fEnvs;
     EnvelopeRunner fRun[kEnvCount];
@@ -978,9 +1034,12 @@ private:
 // plugin replays).
 static inline void renderKick(const float* const p, const double noteHz, const double fs,
                               std::vector<float>& out, const bool compensate, const unsigned factor = 0,
-                              const KickEnvelopes* const env = nullptr)
+                              const KickEnvelopes* const env = nullptr,
+                              const PunchSample* const punch = nullptr, const unsigned muted = 0)
 {
     KickVoice v;
+    v.setPunchSample(punch);
+    v.setMuted(muted);
     if (env != nullptr)
         v.setEnvelopes(*env);
     float q[kParamCount];
@@ -1007,12 +1066,15 @@ struct RenderedKick
 
 static inline void renderKickAndTail(const float* const p, const double noteHz, const double fs,
                                      RenderedKick& r, const unsigned factor = 0,
-                                     const KickEnvelopes* const env = nullptr)
+                                     const KickEnvelopes* const env = nullptr,
+                                     const PunchSample* const punch = nullptr, const unsigned muted = 0)
 {
     float q[kParamCount];
     std::memcpy(q, p, sizeof(q));
     q[kParamMode] = kModeLive;
     KickVoice v;
+    v.setPunchSample(punch);
+    v.setMuted(muted);
     if (env != nullptr)
         v.setEnvelopes(*env);
     v.start(q, noteHz, fs, factor);

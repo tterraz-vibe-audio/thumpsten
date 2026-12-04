@@ -33,7 +33,7 @@
 
 \title{\textsf{\textbf{THUMP}}\textcolor{forge}{\textsf{\textbf{STEN}}}\\[4pt]
 \large Kick generator --- user manual and description of the algorithm}
-\author{Version 1.0.0}
+\author{Version 1.1.0}
 \date{}
 
 \begin{document}
@@ -86,7 +86,7 @@ music program.
 % ==============================================================================================
 \section{Installation}
 
-\paragraph{Windows (64-bit).} Run \texttt{Thumpsten-1.0.0-setup.exe}. The installer offers:
+\paragraph{Windows (64-bit).} Run \texttt{Thumpsten-1.1.0-setup.exe}. The installer offers:
 \begin{itemize}
 \item \textbf{VST3} (required): \texttt{C:\textbackslash Program Files\textbackslash Common
   Files\textbackslash VST3\textbackslash thumpsten.vst3};
@@ -175,6 +175,14 @@ the other settings are greyed out.
   the host, latency removed).
 \end{itemize}
 
+\subsection{Mute, solo, bypass}
+\ctl{M} and \ctl{S} in the titles of \ctl{AMP} (the body), \ctl{PUNCH} and \ctl{CLICK} mute a part of the
+kick or leave it alone; \ctl{BYP} bypasses \ctl{SWEEP} or a stage, its settings kept. It is a way to
+listen, heard from the next kick: the display and \ctl{EXPORT WAV} follow it (each part can be exported
+alone), but neither the presets nor the project keep it. \ctl{ALL ON}, in the header, brings the whole
+kick back. The stages distort the parts together: a \ctl{PRE} punch alone does not sound as it does in
+the kick, and the parts exported one by one do not add up exactly to it.
+
 \subsection{Handling the knobs}
 \begin{itemize}
 \item drag vertically; with \textsf{Shift}, fine adjustment;
@@ -244,7 +252,7 @@ of the travel. \ctl{LENGTH} ends the kick whatever happens; in hardstyle, about 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{SINE | TRI} & & SINE & waveform: sine, or a slightly brighter triangle \\
+\ctl{SINE | TRI | WAV} & & SINE & sine, slightly brighter triangle, or a sound file \\
 \ctl{PRE | POST} & & PRE & before stage 1 (distorted) or after stage 3 (clean) \\
 \ctl{LEVEL} & $-60$ -- $+6$\dB & off & level at the start; minimum: off \\
 \ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & pitch at the start \\
@@ -261,6 +269,13 @@ into stage~1 with the body and melts into its saturation (a saturated ``tok''); 
 counted against the body (0\dB = the level of the sine of the body). In \ctl{POST}, it is added
 after stage~3, clean, like the click, in dBFS. It is off by default and in every factory preset
 (figure~\ref{fig:punch}).
+
+\paragraph{WAV.} The punch is the start of a sound file (a ``tok'', or a whole kick whose attack
+you want) instead of the oscillator. Click \ctl{WAV} to choose the file; its waveform takes the place
+of \ctl{START} and \ctl{END}, and a click on it loads another one. The first 0.3\,s are kept, from the
+first sound on, in mono, with their peak at \ctl{LEVEL}; they are saved in the project and in your
+presets: the file itself is no longer needed. \ctl{DECAY} shortens the sample (at its maximum, it
+plays as recorded), \ctl{TONE} softens it. Its pitch does not follow the note.
 
 \begin{figure}[htbp]
 \centering
@@ -347,11 +362,12 @@ at every hit: all kicks are identical.
 Knob & Range & Default & Role \\ \midrule
 \ctl{LOW CUT} & 10 -- 200\,Hz & 25\,Hz & high-pass 12\dB/octave: rumble and DC \\
 \ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain before the clipper \\
-\ctl{CLIPPER} & on / off & on & soft clipper to 0\dBFS \\ \bottomrule
+\ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & clipper to 0\dBFS \\ \bottomrule
 \end{tabularx}
 
 \medskip
-The clipper is linear up to $-3$\dBFS, then rounds the peaks up to 0\dBFS. Without it, the level
+In \ctl{SOFT}, the clipper is linear up to $-3$\dBFS, then rounds the peaks up to 0\dBFS; in \ctl{HARD},
+it is linear up to 0\dBFS, then flat: louder and harsher. Without it, the level
 may go over 0\dBFS. The volume envelope drawn on the kick acts just before the clipper.
 \ctl{LEVEL} shows the peak at the output of the plugin. The MIDI velocity sets
 the level of the kick (127: full level, linear in amplitude).
@@ -495,7 +511,8 @@ $f_e\,(f_s/f_e)^{e^{-t/\tau_p}}$ ($f_s$ = \ctl{START}, $f_e$ = \ctl{END}, $\tau_
 of level \ctl{LEVEL} at the start, then $-60$\dB at \ctl{DECAY}, through a second-order Butterworth
 low-pass at \ctl{TONE}, stopped at $-120$\dB. It follows real time: the sustain does not hold it.
 The triangle is computed without correction: its harmonics beyond half the internal rate fold
-back, below $-60$\dB in the audible band even for a 10\,kHz start.
+back, below $-60$\dB in the audible band even for a 10\,kHz start. The WAV sample (48\,kHz at most) is
+interpolated at the internal rate.
 
 \subsection{Stages, sweep, click and output}
 Each stage applies its shape to $\text{DRIVE}\times x$ (outputs within $[-1, 1]$), then a
