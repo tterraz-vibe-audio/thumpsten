@@ -12,8 +12,8 @@
  *           glide time and release, which depend on the sound, are);
  *   middle: the chain, 5 STAGE 1 -> 6 SWEEP -> 7 STAGE 2 -> 8 STAGE 3 -> 9 OUTPUT;
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
- *           60 ms while a setting moves), the spectrum of its tail, NOTE, PLAY (sends the note to
- *           the plugin while held), EXPORT WAV (file browser of DPF; 32-bit float, stereo if the kick is); the
+ *           60 ms while a setting moves), the spectrum of its tail, NOTE, TEMPO (of the host or of the
+ *           user), PLAY (the note in a loop, KickLoop.hpp; state "loop"), EXPORT WAV (file browser of DPF; 32-bit float, stereo if the kick is); the
  *           envelopes drawn on the kick (UserEnvelope.hpp; OUT volume of the output, S1-S3
  *           dry/wet of the stages, chosen at the left, the others drawn thin): drag a point,
  *           drag the small diamond of a segment for its tension, double-click to add a point,
@@ -156,9 +156,11 @@ static const Rect kSecOut    = { 1310, 340, 180, 272 };  // 9 OUTPUT
 static const Rect kBottom    = { 20, 622, 1470, 206 };
 static const Rect kWave      = { 76, 640, 954, 156 };    // the kick: waveform and pitch
 static const Rect kSpec      = { 1102, 640, 226, 112 };  // spectrum of the tail
-static const Rect kNoteBox   = { 1354, 642, 124, 26 };
-static const Rect kAudition  = { 1354, 682, 124, 30 };   // PLAY (the note while held)
-static const Rect kExport    = { 1354, 722, 124, 30 };   // EXPORT WAV
+static const Rect kNoteBox   = { 1354, 640, 124, 24 };
+static const Rect kTempoBox  = { 1354, 669, 78, 24 };
+static const Rect kTempoHost = { 1436, 669, 42, 24 };    // the tempo of the host
+static const Rect kAudition  = { 1354, 698, 124, 24 };   // PLAY (the note, in a loop)
+static const Rect kExport    = { 1354, 727, 124, 24 };   // EXPORT WAV
 static const Rect kEnvSel    = { 24, 742, 48, 59 };      // envelope edited: OUT, S1, S2, S3
 
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
@@ -221,7 +223,7 @@ struct MenuRow {
 // ------------------------------------------------------------------------------------------------
 // Knobs
 
-// knobs and faders (a fader: cx, cy = centre of its track, r = half its length)
+// knobs, faders (cx, cy = centre of the track, r = half its length) and the number box of the tempo
 struct KnobDef {
     int param;
     float cx, cy, r;
@@ -353,6 +355,10 @@ static const KnobDef kKnobs[] = {
       "left there." },
     { kParamSubSplit, 945.0f, kRow1b, 20.0f, "SPLIT",
       "DRY and WET act below this frequency; above it, the kick does not change. Keep it above the note (F1: 44 Hz)." },
+    // under the spectrum
+    { kParamTempo, kTempoBox.x + kTempoBox.w * 0.5f, kTempoBox.y + kTempoBox.h * 0.5f, 12.0f, "TEMPO",
+      "Tempo of PLAY. Drag or wheel (Shift: fine), right-click to type it. Used when HOST is off or when the "
+      "host gives no tempo." },
 };
 
 #undef STAGE_KNOBS
@@ -372,7 +378,7 @@ enum {
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
     kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneClickRoute, kZoneModTarget, kZoneEnvSel,
     kZoneClickStereo,
-    kZonePunchFile, kZoneAllOn, kZoneListen,   // kZoneListen: one per element (KickElement)
+    kZonePunchFile, kZoneAllOn, kZoneTempo, kZoneTempoHost, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
     kNumZones
 };
@@ -428,7 +434,8 @@ static const Zone kZones[kNumZones] = {
       "Note of the display, of PLAY and of EXPORT. In the host, the MIDI note played sets the pitch. "
       "Click the left or right half, or the wheel: down or up a semitone." },
     { kAudition, "PLAY",
-      "Plays NOTE while the button is held: the note goes to the plugin as MIDI (velocity 127)." },
+      "Plays NOTE in a loop, one kick per beat, until the next click (even with the window closed). While the "
+      "host plays and HOST is on, the kicks are on its beats. A new NOTE is heard from the next beat." },
     { kExport, "EXPORT WAV",
       "Writes the kick at NOTE to a WAV file (32-bit float, stereo if the kick is, sample rate of the host, latency "
       "removed): to drop it into a sampler or the arrangement." },
@@ -471,6 +478,9 @@ static const Zone kZones[kNumZones] = {
       "The sample of the punch. Click: load a WAV file. Its first 0.3 s are kept in the project (and "
       "in your presets), from the first sound on, in stereo if the file is, peak at LEVEL. DECAY at its maximum: as recorded." },
     { kAllOn, "ALL ON", "An element is muted, solo or bypassed: click to hear the whole kick again." },
+    { kTempoBox, "TEMPO", "Tempo of PLAY: that of the host. Turn HOST off to set another one." },
+    { kTempoHost, "HOST",
+      "PLAY follows the tempo of the host. When the host gives none (standalone program), the tempo at the left is used." },
     { listenRect(thumpsten::kElementBody), "BODY: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementPunch), "PUNCH: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementClick), "CLICK: MUTE, SOLO", kHelpSource },
@@ -499,9 +509,8 @@ public:
     ThumpstenUI()
         : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT, true)
     {
-        for (int i = 0; i < kParamCount; ++i)
+        for (int i = 0; i < kParamTotal; ++i)
             fValues[i] = kThumpstenParams[i].def;
-        fValues[kParamLevel] = -60.0f;
         thumpstenApplyPreset(0, fPresetValues);
         loadSharedResources();
         fFont = findFont(NANOVG_DEJAVU_SANS_TTF);
@@ -537,11 +546,11 @@ protected:
             return;   // keep the level of the screenshot
 #endif
         fValues[index] = value;
-        if (index == static_cast<uint32_t>(kParamLevel))
+        if (thumpstenIsOutputParam(static_cast<int>(index)))
             fMeterChanged = true;
         else
         {
-            fKickDirty = true;
+            fKickDirty = fKickDirty || index < static_cast<uint32_t>(kParamCount);
             repaint();
         }
     }
@@ -741,13 +750,6 @@ protected:
                 repaint();
                 return true;
             }
-            if (ev.button == kMouseButtonLeft && fAuditionNote >= 0)
-            {
-                sendNote(0, static_cast<uint8_t>(fAuditionNote), 0);
-                fAuditionNote = -1;
-                repaint();
-                return true;
-            }
             if (ev.button == kMouseButtonLeft && fEnvDragKind != kEnvNone)
             {
                 fEnvDragKind = kEnvNone;
@@ -861,11 +863,10 @@ protected:
         if (kNoteBox.contains(x, y)) { setNote(fNote + (x < kNoteBox.x + kNoteBox.w * 0.5f ? -1 : 1)); return true; }
         if (kAudition.contains(x, y))
         {
-            fAuditionNote = fNote;
-            sendNote(0, static_cast<uint8_t>(fNote), 127);
-            repaint();
+            setLooping(!looping());
             return true;
         }
+        if (kTempoHost.contains(x, y)) { toggle(kParamTempoHost); return true; }
         if (kExport.contains(x, y)) { browseExport(); return true; }
         if (kEnvSel.contains(x, y))
         {
@@ -956,6 +957,8 @@ protected:
             float pixels = (ev.mod & kModifierShift) ? 900.0f : 220.0f;
             if (isFader(p))
                 pixels = 2.0f * kKnobs[fDrag].r * ((ev.mod & kModifierShift) ? 4.0f : 1.0f);   // follows the mouse
+            else if (p == kParamTempo)   // 0.1 BPM per pixel (Shift), or 0.5
+                pixels = (kThumpstenParams[p].max - kThumpstenParams[p].min) * ((ev.mod & kModifierShift) ? 10.0f : 2.0f);
             const float norm = toNorm(p, fValues[p]) + (fLastY - y) / pixels;
             fLastY = y;
             changeValue(p, fromNorm(p, norm));
@@ -1021,6 +1024,11 @@ protected:
         if (k < 0)
             return false;
         const int p = kKnobs[k].param;
+        if (p == kParamTempo)   // 1 BPM (Shift: 0.1)
+        {
+            setOnce(p, clampValue(p, fValues[p] + d * ((ev.mod & kModifierShift) ? 0.1f : 1.0f)));
+            return true;
+        }
         const float step = (ev.mod & kModifierShift) ? 0.005f : 0.025f;
         setOnce(p, fromNorm(p, toNorm(p, fValues[p]) + d * step));
         return true;
@@ -1162,6 +1170,8 @@ private:
             return s < 0.0f ? q.min * s * s : q.max * s * s;
         }
         const float v = q.min + n * (q.max - q.min);
+        if (p == kParamTempo)
+            return std::round(v * 10.0f) * 0.1f;
         return q.integer ? std::round(v) : v;
     }
 
@@ -1183,7 +1193,7 @@ private:
             return;
         fValues[p] = v;
         setParameterValue(p, v);
-        fKickDirty = true;
+        fKickDirty = fKickDirty || p < kParamCount;
         repaint();
     }
 
@@ -1201,6 +1211,19 @@ private:
         fKickDirty = true;
         repaint();
     }
+
+    // PLAY; the plugin tells its state (output parameter), shown at once here
+    bool looping() const { return fValues[kParamLooping] > 0.5f; }
+
+    void setLooping(const bool on)
+    {
+        fValues[kParamLooping] = on ? 1.0f : 0.0f;
+        setState(kStateKeys[kStateLoop], on ? ("!" + std::to_string(fNote)).c_str() : "!");
+        repaint();
+    }
+
+    // the tempo used by PLAY is that of the host
+    bool hostTempo() const { return fValues[kParamTempoHost] > 0.5f && fValues[kParamHostTempo] > 0.0f; }
 
     void toggle(const int p) { setOnce(p, fValues[p] > 0.5f ? 0.0f : 1.0f); }
 
@@ -1303,6 +1326,8 @@ private:
             return;
         fNote = n;
         setState(kStateKeys[kStateNote], std::to_string(n).c_str());
+        if (looping())
+            setLooping(true);   // the new note
         fKickDirty = true;
         repaint();
     }
@@ -1998,6 +2023,12 @@ private:
             const float dx = x - k.cx, dy = y - k.cy, r = k.r + 8.0f;
             if (knobHidden(i))
                 continue;
+            if (k.param == kParamTempo)
+            {
+                if (kTempoBox.contains(x, y))
+                    return i;
+                continue;
+            }
             if (isFader(k.param) ? std::fabs(dx) <= 18.0f && std::fabs(dy) <= r : dx * dx + dy * dy <= r * r)
                 return i;
         }
@@ -2014,7 +2045,7 @@ private:
             fmt = "%.0f";
         else if (std::strcmp(unit, "ms") == 0)
             fmt = v < 10.0f ? "%.2f" : "%.0f";
-        else if (std::strcmp(unit, "dB") == 0 || std::strcmp(unit, "st") == 0)
+        else if (std::strcmp(unit, "dB") == 0 || std::strcmp(unit, "st") == 0 || std::strcmp(unit, "BPM") == 0)
             fmt = "%.1f";
         std::snprintf(buf, size, fmt, v);
     }
@@ -2100,6 +2131,8 @@ private:
         }
         if (std::strcmp(unit, "Hz") == 0)
             frequencyText(v, buf, size);
+        else if (std::strcmp(unit, "BPM") == 0)
+            std::snprintf(buf, size, "%.1f BPM", v);
         else if (std::strcmp(unit, "ms") == 0)
             msText(v, buf, size);
         else if (std::strcmp(unit, "dB") == 0)
@@ -2478,7 +2511,37 @@ private:
         const int p = kKnobs[k].param;
         if (p == kParamPunchShift)
             return !punchIsSample();
+        if (p == kParamTempo)
+            return hostTempo();   // shown, not set
         return punchIsSample() && (p == kParamPunchStart || p == kParamPunchEnd || p == kParamPunchTime);
+    }
+
+    // number box of the tempo: that of the host (dim) or that of the user
+    void drawTempo()
+    {
+        int k = 0;
+        while (kKnobs[k].param != kParamTempo)
+            ++k;
+        const bool host = hostTempo(), active = k == fDrag || k == fEdit;
+        const Rect& r = kTempoBox;
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(active ? fT->gold : k == fHover || fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        char b[32];
+        if (k == fEdit)
+            std::snprintf(b, sizeof(b), "%s_", fEditText);
+        else
+            std::snprintf(b, sizeof(b), "%.5g BPM", 0.1 * std::round(10.0 * fValues[host ? kParamHostTempo : kParamTempo]));
+        label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 11, active ? fT->gold : host ? fT->dim : fT->text,
+              ALIGN_CENTER | ALIGN_MIDDLE, b);
+        button(kTempoHost, hostTempo(), nullptr);   // lit when followed
+        const Color& c = hostTempo() ? fT->onAccent : fValues[kParamTempoHost] > 0.5f ? fT->gold : fT->dim;
+        label(kTempoHost.x + kTempoHost.w * 0.5f, kTempoHost.y + kTempoHost.h * 0.5f, 8.5f, c,
+              ALIGN_CENTER | ALIGN_MIDDLE, "HOST", 1);
     }
 
     void drawPunchFile()
@@ -2981,7 +3044,7 @@ private:
         drawWave();
         drawSpectrum();
 
-        // NOTE, PLAY, EXPORT
+        // NOTE, TEMPO, PLAY, EXPORT
         beginPath();
         roundedRect(kNoteBox.x, kNoteBox.y, kNoteBox.w, kNoteBox.h, 5);
         fillColor(fT->well);
@@ -3003,7 +3066,8 @@ private:
         }
         std::snprintf(b, sizeof(b), "NOTE  %s", noteText().c_str());
         label(kNoteBox.x + kNoteBox.w * 0.5f, my, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, b, 1);
-        button(kAudition, fAuditionNote >= 0, "PLAY", 10.5f);
+        drawTempo();
+        button(kAudition, looping(), looping() ? "STOP" : "PLAY", 10.5f);
         button(kExport, false, "EXPORT WAV", 10);
         if (!fStatus.empty())
         {
@@ -3677,7 +3741,6 @@ private:
     double fSpecBin = 1.0;
     bool fKickDirty = true, fKickValid = false;
     std::chrono::steady_clock::time_point fLastRender;
-    int fAuditionNote = -1;   // note sent by PLAY, until the button is released
     bool fKeysShown = false;  // on-screen keyboard (a preference of the user)
     int fKeyNote = -1;        // note held on the on-screen keyboard
     std::string fExportName, fStatus;

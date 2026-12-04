@@ -22,6 +22,7 @@
 #define DISTRHO_PLUGIN_NUM_OUTPUTS   2   // the same kick on both, unless something is stereo
 #define DISTRHO_PLUGIN_WANT_LATENCY  1   // decimation filters: 57 samples at 44.1 and 48 kHz
 #define DISTRHO_PLUGIN_WANT_PROGRAMS 1
+#define DISTRHO_PLUGIN_WANT_TIMEPOS  1   // tempo and beats of the host, for PLAY
 #define DISTRHO_PLUGIN_WANT_STATE    1   // A/B comparison and note of the display, with the project
 #define DISTRHO_PLUGIN_WANT_FULL_STATE 1 // the plugin keeps the state strings (getState)
 #define DISTRHO_PLUGIN_MINIMUM_BUFFER_SIZE 131072  // LV2: room for the state "punch" (< 80 kB)

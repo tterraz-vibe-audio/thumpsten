@@ -5,12 +5,14 @@
  *
  *   clap_host PLUGIN.clap out.wav [-r RATE] [-b BLOCK] [-t MS]
  *             [-n NOTE@MS[:VEL]] [-o NOTE@MS] [symbol=value[@MS] ...] [-w MS] [-p PUNCH.wav] [-m MUTES]
+ *             [-l LOOP] [-T BPM[@BEAT]]
  *   -n note-on (velocity 0-127, default 127), -o note-off, symbol=value@MS a parameter change
  *   (default at 0), -t length (default 1500 ms), -w sleep MS (real time) after the first block,
  *   so the plugin's thread renders the kicks (default 0: the first notes are played live), -p the
  *   sample of the punch, given as a project does (state "punch"), then saved, compared and loaded
  *   again after the activation (set punch_wave and punch_level too), -m the elements muted
- *   (Listening.hpp), as the interface sends them with a "!", as a project gives them without.
+ *   (Listening.hpp), as the interface sends them with a "!", as a project gives them without, -l PLAY ("!29":
+ *   note 29 in a loop), -T the tempo of the host (playing from that quarter note if given, or stopped).
  *
  * Copyright (C) 2026 Thumpsten authors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -136,12 +138,14 @@ int main(int argc, char** argv)
     }
     double rate = 48000.0, total = 1500.0, waitMs = 0.0;
     int block = 256;
-    std::string punch, listen;
+    std::string punch, listen, loop;
+    double bpm = 0.0, beat0 = -1.0;
     std::vector<Ev> evs;
     for (int i = 3; i < argc; ++i)
     {
         const std::string a = argv[i];
-        if ((a == "-r" || a == "-b" || a == "-t" || a == "-n" || a == "-o" || a == "-w" || a == "-p" || a == "-m") && i + 1 < argc)
+        if ((a == "-r" || a == "-b" || a == "-t" || a == "-n" || a == "-o" || a == "-w" || a == "-p" || a == "-m"
+             || a == "-l" || a == "-T") && i + 1 < argc)
         {
             const char* const v = argv[++i];
             const char* const at = std::strchr(v, '@');
@@ -150,6 +154,12 @@ int main(int argc, char** argv)
             else if (a == "-t") total = std::atof(v);
             else if (a == "-w") waitMs = std::atof(v);
             else if (a == "-m") listen = v;
+            else if (a == "-l") loop = v;
+            else if (a == "-T")
+            {
+                bpm = std::atof(v);
+                beat0 = at ? std::atof(at + 1) : -1.0;
+            }
             else if (a == "-p")
             {
                 std::vector<uint8_t> d;
@@ -176,7 +186,10 @@ int main(int argc, char** argv)
             continue;
         }
         const size_t eq = a.find('=');
-        const int id = eq == std::string::npos ? -1 : thumpstenFindParam(a.substr(0, eq).c_str());
+        int id = eq == std::string::npos ? -1 : thumpstenFindParam(a.substr(0, eq).c_str());
+        for (int k = kParamCount; k < kParamTotal; ++k)
+            if (eq != std::string::npos && a.substr(0, eq) == kThumpstenParams[k].symbol)
+                id = k;
         if (id < 0)
         {
             std::fprintf(stderr, "unknown argument: %s\n", a.c_str());
@@ -232,10 +245,13 @@ int main(int argc, char** argv)
             return 1;
     }
 
-    if (!listen.empty())
+    for (const int k : { kStateListen, kStateLoop })
     {
-        const char begin[] = "__dpf_state_begin__\0listen", end[] = "\0__dpf_state_end__\0\xfe";
-        if (!loadState(plugin, std::string(begin, sizeof(begin)) + listen + std::string(end, sizeof(end) - 1)))
+        const std::string& value = k == kStateListen ? listen : loop;
+        const char begin[] = "__dpf_state_begin__", end[] = "\0__dpf_state_end__\0\xfe";
+        if (!value.empty()
+            && !loadState(plugin, std::string(begin, sizeof(begin)) + std::string(kStateKeys[k]) + '\0' + value
+                                      + std::string(end, sizeof(end) - 1)))
             return 1;
     }
 
@@ -285,6 +301,15 @@ int main(int argc, char** argv)
         proc.frames_count = n;
         proc.audio_outputs = &ob;
         proc.audio_outputs_count = 1;
+        clap_event_transport transport {};
+        transport.header = { sizeof(transport), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0 };
+        transport.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_TIME_SIGNATURE
+                        | (beat0 >= 0.0 ? CLAP_TRANSPORT_IS_PLAYING : 0);
+        transport.tempo = bpm;
+        transport.tsig_num = transport.tsig_denom = 4;
+        transport.song_pos_beats =
+            static_cast<clap_beattime>(std::llround((beat0 >= 0.0 ? beat0 + s * bpm / (60.0 * rate) : 0.0) * 2147483648.0));
+        proc.transport = bpm > 0.0 ? &transport : nullptr;
         proc.in_events = &in;
         proc.out_events = &out;
         plugin->process(plugin, &proc);

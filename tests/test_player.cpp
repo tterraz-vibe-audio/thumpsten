@@ -24,8 +24,12 @@
  *     sample given or taken away invalidates the cache; elements muted (setMuted): the same.
  * 12. Stereo kick (Width): each channel is the kick of renderKick, to the bit, live then from the
  *     cache; held (Live, Sustain): the same with and without the cache; mono: the same samples on both.
+ * 13. PLAY (KickLoop): one kick per beat at the exact sample, whatever the blocks, without drift; on the
+ *     beats of a host that plays, none missed nor doubled; note-offs 3/4 of a beat later; stopped: the
+ *     key is released; the events stay sorted with those of the host.
  * 10. process() allocates nothing (operator new counted), the worker's kicks installed included.
  */
+#include "KickLoop.hpp"
 #include "KickPlayer.hpp"
 
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"   // operator new counted, malloc/free
@@ -656,6 +660,53 @@ int main()
         KickPlayer::Event on = { 0, KickPlayer::kNoteOn, static_cast<uint8_t>(kNote), 100 };
         pl.process(&on, 1, l.data(), 4800, r.data());
         check(l == r && pl.peak() > 0.1f, "mono kick: the same samples on both channels");
+    }
+
+    // ---- 13. PLAY
+    for (const double bpm : { 150.0, 128.0, 173.3, 400.0 })
+        for (const int block : { 1, 37, 64, 480, 1024, 96000 })
+            for (const double start : { -1.0, 0.0, 0.3 })   // host: stopped, or playing from there (quarter notes)
+            {
+                const double beat = kFs * 60.0 / bpm;
+                const long total = 10 * 48000;
+                KickLoop loop;
+                std::vector<long> on, off;
+                bool sorted = true;
+                for (long s = 0; s < total; s += block)
+                {
+                    const long n = std::min<long>(block, total - s);
+                    double phase = start < 0.0 ? -1.0 : start + s / beat;
+                    phase -= start < 0.0 ? 0.0 : std::floor(phase);
+                    KickPlayer::Event e[80] = { { static_cast<uint32_t>(n / 2), KickPlayer::kNoteOff, 99, 0 } };
+                    const int count = loop.run(kNote, bpm, kFs, static_cast<uint32_t>(n), phase, e, 1, 80);
+                    for (int i = 0; i < count; ++i)
+                    {
+                        sorted = sorted && e[i].frame < n && (i == 0 || e[i - 1].frame <= e[i].frame);
+                        if (e[i].note == kNote)
+                            (e[i].type == KickPlayer::kNoteOn ? on : off).push_back(s + e[i].frame);
+                    }
+                }
+                const double first = start > 0.0 ? (1.0 - start) * beat : 0.0;
+                bool good = on.size() == static_cast<size_t>(std::ceil((total - first) / beat - 1e-6));
+                for (size_t i = 0; i < on.size(); ++i)
+                    good = good && std::fabs(on[i] - (first + i * beat)) <= 1.0;
+                for (size_t i = 0; i < off.size(); ++i)
+                    good = good && std::fabs(off[i] - on[i] - 0.75 * beat) <= 1.0;
+                const std::string what = " at " + std::to_string(bpm) + " BPM, blocks of " + std::to_string(block)
+                                       + ", host " + std::to_string(start);
+                check(good && off.size() + 1 >= on.size(), "PLAY: one kick per beat" + what);
+                check(sorted, "PLAY: events sorted" + what);
+            }
+    {
+        KickLoop loop;
+        KickPlayer::Event e[8];
+        check(loop.run(-1, 150.0, kFs, 64, -1.0, e, 0, 8) == 0, "PLAY stopped: nothing");
+        check(loop.run(kNote, 150.0, kFs, 64, -1.0, e, 0, 8) == 1 && e[0].type == KickPlayer::kNoteOn && e[0].frame == 0,
+              "PLAY started: at once");
+        check(loop.run(kNote + 1, 150.0, kFs, 64, -1.0, e, 0, 8) == 0, "PLAY, new note: from the next beat");
+        check(loop.run(-1, 150.0, kFs, 64, -1.0, e, 0, 8) == 1 && e[0].type == KickPlayer::kNoteOff && e[0].note == kNote,
+              "PLAY stopped: the key is released");
+        check(loop.run(kNote, 150.0, kFs, 64, -1.0, e, 0, 8) == 1 && e[0].frame == 0, "PLAY started again: at once");
     }
 
     std::printf("%d checks, %d failures\n", gChecks, gFailures);

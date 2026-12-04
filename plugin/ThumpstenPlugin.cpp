@@ -9,7 +9,8 @@
  * version 3 of the License, or (at your option) any later version.  See COPYING.
  *
  * Parameters: those of ThumpstenParams.hpp (same order, same symbols), then the output level
- * (output parameter, dBFS, peak with a 250 ms fall).  A thread of the plugin renders the kicks of
+ * (output parameter, dBFS, peak with a 250 ms fall) and those of PLAY (KickLoop.hpp: NOTE in a loop,
+ * at the tempo of the host or of the user; started by the state "loop", never saved).  A thread of the plugin renders the kicks of
  * the notes played (KickPlayer::serviceWorker every 5 ms).  Factory presets set the sound, not
  * the way of playing (Mode, Sustain, Legato, Portamento, Bend kept) and flatten the envelopes.
  * States: those of the interface (A / B set, note of the display), kept for the host only; the
@@ -20,6 +21,7 @@
  */
 
 #include "DistrhoPlugin.hpp"
+#include "KickLoop.hpp"
 #include "KickPlayer.hpp"
 
 #include <chrono>
@@ -71,17 +73,6 @@ protected:
 
     void initParameter(const uint32_t index, Parameter& p) override
     {
-        if (index == kParamLevel)
-        {
-            p.hints = kParameterIsOutput;
-            p.name = "Output level";
-            p.symbol = "level";
-            p.unit = "dB";
-            p.ranges.min = -60.0f;
-            p.ranges.max = 6.0f;
-            p.ranges.def = -60.0f;
-            return;
-        }
         const ThumpstenParamInfo& q = kThumpstenParams[index];
         p.name = q.name;
         p.symbol = q.symbol;
@@ -89,7 +80,7 @@ protected:
         p.ranges.min = q.min;
         p.ranges.max = q.max;
         p.ranges.def = q.def;
-        p.hints = kParameterIsAutomatable;
+        p.hints = thumpstenIsOutputParam(static_cast<int>(index)) ? kParameterIsOutput : kParameterIsAutomatable;
         if (q.integer)
             p.hints |= kParameterIsInteger;
         else if (q.min > 0.0f && q.max / q.min >= 20.0f)
@@ -120,6 +111,8 @@ protected:
         case kParamSustain:
         case kParamLegato:
         case kParamClickStereo:
+        case kParamTempoHost:
+        case kParamLooping:
             p.hints |= kParameterIsBoolean;
             break;
         }
@@ -140,7 +133,8 @@ protected:
         state.defaultValue = "";
         state.label = index == kStateAB ? "A/B comparison" : index == kStateNote ? "Note of the display"
                     : index == kStateEnvelopes ? "Envelopes"
-                    : index == kStatePunch ? "Punch sample" : "Elements muted";
+                    : index == kStatePunch ? "Punch sample"
+                    : index == kStateListen ? "Elements muted" : "Loop";
         state.hints = index == kStateAB || index == kStateNote ? kStateIsOnlyForUI : 0;
     }
 
@@ -154,6 +148,13 @@ protected:
             l.fromString(value + 1);
             fStates[kStateListen] = l.toString().c_str();
             fMuted.store(l.mask(), std::memory_order_relaxed);
+            return;
+        }
+        if (std::strcmp(key, kStateKeys[kStateLoop]) == 0)
+        {
+            if (value[0] == '!')   // from the interface, not from a project
+                fLoopNote.store(value[1] == '\0' ? -1 : std::min(127, std::max(0, std::atoi(value + 1))),
+                                std::memory_order_relaxed);
             return;
         }
         for (int i = 0; i < kStateCount; ++i)
@@ -192,8 +193,14 @@ protected:
 
     float getParameterValue(const uint32_t index) const override
     {
-        if (index == kParamLevel)
-            return fLevelDb;
+        switch (index)
+        {
+        case kParamLevel: return fLevelDb;
+        case kParamTempo: return fTempo;
+        case kParamTempoHost: return fTempoHost ? 1.0f : 0.0f;
+        case kParamHostTempo: return fHostTempo;
+        case kParamLooping: return fLoopNote.load(std::memory_order_relaxed) >= 0 ? 1.0f : 0.0f;
+        }
         return fPlayer.param(static_cast<int>(index));
     }
 
@@ -201,6 +208,10 @@ protected:
     {
         if (index < static_cast<uint32_t>(kParamCount))
             fPlayer.setParam(static_cast<int>(index), value);
+        else if (index == kParamTempo)
+            fTempo = value;
+        else if (index == kParamTempoHost)
+            fTempoHost = value > 0.5f;
     }
 
     void activate() override
@@ -209,6 +220,7 @@ protected:
             return;
         std::lock_guard<std::mutex> lock(fWorkerMutex);   // the worker is not inside the player
         fPlayer.setRate(getSampleRate());
+        fLoop.reset();
         fLevel = 0.0f;
         // nothing plays and the cache is empty: the former samples of the punch can go
         std::lock_guard<std::mutex> next(fEnvMutex);
@@ -267,7 +279,7 @@ protected:
                 continue;
             ++n;
         }
-        fPlayer.process(fEvents, static_cast<int>(n), outputs[0], frames, outputs[1]);
+        fPlayer.process(fEvents, loopEvents(static_cast<int>(n), frames), outputs[0], frames, outputs[1]);
 
         const float fall = std::exp(-static_cast<float>(frames) / (0.25f * static_cast<float>(getSampleRate())));
         fLevel = std::max(fPlayer.peak(), fLevel * fall);
@@ -276,6 +288,24 @@ protected:
 
 private:
     static const uint32_t kMaxEvents = 1024;
+    static const uint32_t kMaxLoopEvents = 64;   // room kept for PLAY
+
+    // the notes of PLAY added to the n events of the block; returns their number
+    int loopEvents(const int n, const uint32_t frames)
+    {
+        const TimePosition& t = getTimePosition();
+        const bool host = t.bbt.valid && t.bbt.beatsPerMinute > 0.0;
+        fHostTempo = host ? static_cast<float>(t.bbt.beatsPerMinute) : 0.0f;
+        const bool follow = host && fTempoHost;
+        double phase = -1.0;
+        if (follow && t.playing && t.bbt.ticksPerBeat > 0.0 && t.bbt.beatType > 0.0f)
+        {
+            phase = (t.bbt.beat - 1 + t.bbt.tick / t.bbt.ticksPerBeat) * 4.0 / t.bbt.beatType;   // quarter notes
+            phase -= std::floor(phase);
+        }
+        return fLoop.run(fLoopNote.load(std::memory_order_relaxed), follow ? t.bbt.beatsPerMinute : fTempo,
+                         getSampleRate(), frames, phase, fEvents, n, kMaxEvents + kMaxLoopEvents);
+    }
 
     static void enumeration(Parameter& p, const char* const* names, const int count)
     {
@@ -340,7 +370,11 @@ private:
     const PunchSample* fPunchNext = nullptr;
     bool fPunchPending = false;
     std::atomic<unsigned> fMuted { 0 };   // Listening::mask: setState -> run
-    KickPlayer::Event fEvents[kMaxEvents];
+    KickPlayer::Event fEvents[kMaxEvents + kMaxLoopEvents];
+    KickLoop fLoop;
+    std::atomic<int> fLoopNote { -1 };    // PLAY: its note, -1 when stopped; setState -> run
+    float fTempo = kThumpstenParams[kParamTempo].def, fHostTempo = 0.0f;
+    bool fTempoHost = true;
     float fLevel = 0.0f, fLevelDb = -60.0f;
 
     std::thread fWorker;

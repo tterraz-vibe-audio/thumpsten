@@ -39,13 +39,13 @@ manuels, README).
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
-  `Instrument|Drum`, sortie stéréo = le même kick sur les deux canaux, sauf kick stéréo, latence déclarée, 67
-  paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie).
+  `Instrument|Drum`, sortie stéréo = le même kick sur les deux canaux, sauf kick stéréo, latence déclarée, 73
+  paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie et réglages de PLAY).
 - `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
   l'utilisateur, dossier `presets/` à côté), repris de Noise Padifier ; `tests/test_prefs.cpp`,
   `tests/test_user_presets.cpp`.
-- `tests/test_player.cpp` : 88 vérifications du lecteur (liste en tête ; aucune allocation dans
+- `tests/test_player.cpp` : 237 vérifications du lecteur (liste en tête ; aucune allocation dans
   `process()`, `operator new` compté).
 - `tools/clap_host.cpp` → `build/clap_host` : hôte CLAP minimal (notes, réglages datés, WAV) ;
   `tools/check_plugin.py` : le greffon Linux joue le kick de `render` (à 1e-6), lancé par
@@ -238,8 +238,8 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   6 SWEEP → 7 STAGE 2 → 8 STAGE 3 (forme en
   sélecteur OFF | SOFT | HARD | FOLD | ASYM, six boutons) → 9 OUTPUT (CLIPPER, niveau de sortie) ; en bas le kick à NOTE (forme d'onde
   min/max remplie, hauteur de l'oscillateur en échelle log, fin de Hold en pointillé, début de la
-  queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, PLAY
-  (envoie la note au greffon tant que le bouton est tenu, `sendNote`), EXPORT WAV (boîte
+  queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, TEMPO et HOST, PLAY
+  (la note en boucle, un kick par temps : § « Pour reprendre »), EXPORT WAV (boîte
   d'enregistrement de DPF ; flottant 32 bits, stéréo si le kick l'est, fréquence de l'hôte, latence retirée ; nom
   proposé « Thumpsten <préréglage> <note>.wav »).
 - Le kick affiché est calculé par l'interface avec le moteur (`renderKick`, mêmes échantillons),
@@ -366,6 +366,22 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   mesuré de chaque kick, arrondi et réduit à une vingtaine de réglages, est devenu un **préréglage d'usine**,
   en fin de liste : **Deep** (kick 1, distance 3,17) et **Crunch** (kick 8, 3,37). Queue juste de D1 à F2.
   Les six autres préréglages sont inchangés. Tests avec les huit : 568 + 79.
+- **Préréglage d'usine HardBass2014** (2026-12-04, demande de l'utilisateur, **après la 1.1.0, non publié**) :
+  kick de « Takin' Off (2014 edit) », médiane de 43 temps de la fin du morceau (mi grave, 400 ms), même recherche
+  que Deep et Crunch sur 0-398 ms. Distance 3,56 à la hauteur du morceau (14 cents sous E1), 3,85 à E1
+  (Crunch 6,56, Deep 6,95) ; 1,4 dB de moins que le morceau ; résonance étroite vers 82 Hz, kick vérifié de C1 à E2.
+  En fin de liste, les huit autres identiques au bit ; tests 726 + 88. Greffons de `bin/` recompilés (numéro 1.1.0 inchangé),
+  installateur non refait. Comparaison : `build/ecoute_kicks/HardBass2014_morceau_puis_thumpsten.wav` (jamais
+  publiée : extrait du morceau). À la prochaine release : nouveau numéro, PDF des manuels à recompiler.
+- **PLAY en boucle, TEMPO** (2026-12-04, demande de l'utilisateur, **après la 1.1.0, non publié**) :
+  PLAY joue NOTE en boucle, un kick par noire, jusqu'au clic suivant (même fenêtre fermée) ; tempo réglable
+  (40-400 BPM, 150 par défaut) ou celui de l'hôte s'il en donne un (HOST, allumé par défaut). Hôte en lecture :
+  kicks sur ses temps ; sinon premier kick immédiat. Touche tenue 3/4 de temps (Sustain entendu tenu puis relâché).
+  Boucle dans le DSP (`plugin/KickLoop.hpp`, état `loop` jamais enregistré) ; paramètres `tempo`, `tempo_host`
+  enregistrés avec le projet, après le niveau de sortie (moteur et préréglages ne les voient pas) ; 73 paramètres.
+  Tests du lecteur 237, `check_plugin.py` (mêmes échantillons que les notes envoyées en MIDI), validateur VST3
+  47/47 Linux et Windows ; clics et boucle non essayés dans un vrai hôte. Greffons de `bin/` recompilés, installateur
+  non refait ; captures et PDF des manuels à refaire à la prochaine release.
 - **Suite** : écoute (stéréo, SUB, MOD, punch WAV ; préréglages d'usine), essai dans un vrai hôte (clics,
   boîtes de fichiers, PLAY et clavier à l'écran par `sendNote`, redimensionnement et repli du clavier,
   automation en Live), programme autonome et installateur sur un vrai Windows. L'utilisateur a essayé les

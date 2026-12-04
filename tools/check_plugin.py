@@ -2,7 +2,8 @@
 """Thumpsten - end-to-end check of the Linux plugin (run by build.sh): the CLAP plugin, loaded by
 build/clap_host, plays the kick of build/render (to 1e-6: -ffast-math in the plugin), in both modes,
 live from the start and from the cache; the same with a punch from a WAV file, given through the
-state of the project; elements muted: heard when the interface asks, ignored in a project.
+state of the project; elements muted: heard when the interface asks, ignored in a project; PLAY: the kicks of the same notes
+sent on the beats, at the tempo of the user or of the host.
 Copyright (C) 2026 Thumpsten authors - SPDX-License-Identifier: GPL-3.0-or-later"""
 import os
 import subprocess
@@ -71,6 +72,20 @@ def main():
             ok = err < 1e-6
             failures += 0 if ok else 1
             print("mutes %s: largest gap to render %.1e %s" % (text, err, "" if ok else "FAIL"))
+        # PLAY: its own tempo, the host stopped, the host playing (from the middle of a beat), HOST off, a project
+        notes = os.path.join(d, "notes.wav")
+        for name, args, first, beat in (("own tempo", ["tempo=120"], 0, 500), ("host stopped", ["-T", "150"], 0, 400),
+                                        ("host playing", ["-T", "120@6.5"], 250, 500),
+                                        ("HOST off", ["-T", "90@6.5", "tempo_host=0", "tempo=120"], 0, 500),
+                                        ("from a project", None, None, 0)):
+            loop = ["-l", "!29", *args] if args is not None else ["-l", "29"]
+            on = [a for t in range(first, 1900, beat) for a in ("-n", "29@%d" % t)] if beat else []
+            for path, a in ((out, loop), (notes, on)):
+                subprocess.run([HOST, PLUGIN, path, "-t", "2000", *a], check=True, stdout=subprocess.DEVNULL)
+            err = np.max(np.abs(read(out) - read(notes)))
+            ok = err < 1e-6
+            failures += 0 if ok else 1
+            print("PLAY, %s: largest gap to the notes %.1e %s" % (name, err, "" if ok else "FAIL"))
     return 1 if failures else 0
 
 

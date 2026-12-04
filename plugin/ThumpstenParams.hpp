@@ -103,8 +103,20 @@ enum ThumpstenParam {
     kParamCount
 };
 
-// the plugin adds one output parameter after them: the output level (dBFS, peak with a fall)
-enum { kParamLevel = kParamCount, kParamTotal };
+// the plugin adds those that are not of the kick: the engine, the player and the presets ignore them
+enum {
+    kParamLevel = kParamCount,   // output: level, dBFS, peak with a fall
+    kParamTempo,                 // BPM, of PLAY (a loop)
+    kParamTempoHost,             // 0/1: the tempo of the host instead, when it gives one
+    kParamHostTempo,             // output: tempo of the host, BPM (0: none)
+    kParamLooping,               // output, 0/1: PLAY is on
+    kParamTotal
+};
+
+static inline bool thumpstenIsOutputParam(const int i)
+{
+    return i == kParamLevel || i == kParamHostTempo || i == kParamLooping;
+}
 
 static const int kStageParamCount = kParamHighCut1 - kParamShape1 + 1;   // 7
 
@@ -112,9 +124,10 @@ static const int kStageParamCount = kParamHighCut1 - kParamShape1 + 1;   // 7
 // set ("slot=<0|1>;env=<envelope>;other=<values>") and the note of the display, PLAY and EXPORT
 // (MIDI number); used by the sound, the envelopes drawn by the user (output volume, wet of the
 // stages: KickEnvelopes::toString, empty: flat) and the sample of the punch (PunchSample.hpp,
-// empty: none); the elements muted or solo (Listening.hpp), not restored with the project
-enum { kStateAB = 0, kStateNote, kStateEnvelopes, kStatePunch, kStateListen, kStateCount };
-static const char* const kStateKeys[kStateCount] = { "ab", "note", "envelopes", "punch", "listen" };
+// empty: none); the elements muted or solo (Listening.hpp), not restored with the project; PLAY
+// ("!<note>": starts, "!": stops), never saved
+enum { kStateAB = 0, kStateNote, kStateEnvelopes, kStatePunch, kStateListen, kStateLoop, kStateCount };
+static const char* const kStateKeys[kStateCount] = { "ab", "note", "envelopes", "punch", "listen", "loop" };
 
 // settings of the sound, part of the presets (factory and user) and of the A / B sets; the
 // others are the way of playing, kept when a preset is loaded
@@ -157,7 +170,7 @@ struct ThumpstenParamInfo {
     bool integer;
 };
 
-static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
+static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "click_level",  "Click level",  "dB", -60.0f,     6.0f,   -12.0f, false },
     { "click_decay",  "Click decay",  "ms",   0.2f,    20.0f,     2.0f, false },
     { "click_tone",   "Click tone",   "Hz", 200.0f, 16000.0f,  4000.0f, false },
@@ -226,6 +239,12 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "width_above",  "Width above",  "Hz", 100.0f,  2000.0f,   300.0f, false },
     { "click_stereo", "Click stereo", "",     0.0f,     1.0f,     0.0f, true  },
     { "sub_wet",      "Sub wet",      "dB", -60.0f,    12.0f,     0.0f, false },
+    // not of the kick
+    { "level",        "Output level", "dB", -60.0f,     6.0f,   -60.0f, false },
+    { "tempo",        "Tempo",        "BPM", 40.0f,   400.0f,   150.0f, false },
+    { "tempo_host",   "Tempo of the host", "", 0.0f,    1.0f,     1.0f, true  },
+    { "host_tempo",   "Host tempo",   "BPM",  0.0f,  1000.0f,     0.0f, false },
+    { "looping",      "Looping",      "",     0.0f,     1.0f,     0.0f, true  },
 };
 
 enum ThumpstenMode { kModeRendered = 0, kModeLive };
@@ -319,6 +338,20 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPeakGain2, -18 }, { kParamPeakQ2, 0.39f },
         { kParamShape3, kShapeAsym }, { kParamDrive3, 11 }, { kParamLowCut3, 65 }, { kParamPeakFreq3, 8300 },
         { kParamPeakGain3, 13 }, { kParamOutput, 3.6f },
+        { -1, 0 } } },
+    // fitted the same way to the kick of a 2014 hardstyle track (E1, 150 BPM): a tok near 700 Hz, then a
+    // fully driven low tail that lasts the whole beat
+    { "HardBass2014", {
+        { kParamClickLevel, 5.9f }, { kParamPitchStart, 1700 }, { kParamPitchTime, 29 },
+        { kParamPitchCurve, 95 }, { kParamAttack, 6.5f }, { kParamHold, 110 }, { kParamDecay, 1100 },
+        { kParamLength, 450 }, { kParamFade, 40 }, { kParamDrive1, 23.2f }, { kParamLowCut1, 94 },
+        { kParamPeakFreq1, 600 }, { kParamPeakGain1, 22.1f }, { kParamPeakQ1, 2.4f },
+        { kParamSweepGain, 14.9f }, { kParamSweepStart, 100 }, { kParamSweepEnd, 82 },
+        { kParamSweepTime, 4.5f }, { kParamSweepQ, 20 }, { kParamDrive2, 0 }, { kParamPeakFreq2, 270 },
+        { kParamPeakGain2, -18.4f }, { kParamPeakQ2, 2.1f }, { kParamShape3, kShapeAsym },
+        { kParamDrive3, 38.6f }, { kParamPeakFreq3, 1800 }, { kParamPeakGain3, -13.4f },
+        { kParamPeakQ3, 0.61f }, { kParamOutput, -3.4f }, { kParamPunchLevel, -9.4f },
+        { kParamPunchStart, 190 },
         { -1, 0 } } },
 };
 

@@ -170,7 +170,10 @@ the other settings are greyed out.
   distortion.
 \item \ctl{NOTE}: the note of the display, of \ctl{PLAY} and of \ctl{EXPORT WAV} (click left or
   right, or the wheel: one semitone). In the music program, the MIDI note played is what counts.
-\item \ctl{PLAY}: plays \ctl{NOTE} while the button is held.
+\item \ctl{TEMPO}: the tempo of \ctl{PLAY}, 40 to 400 BPM (drag, wheel, or right-click to type it). With
+  \ctl{HOST} on, that of the host is used when it gives one.
+\item \ctl{PLAY}: plays \ctl{NOTE} in a loop, one kick per beat, until the next click. While the host plays and
+  \ctl{HOST} is on, the kicks are on its beats.
 \item \ctl{EXPORT WAV}: writes the kick at \ctl{NOTE} to a WAV file (32-bit float, stereo if the kick is, rate of
   the host, latency removed).
 \end{itemize}
@@ -493,8 +496,9 @@ same samples. In Live mode:
 \item \textsf{Clean sub}: an almost pure sine.
 \item \textsf{Deep}: a long, deep tail under a thin layer of saturated mids.
 \item \textsf{Crunch}: a long tail with a thicker, grainier layer of mids.
+\item \textsf{HardBass2014}: a ``tok'' in the mids, then a saturated low tail that lasts the whole beat (150 BPM).
 \end{itemize}
-They are set from known recipes (the last two, from measurements of hardstyle kicks) and not tuned by ear yet: take them as starting points. They make
+They are set from known recipes (the last three, from measurements of hardstyle kicks) and not tuned by ear yet: take them as starting points. They make
 the envelopes flat.
 
 \subsection{Your presets}
