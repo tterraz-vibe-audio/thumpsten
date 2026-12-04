@@ -13,7 +13,7 @@ programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme
 « Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 faite**
 (2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers
 (§ « Étape 3 ») ; **release GitHub `v1.0.0` publiée** (2026-12-02, dépôt passé public ; demande de
-l'utilisateur avant l'écoute et le vrai hôte). Restent les préréglages à l'oreille et l'essai dans
+l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
 un vrai hôte. **Tout changement livré demande un nouveau numéro** (`getVersion`, installateur,
 manuels, README).
 
@@ -301,7 +301,10 @@ changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayag
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
-- **Version 1.1.0 en cours, non publiée** (2026-12-04) : **punch tiré d'un fichier WAV** (K-D2, demande de
+- **Release `v1.1.0` publiée** (2026-12-04, commit `4182508`, même procédure que la 1.0.0 ; fichiers
+  `build/release/1.1.0/`, notes `notes-1.1.0.md`, non suivis ; release `v1.0.0` retirée, étiquette gardée). Tout
+  changement livré demande un nouveau numéro. Contenu ci-dessous.
+- **Punch WAV** (2026-12-04) : **punch tiré d'un fichier WAV** (K-D2, demande de
   l'utilisateur), troisième forme de PUNCH (SINE | TRI | WAV ; `punch_wave` = 2). 0,3 s gardées à partir
   du premier son (-50 dB), mono ou stéréo (`PWAV2`), 48 kHz et 16 bits au plus, crête à LEVEL ; le contenu (pas le chemin) est
   enregistré : état DPF `punch` (< 40 ko), ligne `punch=` des préréglages de l'utilisateur, jeu A/B
