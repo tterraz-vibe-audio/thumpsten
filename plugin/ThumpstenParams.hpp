@@ -85,6 +85,9 @@ enum ThumpstenParam {
     // added after 1.0.0 (at the end: the hosts know the parameters by their rank)
     kParamPunchShift,      // sample of the punch: moved in time against the kick, ms (below 0: earlier, its
                            // start is cut; above 0: later)
+    // sub: the body without distortion below Sub split, the output of the stages above it
+    kParamSubLevel,        // of the clean part, dB against the body sine (minimum = off: no split)
+    kParamSubSplit,        // Hz
     kParamCount
 };
 
@@ -200,6 +203,8 @@ static const ThumpstenParamInfo kThumpstenParams[kParamCount] = {
     { "portamento",   "Portamento",   "ms",   0.0f,  1000.0f,    60.0f, false },
     { "bend",         "Bend",         "st", -24.0f,    24.0f,     0.0f, false },
     { "punch_shift",  "Punch shift",  "ms", -100.0f,  100.0f,    0.0f, false },
+    { "sub_level",    "Sub level",    "dB", -60.0f,     6.0f,   -60.0f, false },
+    { "sub_split",    "Sub split",    "Hz", 30.0f,    600.0f,   120.0f, false },
 };
 
 enum ThumpstenMode { kModeRendered = 0, kModeLive };

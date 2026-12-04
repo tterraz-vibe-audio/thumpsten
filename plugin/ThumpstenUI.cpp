@@ -150,8 +150,9 @@ static const Rect kSecPunch  = { 470, 68, 260, 262 };   // 3 PUNCH
 static const Rect kSecClick  = { 740, 68, 170, 262 };   // 8 CLICK
 static const Rect kSecOut    = { 920, 68, 180, 262 };   // 9 OUTPUT
 static const Rect kSecPlay   = { 1110, 68, 380, 262 };  // PLAY
-static const Rect kSecStage[3] = { { 20, 340, 350, 272 }, { 780, 340, 350, 272 }, { 1140, 340, 350, 272 } };
-static const Rect kSecSweep  = { 380, 340, 390, 272 };  // 5 SWEEP
+static const Rect kSecStage[3] = { { 20, 340, 350, 272 }, { 640, 340, 350, 272 }, { 1000, 340, 350, 272 } };
+static const Rect kSecSweep  = { 380, 340, 250, 272 };  // 5 SWEEP
+static const Rect kSecSub    = { 1360, 340, 130, 272 }; // SUB
 static const Rect kBottom    = { 20, 622, 1470, 206 };
 static const Rect kWave      = { 76, 640, 954, 156 };    // the kick: waveform and pitch
 static const Rect kSpec      = { 1102, 640, 226, 112 };  // spectrum of the tail
@@ -189,6 +190,7 @@ static Rect listenRect(const int element)
 {
     const Rect& r = element == thumpsten::kElementBody ? kSecAmp : element == thumpsten::kElementPunch ? kSecPunch
                   : element == thumpsten::kElementClick ? kSecClick : element == thumpsten::kElementSweep ? kSecSweep
+                  : element == thumpsten::kElementSub ? kSecSub
                   : kSecStage[element == thumpsten::kElementStage1 ? 0 : element == thumpsten::kElementStage2 ? 1 : 2];
     return { r.x + r.w - 50, r.y + 9, 40, 16 };
 }
@@ -316,17 +318,23 @@ static const KnobDef kKnobs[] = {
       "is not bent; a bend left on bends every new tail." },
     // 4 STAGE 1, 6 STAGE 2, 7 STAGE 3
     STAGE_KNOBS(1, 20.0f),
-    STAGE_KNOBS(2, 780.0f),
-    STAGE_KNOBS(3, 1140.0f),
+    STAGE_KNOBS(2, 640.0f),
+    STAGE_KNOBS(3, 1000.0f),
     // 5 SWEEP
-    { kParamSweepGain, 445.0f, kRow2a, 20.0f, "GAIN",
+    { kParamSweepGain, 425.0f, kRow2a, 20.0f, "GAIN",
       "A resonant peak between stage 1 and stage 2, whose frequency falls from START to END: the "
       "screech of raw kicks, distorted by the next stages. 0: off." },
-    { kParamSweepStart, 575.0f, kRow2a, 20.0f, "START", "Frequency of the peak at the start of the kick." },
-    { kParamSweepEnd, 705.0f, kRow2a, 20.0f, "END", "Frequency the peak falls to." },
-    { kParamSweepTime, 510.0f, kRow2b, 20.0f, "TIME",
+    { kParamSweepStart, 505.0f, kRow2a, 20.0f, "START", "Frequency of the peak at the start of the kick." },
+    { kParamSweepEnd, 585.0f, kRow2a, 20.0f, "END", "Frequency the peak falls to." },
+    { kParamSweepTime, 465.0f, kRow2b, 20.0f, "TIME",
       "Time constant of the fall of the peak from START to END." },
-    { kParamSweepQ, 640.0f, kRow2b, 20.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
+    { kParamSweepQ, 545.0f, kRow2b, 20.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
+    // SUB
+    { kParamSubLevel, 1425.0f, kRow2a, 20.0f, "LEVEL",
+      "A clean low end: below SPLIT, the body without any distortion, at this level, instead of what the "
+      "stages make of it (0 dB = the level of the body). Minimum: off." },
+    { kParamSubSplit, 1425.0f, kRow2b, 20.0f, "SPLIT",
+      "Below this frequency, the clean sub; above it, the distorted kick. Keep it above the note (F1: 44 Hz)." },
 };
 
 #undef STAGE_KNOBS
@@ -434,6 +442,7 @@ static const Zone kZones[kNumZones] = {
     { listenRect(thumpsten::kElementBody), "BODY: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementPunch), "PUNCH: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementClick), "CLICK: MUTE, SOLO", kHelpSource },
+    { listenRect(thumpsten::kElementSub), "SUB: MUTE, SOLO", kHelpSource },
     { listenRect(thumpsten::kElementStage1), "STAGE 1: BYPASS", kHelpBypass },
     { listenRect(thumpsten::kElementSweep), "SWEEP: BYPASS", kHelpBypass },
     { listenRect(thumpsten::kElementStage2), "STAGE 2: BYPASS", kHelpBypass },
@@ -584,6 +593,9 @@ protected:
         {
             fDemoPresetDone = true;
             applyPreset(THUMPSTEN_UI_DEMO_PRESET);
+# ifdef THUMPSTEN_UI_DEMO_SUB
+            setOnce(kParamSubLevel, THUMPSTEN_UI_DEMO_SUB);   // screenshots: level of the sub, dB
+# endif
 # ifdef THUMPSTEN_UI_DEMO_PUNCH
             setOnce(kParamPunchLevel, THUMPSTEN_UI_DEMO_PUNCH);   // screenshots: the punch on (dB)
 # endif
@@ -1971,7 +1983,7 @@ private:
         const float v = fValues[p];
         switch (p)
         {
-        case kParamClickLevel: case kParamPunchLevel: return v <= kThumpstenParams[p].min + 1e-3f;
+        case kParamClickLevel: case kParamPunchLevel: case kParamSubLevel: return v <= kThumpstenParams[p].min + 1e-3f;
         case kParamPunchTone: return v >= kThumpstenParams[p].max - 1e-3f;
         case kParamPunchDecay: return punchIsSample() && v >= kThumpstenParams[p].max - 1e-3f;
         case kParamLowCut1: case kParamLowCut2: case kParamLowCut3:
@@ -2051,6 +2063,8 @@ private:
             return thumpsten::kElementPunch;
         if (p >= kParamClickLevel && p <= kParamClickTone)
             return thumpsten::kElementClick;
+        if (p == kParamSubLevel)
+            return thumpsten::kElementSub;
         if (p >= kParamSweepGain && p <= kParamSweepQ)
             return thumpsten::kElementSweep;
         static const int stages[3] = { thumpsten::kElementStage1, thumpsten::kElementStage2, thumpsten::kElementStage3 };
@@ -2064,7 +2078,10 @@ private:
     bool knobActive(const int k) const
     {
         const int p = kKnobs[k].param;
-        if (fListen.removed(elementOf(p)))
+        // the body also makes the sub
+        const bool sub = elementOf(p) == thumpsten::kElementBody && !isOff(kParamSubLevel)
+                      && !fListen.removed(thumpsten::kElementSub);
+        if (fListen.removed(elementOf(p)) && !sub)
             return false;
         const bool live = liveMode();
         const bool sustain = live && fValues[kParamSustain] > 0.5f;
@@ -2089,6 +2106,7 @@ private:
         case kParamPunchDecay:
         case kParamPunchShift:
         case kParamPunchTone: return !isOff(kParamPunchLevel);
+        case kParamSubSplit: return !isOff(kParamSubLevel);
         case kParamSweepStart:
         case kParamSweepEnd:
         case kParamSweepTime:
@@ -2260,7 +2278,7 @@ private:
         fillPaint(radialGradient(kW * 0.5f, h + 80, 40, 600, fT->bgGlow, transparent(fT->bgGlow)));
         fill();
 
-        const Rect* const top[6] = { &kSecPitch, &kSecAmp, &kSecPunch, &kSecClick, &kSecOut, &kSecPlay };
+        const Rect* const top[7] = { &kSecPitch, &kSecAmp, &kSecPunch, &kSecClick, &kSecOut, &kSecPlay, &kSecSub };
         for (const Rect* r : top)
             panel(*r);
         const Rect* const chain[4] = { &kSecStage[0], &kSecSweep, &kSecStage[1], &kSecStage[2] };
@@ -2602,6 +2620,10 @@ private:
         }
         label(kSecSweep.x + kSecSweep.w * 0.5f, 392, 10, isOff(kParamSweepGain) ? fT->faint : fT->gold,
               ALIGN_CENTER | ALIGN_MIDDLE, b, 0.3f);
+        sectionTitle(kSecSub, "+", "SUB", "", thumpsten::kElementSub);
+        label(kSecSub.x + kSecSub.w * 0.5f, 392, 10, isOff(kParamSubLevel) ? fT->faint : fT->gold,
+              ALIGN_CENTER | ALIGN_MIDDLE, "clean low end", 0.3f);
+        drawKnobs(kParamSubLevel, kParamSubSplit);
     }
 
     void drawKnob(const int i)
@@ -3077,7 +3099,7 @@ private:
     // the sources heard, for the name of the file, when one is left out: " punch", " body click"...
     std::string heardSources() const
     {
-        static const char* const names[thumpsten::kSourceCount] = { " body", " punch", " click" };
+        static const char* const names[thumpsten::kSourceCount] = { " body", " punch", " click", " sub" };
         std::string s;
         bool all = true;
         for (int e = 0; e < thumpsten::kSourceCount; ++e)

@@ -13,7 +13,7 @@
  * repeatable).  Events before the start of the live tail apply at its start.  -e: envelopes,
  * "out=u:g:t u:g:t ...|stage1=..." (UserEnvelope.hpp, KickEnvelopes; one argument, quoted; a bare
  * "u:g:t ..." is the output volume).  -w: the punch from a WAV file (sets punch_wave; give
- * punch_level too).  -m: elements muted (Listening::toString, e.g. 0200000: the punch alone).
+ * punch_level too).  -m: elements muted (Listening::toString, e.g. 02000000: the punch alone).
  * Latency removed.
  * PRESET: name or number (default: Default); NOTE: MIDI note (default 29, F1 = 43.65 Hz);
  * RATE: Hz (default 48000); FACTOR: oversampling forced (default: the engine's choice).

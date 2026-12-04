@@ -23,6 +23,7 @@ and a noise **click**.
 - **Sweep**: a resonant peak falling from **Start** to **End** between stages 1 and 2, the screech
   of raw kicks.
 - **Click**: a short band-passed noise burst added after the stages.
+- **Sub**: below **Split**, the body without distortion, for a clean low end under a hard drive.
 - **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
 - **Mute, solo, bypass** of each part of the kick, to listen to it or export it alone.
 - **Rendered** mode: each kick computed once and replayed (almost no CPU; the kicks of the last 16

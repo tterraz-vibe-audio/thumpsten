@@ -176,7 +176,7 @@ the other settings are greyed out.
 \end{itemize}
 
 \subsection{Mute, solo, bypass}
-\ctl{M} and \ctl{S} in the titles of \ctl{AMP} (the body), \ctl{PUNCH} and \ctl{CLICK} mute a part of the
+\ctl{M} and \ctl{S} in the titles of \ctl{AMP} (the body), \ctl{PUNCH}, \ctl{CLICK} and \ctl{SUB} mute a part of the
 kick or leave it alone; \ctl{BYP} bypasses \ctl{SWEEP} or a stage, its settings kept. It is a way to
 listen, heard from the next kick: the display and \ctl{EXPORT WAV} follow it (each part can be exported
 alone), but neither the presets nor the project keep it. \ctl{ALL ON}, in the header, brings the whole
@@ -346,6 +346,20 @@ Knob & Range & Default & Role \\ \midrule
 Between stages~1 and~2, a resonant peak whose frequency falls from \ctl{START} to \ctl{END}:
 distorted by the next stages, it gives the screech of raw kicks.
 
+\subsection{SUB: a clean low end}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Knob & Range & Default & Role \\ \midrule
+\ctl{LEVEL} & $-60$ -- $+6$\dB & off & level of the clean low end (0\dB = that of the body); minimum: off \\
+\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & where the two are split \\ \bottomrule
+\end{tabularx}
+
+\medskip
+Below \ctl{SPLIT}, you hear the body as it is, a sine without distortion; above it, the output of the
+stages. So you can distort hard and keep a clean, steady low end. Set \ctl{SPLIT} above the note played
+(F1: 44\,Hz). The low end adds to the distortion: if the clipper works too much, turn \ctl{OUTPUT} down.
+
 \subsection{8 CLICK: the click}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
@@ -497,7 +511,8 @@ envelopes included, not the way of playing: \ctl{RENDERED | LIVE}, \ctl{SUSTAIN}
 \end{center}
 
 The punch can also enter stage 2 (\ctl{S2}), stage 3 (\ctl{S3}) or just before the clipper
-(\ctl{CLIP}), not drawn.
+(\ctl{CLIP}), not drawn. \ctl{SUB} replaces, after stage 3, the distorted low end by that of the
+oscillator (Linkwitz-Riley crossover, 24\dB/octave: both sides are in phase).
 
 Everything is computed at an internal rate of at least 352.8\,kHz (8 times that of the host at
 44.1 and 48\,kHz, 4 times at 88.2 and 96\,kHz, twice at 176.4 and 192\,kHz), then brought back to

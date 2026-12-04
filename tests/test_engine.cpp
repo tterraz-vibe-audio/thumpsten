@@ -1457,10 +1457,10 @@ int main()
         Listening l;
         check(l.mask() == 0 && !l.any() && l.toString().empty(), "listening: the whole kick");
         l.toggle(kElementPunch, Listening::kSolo);
-        check(l.mask() == ((1u << kElementBody) | (1u << kElementClick)), "solo: the others silent");
+        check(l.mask() == ((1u << kElementBody) | (1u << kElementClick) | (1u << kElementSub)), "solo: the others silent");
         l.toggle(kElementClick, Listening::kSolo);
         l.toggle(kElementStage2, Listening::kMuted);
-        check(l.mask() == ((1u << kElementBody) | (1u << kElementStage2)), "two solos and a bypass");
+        check(l.mask() == ((1u << kElementBody) | (1u << kElementSub) | (1u << kElementStage2)), "two solos and a bypass");
         Listening back;
         back.fromString(l.toString());
         check(back.mask() == l.mask() && back.any(), "listening read back");
@@ -1552,6 +1552,57 @@ int main()
         check(_mm_getcsr() == before, "FPU mode restored");
     }
 #endif
+
+    // 24. sub
+    {
+        defaults(p);
+        p[kParamClipper] = 0.0f;
+        p[kParamHold] = 500.0f; p[kParamLength] = 600.0f; p[kParamClickLevel] = kThumpstenParams[kParamClickLevel].min;
+        auto tone = [&](const std::vector<float>& x, const double hz) {   // dB, 200-500 ms, Hann
+            std::complex<double> s = 0.0;
+            for (long i = 9600; i < 24000; ++i)
+                s += static_cast<double>(x[i]) * (0.5 - 0.5 * std::cos(2.0 * M_PI * (i - 9600) / 14400.0))
+                   * std::polar(1.0, -2.0 * M_PI * hz * i / 48000.0);
+            return 20.0 * std::log10(std::abs(s) / 3600.0 + 1e-12);
+        };
+        std::vector<float> off, on, muted;
+        // stages off, 0 dB: the two sides add up to the body, at every note
+        p[kParamShape1] = p[kParamShape2] = p[kParamShape3] = kShapeOff;
+        p[kParamOutLowCut] = 10.0f;
+        for (const double note : { 24.0, 29.0, 36.0, 43.0, 48.0 })
+        {
+            p[kParamSubLevel] = kThumpstenParams[kParamSubLevel].min;
+            renderKick(p, midiToHz(note), 48000, off, true);
+            p[kParamSubLevel] = 0.0f;
+            renderKick(p, midiToHz(note), 48000, on, true);
+            const double gap = tone(on, midiToHz(note)) - tone(off, midiToHz(note));
+            check(std::fabs(gap) < 0.1, fmt("sub, stages off, note %g: %g dB off", note, gap));
+        }
+        // distorted: below the split the clean sine alone, at its level (the rest, muted: > 25 dB down),
+        // whatever the preset
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+        {
+            thumpstenApplyPreset(pr, p);
+            p[kParamClipper] = 0.0f;
+            p[kParamHold] = 500.0f; p[kParamLength] = 600.0f; p[kParamOutput] = 0.0f;
+            p[kParamSubLevel] = -3.0f;
+            renderKick(p, f1, 48000, on, true);
+            renderKick(p, f1, 48000, muted, true, 0, nullptr, nullptr, 1u << kElementSub);
+            const double level = tone(on, f1), rest = tone(muted, f1);
+            check(std::fabs(level + 3.0) < 1.5 && rest < -20.0, fmt("sub, preset %g: %g dB, the rest %g dB", pr, level, rest));
+            // head + live tail == rendered, to the bit
+            std::vector<float> a;
+            renderKick(p, f1, 48000, a, false);
+            RenderedKick k;
+            renderKickAndTail(p, f1, 48000, k);
+            std::vector<float> b(k.samples.begin(), k.samples.begin() + k.tailStart);
+            b.resize(k.samples.size());
+            KickVoice v = k.tail;
+            v.release();
+            v.process(b.data() + k.tailStart, static_cast<long>(b.size()) - k.tailStart);
+            check(a == b, fmt("sub, preset %g: rendered == head + tail (bit)", pr));
+        }
+    }
 
     std::printf("%d checks, %d failures\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

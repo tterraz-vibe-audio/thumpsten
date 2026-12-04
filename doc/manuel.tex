@@ -181,7 +181,7 @@ boutons sans effet avec les autres réglages sont grisés.
 \end{itemize}
 
 \subsection{Couper ou isoler une partie}
-\ctl{M} et \ctl{S}, dans les titres d'\ctl{AMP} (le corps), de \ctl{PUNCH} et de \ctl{CLICK}, coupent une
+\ctl{M} et \ctl{S}, dans les titres d'\ctl{AMP} (le corps), de \ctl{PUNCH}, de \ctl{CLICK} et de \ctl{SUB}, coupent une
 partie du kick ou la laissent seule ; \ctl{BYP} contourne \ctl{SWEEP} ou un étage en gardant ses réglages.
 C'est une façon d'écouter, entendue à partir du kick suivant : l'affichage et \ctl{EXPORT WAV} la suivent
 (chaque partie s'exporte seule), mais ni les préréglages ni le projet ne la gardent. \ctl{ALL ON}, dans
@@ -356,6 +356,21 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 Entre les étages~1 et~2, une cloche résonante dont la fréquence tombe de \ctl{START} à
 \ctl{END} : distordue par les étages suivants, elle donne le « cri » des kicks raw.
 
+\subsection{SUB : un grave propre}
+
+\noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{LEVEL} & $-60$ -- $+6$\dB & off & niveau du grave propre (0\dB = celui du corps) ; minimum : coupé \\
+\ctl{SPLIT} & 30 -- 600\,Hz & 120\,Hz & fréquence de séparation \\ \bottomrule
+\end{tabularx}
+
+\medskip
+Au-dessous de \ctl{SPLIT}, on entend le corps tel quel, une sinusoïde sans distorsion ; au-dessus, la
+sortie des étages. On peut donc saturer fort en gardant un grave net et stable. Réglez \ctl{SPLIT}
+au-dessus de la note jouée (fa~1 : 44\,Hz). Le grave s'ajoute à la distorsion : si l'écrêteur travaille
+trop, baissez \ctl{OUTPUT}.
+
 \subsection{8 CLICK : le clic}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
@@ -508,7 +523,8 @@ préréglage. Un préréglage garde le son, enveloppes comprises, pas la façon 
 \end{center}
 
 Le punch peut aussi entrer dans l'étage 2 (\ctl{S2}), l'étage 3 (\ctl{S3}) ou juste avant l'écrêteur
-(\ctl{CLIP}), non dessinés.
+(\ctl{CLIP}), non dessinés. \ctl{SUB} remplace, après l'étage 3, le grave distordu par celui de
+l'oscillateur (séparation de Linkwitz-Riley, 24\dB/octave : les deux côtés sont en phase).
 
 Tout est calculé à une fréquence interne d'au moins 352,8\,kHz (8 fois celle de l'hôte à 44,1 et
 48\,kHz, 4 fois à 88,2 et 96\,kHz, 2 fois à 176,4 et 192\,kHz), puis ramené à la fréquence de

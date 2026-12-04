@@ -62,8 +62,8 @@ def main():
         # elements muted: "!" (the interface) is followed, a project is not
         whole, body = os.path.join(d, "whole.wav"), os.path.join(d, "body.wav")
         subprocess.run([RENDER, whole], check=True, stdout=subprocess.DEVNULL)
-        subprocess.run([RENDER, "-m", "2000000", body], check=True, stdout=subprocess.DEVNULL)
-        for text, ref in (("!2000000", body), ("2000000", whole)):
+        subprocess.run([RENDER, "-m", "20000000", body], check=True, stdout=subprocess.DEVNULL)
+        for text, ref in (("!20000000", body), ("20000000", whole)):
             r = read(ref)
             subprocess.run([HOST, PLUGIN, out, "-t", "700", "-m", text, "-n", "29@20"], check=True, stdout=subprocess.DEVNULL)
             seg = read(out)[960 + LATENCY:960 + LATENCY + len(r)]

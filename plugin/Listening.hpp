@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Thumpsten authors
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Sources (body, punch, click): on, muted or solo; once one is solo, those that are not are silent.
+ * Sources (body, punch, click, sub): on, muted or solo; once one is solo, those that are not are silent.
  * Treatments (the stages, the sweep): on or bypassed.
  * Sent by the interface to the plugin as the state "listen", "!" + toString(); the plugin gives it
  * back without the "!" (to an interface opened later), and ignores a text without it: a project
@@ -18,7 +18,7 @@
 namespace thumpsten {
 
 enum KickElement {
-    kElementBody = 0, kElementPunch, kElementClick, kSourceCount,
+    kElementBody = 0, kElementPunch, kElementClick, kElementSub, kSourceCount,
     kElementStage1 = kSourceCount, kElementSweep, kElementStage2, kElementStage3, kElementCount
 };
 

@@ -47,6 +47,9 @@
  *   stage 1: shaper(Drive * x), then low cut, peak, high cut (RBJ biquads); Off: bypassed
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
+ *   sub, if Sub level is above its minimum: the output of stage 3 above Sub split + Sub level * the body
+ *     (the oscillator and its envelope, before stage 1) below it: Linkwitz-Riley crossover, 24 dB/octave,
+ *     both sides in phase (muted: the low side stays removed from the stages)
  *   + click (t): white noise * exp(-t / Click decay), band-passed at Click tone (Q 0.7), low-passed
  *     at min(18 kHz, 0.4 x host rate) (4th order), scaled so that its peak is Click level
  *   out low cut (2nd order high-pass), Output gain, Clipper: soft (linear to -3 dBFS, tanh
@@ -478,6 +481,7 @@ public:
 
         setupClick();
         setupPunch();
+        setupSub();
         fOutHp = Biquad();
         fOutHp.highPass(fP[kParamOutLowCut], M_SQRT1_2, fFi);
         fGain = dbToGain(fP[kParamOutput]);
@@ -746,6 +750,28 @@ private:
         fClickE = 1.0;
     }
 
+    void setupSub()
+    {
+        fSubOn = fP[kParamSubLevel] > kThumpstenParams[kParamSubLevel].min + 1e-3f;
+        if (!fSubOn)
+            return;
+        fSubGain = (fMuted & (1u << kElementSub)) ? 0.0 : dbToGain(fP[kParamSubLevel]);
+        for (int k = 0; k < 2; ++k)   // two Butterworth filters of order 2 on each side
+        {
+            fSubLow[k] = Biquad();
+            fSubLow[k].lowPass(fP[kParamSubSplit], M_SQRT1_2, fFi);
+            fSubHigh[k] = Biquad();
+            fSubHigh[k].highPass(fP[kParamSubSplit], M_SQRT1_2, fFi);
+        }
+    }
+
+    // the stages above the split, the body below (not inlined: the kicks without sub keep their rounding)
+    THUMPSTEN_NOINLINE double splitSub(const double stages, const double body)
+    {
+        return fSubHigh[1].process(fSubHigh[0].process(stages))
+             + fSubGain * fSubLow[1].process(fSubLow[0].process(body));
+    }
+
     void setupPunch()
     {
         fPunchOn = fP[kParamPunchLevel] > kThumpstenParams[kParamPunchLevel].min + 1e-3f;
@@ -932,6 +958,7 @@ private:
         if (fPhase >= 2.0 * M_PI)
             fPhase -= 2.0 * M_PI;
         fF += fDf;
+        const double body = x;
         if (fNoBody)
             x = 0.0;
 
@@ -960,6 +987,8 @@ private:
         if (punchNow && fPunchRoute == kPunchStage3)
             x += punch;
         x = stage(2, x, ex);
+        if (fSubOn)
+            x = splitSub(x, body);
 
         if (fClickOn && fI < fClickLen)
             x += fClickGain * clickSample();
@@ -1025,6 +1054,10 @@ private:
     double fClickKeyTau = -1, fClickKeyTone = -1, fClickKeyFi = -1, fClickKeyLp = -1;
     Biquad fClickBp, fClickLp1, fClickLp2;
     uint64_t fRng = 0;
+
+    bool fSubOn = false;
+    double fSubGain = 0;
+    Biquad fSubLow[2], fSubHigh[2];
 
     bool fPunchOn = false, fPunchTri = false;
     int fPunchRoute = kPunchPre;
