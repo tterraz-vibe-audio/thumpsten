@@ -409,6 +409,8 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   leurs bornes ne changent plus ; un paramètre nouveau va en fin de liste.
 - **Sortie : Clipper seul** (décision du 2026-12-02, K-D11) : maximiseur de Brimstone et compresseur
   écartés, à ne plus proposer (mesure : à sonie égale, le maximiseur distord plus que monter OUTPUT).
+- **Distorsions** (décision du 2026-12-05, K-D14) : bit crusher, courbe de transfert dessinée et affichage des
+  courbes de distorsion écartés, à ne plus proposer (l'affichage demanderait aussi celui des filtres).
 - **Enveloppes faites** (2026-12-02 : volume de la sortie, dry/wet des trois étages) : vues sous
   Wine (captures), pas maniées à la souris (glisser, double-clic, clic droit, sélecteur à essayer
   dans un vrai hôte) ; à écouter. Proposés sans décision : enveloppes calculées tous les
