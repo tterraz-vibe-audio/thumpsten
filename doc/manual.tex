@@ -52,7 +52,7 @@
 
 Thumpsten is an instrument that makes \textbf{kicks}, especially those of hardstyle and its
 neighbours (rawstyle, hardcore, gabber). Each MIDI note plays a kick tuned to that note: a sine
-whose pitch falls very fast from a high frequency down to the note, under a volume envelope, then
+(or another wave) whose pitch falls very fast from a high frequency down to the note, under a volume envelope, then
 distorted by \textbf{three stages} of saturation with filters in between. On top of it come a
 \textbf{punch} (a second oscillator with a fast fall, independent of the note), a \textbf{swept
 resonant peak} (the screech of raw kicks) and a noise \textbf{click}.
@@ -192,7 +192,7 @@ the kick, and the parts exported one by one do not add up exactly to it.
 \item mouse wheel: a small step;
 \item double-click or \textsf{Ctrl}+click: default value;
 \item right-click: type a value (\textsf{Enter} to confirm, \textsf{Escape} to cancel);
-\item selectors (shapes, \ctl{SINE | TRI}, \ctl{S1 | S2}, \ctl{RENDERED | LIVE}): click the
+\item selectors (shapes, \ctl{OSC | WAV}, \ctl{S1 | S2}, \ctl{RENDERED | LIVE}): click the
   box wanted.
 \end{itemize}
 
@@ -201,11 +201,12 @@ the kick, and the parts exported one by one do not add up exactly to it.
 
 The tables give the ranges and the defaults. ``off'': the value that switches the function off.
 
-\subsection{1 BODY: the pitch fall}
+\subsection{1 BODY: the wave and the pitch fall}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
+\ctl{WAVE} & sine -- square & sine & wave: sine, triangle, saw, square, and in between \\
 \ctl{TUNE} & $\pm 24$ semitones & 0 & tuning of the tail against the MIDI note \\
 \ctl{START} & 100\,Hz -- 10\,kHz & 2.5\,kHz & pitch at the start of the kick \\
 \ctl{TIME} & 1 -- 200\,ms & 20\,ms & time constant of the fall \\
@@ -217,6 +218,13 @@ The fall from \ctl{START} to the note makes the attack: fast (short \ctl{TIME}),
 ``tok''; slow, a laser-like ``zap''. \ctl{CURVE} chooses between a fall exponential in hertz
 (0\,\%: it drops fast, then lingers above the note) and a fall exponential in octaves (100\,\%: an
 even glide to the ear), figure~\ref{fig:pitch}.
+
+\ctl{WAVE} goes from the sine to the triangle, then to the saw and the square; between two waves, a
+mix of the two neighbours (``tri>saw 40\,\%'': 60\,\% triangle, 40\,\% saw). A richer wave gives the
+stages more to work on: with little \ctl{DRIVE}, it is heard as it is (an 808/909 kick on the
+triangle, a bass on the saw); with a lot, everything ends up nearly square. The saw, asymmetric,
+brings even harmonics that the \ctl{ASYM} stage brings out. The \ctl{DRY} of SUB stays a sine,
+whatever the wave.
 
 \begin{figure}[htbp]
 \centering
@@ -255,7 +263,8 @@ of the travel. \ctl{LENGTH} ends the kick whatever happens; in hardstyle, about 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{SINE | TRI | WAV} & & SINE & sine, slightly brighter triangle, or a sound file \\
+\ctl{OSC | WAV} & & OSC & its oscillator or a sound file \\
+\ctl{SINE | TRI | SAW | SQR} & & SINE & wave of the oscillator (OSC only) \\
 \ctl{S1 | S2 | S3 | OUT | CLIP} & & S1 & where the punch enters the chain \\
 \ctl{LEVEL} & $-60$ -- $+6$\dB & off & level at the start; minimum: off \\
 \ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & pitch at the start \\
@@ -268,7 +277,9 @@ Knob & Range & Default & Role \\ \midrule
 \medskip
 The punch gives an attack that does not depend on the note: its pitch falls from \ctl{START} to
 \ctl{END} whatever note is played, without \ctl{TUNE}, glide, legato or bend. It is off by
-default and in every factory preset (figure~\ref{fig:punch}). The selector chooses where it enters:
+default and in every factory preset (figure~\ref{fig:punch}). Its oscillator is a sine, a slightly
+brighter triangle, a saw (bright, all harmonics) or a square (hollow and bright). The selector
+\ctl{S1}\dots\ctl{CLIP} chooses where it enters:
 \begin{itemize}
 \item \ctl{S1}: into stage~1 with the body, it melts into its saturation (a saturated ``tok''); its
   level is counted against the body (0\dB = the level of the sine of the body);
@@ -279,7 +290,8 @@ default and in every factory preset (figure~\ref{fig:punch}). The selector choos
 \end{itemize}
 
 \paragraph{WAV.} The punch is the start of a sound file (a ``tok'', or a whole kick whose attack
-you want) instead of the oscillator. Click \ctl{WAV} to choose the file; its waveform takes the place
+you want) instead of the oscillator. Click \ctl{WAV} to choose the file (\ctl{OSC} goes back to the
+oscillator, the file stays loaded); its waveform takes the place
 of \ctl{START} and \ctl{END}, and a click on it loads another one. The first 0.3\,s are kept, from the
 first sound on, in stereo if the file is, with their peak at \ctl{LEVEL}; they are saved in the project and in your
 presets: the file itself is no longer needed. \ctl{DECAY} shortens the sample (at its maximum, it
@@ -496,9 +508,8 @@ same samples. In Live mode:
 \item \textsf{Clean sub}: an almost pure sine.
 \item \textsf{Deep}: a long, deep tail under a thin layer of saturated mids.
 \item \textsf{Crunch}: a long tail with a thicker, grainier layer of mids.
-\item \textsf{HardBass2014}: a ``tok'' in the mids, then a saturated low tail that lasts the whole beat (150 BPM).
 \end{itemize}
-They are set from known recipes (the last three, from measurements of hardstyle kicks) and not tuned by ear yet: take them as starting points. They make
+They are set from known recipes (the last two, from measurements of hardstyle kicks) and not tuned by ear yet: take them as starting points. They make
 the envelopes flat.
 
 \subsection{Your presets}
@@ -555,7 +566,7 @@ tail clipped at $+30$\dB). Latency: 57 samples at 44.1 and 48\,kHz (1.2\,ms), 55
 192\,kHz; it is reported to the music program, which compensates it.
 
 \subsection{Oscillator}
-A sine whose frequency, for a note of frequency $f_n$ (with \ctl{TUNE}), at time $t$, is
+A sine, or the wave of \ctl{WAVE}, whose frequency, for a note of frequency $f_n$ (with \ctl{TUNE}), at time $t$, is
 \[
 g = e^{-t/\tau},\qquad
 f(t) = \exp\Bigl((1-c)\,\ln\bigl(f_n + (f_0 - f_n)\,g\bigr) + c\,\bigl(\ln f_n + g\,\ln\tfrac{f_0}{f_n}\bigr)\Bigr),
@@ -563,9 +574,13 @@ f(t) = \exp\Bigl((1-c)\,\ln\bigl(f_n + (f_0 - f_n)\,g\bigr) + c\,\bigl(\ln f_n +
 with $f_0$ = \ctl{START}, $\tau$ = \ctl{TIME}, $c$ = \ctl{CURVE}. Glide, legato and bend shift
 $f_n$ in the tail. The amplitude follows the envelope: raised-cosine rise during \ctl{ATTACK},
 full level during \ctl{HOLD}, then $10^{-3\,t'/\text{DECAY}}$.
+The waves start from zero upwards, their fundamental in phase with the sine (amplitudes $8/\pi^2$,
+$2/\pi$, $4/\pi$), peak 1; between two waves, a linear crossfade. The jumps of the saw and the square
+are band-limited (polyBLEP): less than $-90$\dB of energy away from the harmonics at 700\,Hz. The
+\ctl{DRY} of SUB takes the sine.
 
 \subsection{Punch}
-A sine or a triangle (starting from zero upwards, like the sine) of frequency
+A sine, a triangle, a saw or a square (those of \ctl{WAVE}) of frequency
 $f_e\,(f_s/f_e)^{e^{-t/\tau_p}}$ ($f_s$ = \ctl{START}, $f_e$ = \ctl{END}, $\tau_p$ = \ctl{TIME}),
 of level \ctl{LEVEL} at the start, then $-60$\dB at \ctl{DECAY}, through a second-order Butterworth
 low-pass at \ctl{TONE}, stopped at $-120$\dB. It follows real time: the sustain does not hold it.

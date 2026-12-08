@@ -23,7 +23,8 @@
  *
  * Chain, at the internal rate; t = real time, te = time of the envelope (t, except that te stops
  * while a sustain holds the tail: live mode, Sustain on, key down, past Attack + Hold):
- *   oscillator: sine, frequency falling from Pitch start to the note
+ *   oscillator: sine, or Wave (waveSample: triangle, saw, square, band-limited by polyBLEP but the triangle;
+ *     between two nodes, a crossfade), frequency falling from Pitch start to the note
  *       g = exp(-t / Pitch time),  fe = note * 2^((Tune + legato + glide) / 12)
  *       f = exp((1 - c) ln(fe + (start - fe) g) + c ln(fe (start / fe)^g)),  c = Pitch curve
  *     legato: semitones from the first note to the one of setNote(), reached linearly in
@@ -34,8 +35,8 @@
  *     amplitude (te): raised cosine over Attack, 1 during Hold (and the sustain; Attack + Hold
  *     ends at the latest where the fade-out of Length starts, holdSamples), then
  *     exponential, -60 dB after Decay
- *   punch (t), if Punch level is above its minimum: sine or triangle (naive: its harmonics above
- *     fi / 2 fold back, < -60 dB in the band kept for a 10 kHz triangle), its frequency
+ *   punch (t), if Punch level is above its minimum: Punch source oscillator, Punch wave (waveSample; the
+ *     triangle naive: its harmonics above fi / 2 fold back, < -60 dB in the band kept for a 10 kHz triangle), its frequency
  *     Punch end * (Punch start / Punch end)^exp(-t / Punch time) (capped at 0.45 fi), times
  *     Punch level * exp(-60 dB at Punch decay), low-passed at Punch tone (Q 0.707, off at its
  *     maximum), ended at -120 dB (2 Punch decay); real time t: Sustain does not hold it.
@@ -52,7 +53,7 @@
  *   stereo: two voices (setChannel) when stereo() says so, with another click noise on the right
  *     (Click stereo), their channel of a stereo punch, and Width, just before the clipper (widen)
  *   sub, unless Sub dry is off and Sub wet at 0 dB: the output of stage 3 above Sub split; below it, Sub wet *
- *     that output + Sub dry * the body (the oscillator and its envelope, before stage 1): Linkwitz-Riley
+ *     that output + Sub dry * the body (a sine and its envelope, whatever Wave, before stage 1): Linkwitz-Riley
  *     crossover, 24 dB/octave, both sides in phase (muted: without the body)
  *   + click (t), or at one of the other points of the punch (Click route): white noise * exp(-t / Click decay), band-passed at Click tone (Q 0.7), low-passed
  *     at min(18 kHz, 0.4 x host rate) (4th order), scaled so that its peak is Click level
@@ -367,6 +368,49 @@ private:
 
 // parameters followed by a playing voice (KickVoice::setLiveParams); namespace scope: DPF builds
 // in C++11, where a static constexpr array member would need a definition outside the class
+// waves of the oscillators (ThumpstenWave) at phase u in [0, 1), all from 0 upwards with the fundamental of a sine
+// (saw: up to +1 at u = 1/2, then from -1; square: +1, then -1); dt: frequency / rate, the step of u per sample
+// polyBLEP: residual of a band-limited step of height 2 at u = 0 (subtracted from a falling edge, added to a rising one)
+static inline double polyBlep(const double u, const double dt)
+{
+    if (u < dt)
+    {
+        const double x = u / dt;
+        return x + x - x * x - 1.0;
+    }
+    if (u > 1.0 - dt)
+    {
+        const double x = (u - 1.0) / dt;
+        return x * x + x + x + 1.0;
+    }
+    return 0.0;
+}
+
+static inline double waveSample(const int wave, const double u, const double dt)
+{
+    switch (wave)
+    {
+    case kWaveTriangle:   // naive: its harmonics fall 12 dB/octave (< -60 dB folded back, as the punch)
+        return u < 0.25 ? 4.0 * u : u < 0.75 ? 2.0 - 4.0 * u : 4.0 * u - 4.0;
+    case kWaveSaw:
+    {
+        double v = u + 0.5;
+        if (v >= 1.0)
+            v -= 1.0;
+        return 2.0 * v - 1.0 - polyBlep(v, dt);
+    }
+    case kWaveSquare:
+    {
+        double v = u + 0.5;
+        if (v >= 1.0)
+            v -= 1.0;
+        return (u < 0.5 ? 1.0 : -1.0) + polyBlep(u, dt) - polyBlep(v, dt);
+    }
+    default:
+        return std::sin(2.0 * M_PI * u);
+    }
+}
+
 static const int kLiveParams[] = {
     kParamDrive1, kParamLowCut1, kParamPeakFreq1, kParamPeakGain1, kParamPeakQ1, kParamHighCut1,
     kParamDrive2, kParamLowCut2, kParamPeakFreq2, kParamPeakGain2, kParamPeakQ2, kParamHighCut2,
@@ -509,6 +553,12 @@ public:
         fGlideStart = fGlideSt != 0.0 ? tailStartSamples(fP, noteHz, fs, factor) * static_cast<long>(factor) : 0;
 
         fI = 0; fTe = 0; fPhase = 0.0; fDecay = 1.0;
+        {
+            const double w = std::min(3.0, std::max(0.0, static_cast<double>(fP[kParamWave])));
+            fWaveOn = w > 1e-4;   // a sine: as before, kicks identical to the bit
+            fWaveA = std::min(2, static_cast<int>(w));
+            fWaveMix = w - fWaveA;
+        }
         fBendTarget = fBendCur = 0.0;
         fBendMul = 1.0;
         fBendK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
@@ -547,7 +597,7 @@ public:
             return !(muted & (1u << element)) && p[level] > kThumpstenParams[level].min + 1e-3f;
         };
         return p[kParamWidth] > 1e-3f || (p[kParamClickStereo] > 0.5f && heard(kElementClick, kParamClickLevel))
-            || (punch != nullptr && punch->stereo() && std::lround(p[kParamPunchWave]) == kPunchSampleWave
+            || (punch != nullptr && punch->stereo() && std::lround(p[kParamPunchSource]) == kPunchSample
                 && heard(kElementPunch, kParamPunchLevel));
     }
     void setBend(const double semitones) { fBendTarget = semitones; }
@@ -865,7 +915,7 @@ private:
         if (fPunchSample != nullptr)
             fPunchSample = fPunchSample->channel(fChannel);
         fPunchOn = fP[kParamPunchLevel] > kThumpstenParams[kParamPunchLevel].min + 1e-3f;
-        fPunchWav = std::lround(fP[kParamPunchWave]) == kPunchSampleWave;
+        fPunchWav = std::lround(fP[kParamPunchSource]) == kPunchSample;
         if (fPunchWav && fPunchSample == nullptr)
             fPunchOn = false;
         if (!fPunchOn)
@@ -876,7 +926,7 @@ private:
         fPunchDg = std::exp(-1.0 / (fP[kParamPunchTime] * 1e-3 * fFi));
         fPunchEnd = fP[kParamPunchEnd];
         fPunchRatio = std::log(fP[kParamPunchStart] / fPunchEnd);
-        fPunchTri = std::lround(fP[kParamPunchWave]) == kPunchTriangle;
+        fPunchWave = static_cast<int>(std::lround(fP[kParamPunchWave]));
         fPunchRoute = static_cast<int>(std::lround(fP[kParamPunchRoute]));
         fPunchAmp = dbToGain(fP[kParamPunchLevel]);
         fPunchE = 1.0; fPunchG = 1.0; fPunchPhase = 0.0;
@@ -920,15 +970,8 @@ private:
         }
         const double f = std::min(fMax, fPunchEnd * std::exp(fPunchRatio * fPunchG));
         fPunchG *= fPunchDg;
-        double w;
-        if (fPunchTri)
-        {
-            // from 0 upwards, like the sine: phase u in [0, 1)
-            const double u = fPunchPhase * (0.5 / M_PI);
-            w = u < 0.25 ? 4.0 * u : u < 0.75 ? 2.0 - 4.0 * u : 4.0 * u - 4.0;
-        }
-        else
-            w = std::sin(fPunchPhase);
+        const double w = fPunchWave == kWaveSine ? std::sin(fPunchPhase)
+                       : waveSample(fPunchWave, fPunchPhase * (0.5 / M_PI), f / fFi);
         fPunchPhase += 2.0 * M_PI * f / fFi;
         if (fPunchPhase >= 2.0 * M_PI)
             fPunchPhase -= 2.0 * M_PI;
@@ -1044,11 +1087,19 @@ private:
         }
 
         double x = a * std::sin(fPhase);
+        const double body = x;   // the sub takes the sine, whatever the wave
+        if (fWaveOn)
+        {
+            const double u = fPhase * (0.5 / M_PI), dt = fF / fFi;
+            double w = waveSample(fWaveA, u, dt);
+            if (fWaveMix > 0.0)
+                w += fWaveMix * (waveSample(fWaveA + 1, u, dt) - w);
+            x = a * w;
+        }
         fPhase += 2.0 * M_PI * fF / fFi;
         if (fPhase >= 2.0 * M_PI)
             fPhase -= 2.0 * M_PI;
         fF += fDf;
-        const double body = x;
         if (fNoBody)
             x = 0.0;
 
@@ -1166,7 +1217,8 @@ private:
     double fSubDry = 0, fSubWet = 0;
     Biquad fSubLow[2], fSubHigh[2];
 
-    bool fPunchOn = false, fPunchTri = false;
+    bool fPunchOn = false;
+    int fPunchWave = kWaveSine;
     int fPunchRoute = kIntoStage1;
     long fPunchLen = 0;
     double fPunchDe = 0, fPunchDg = 0, fPunchEnd = 0, fPunchRatio = 0, fPunchAmp = 0;
@@ -1186,6 +1238,9 @@ private:
 
     long fI = 0, fTe = 0, fTailOut = 0;
     double fPhase = 0, fDecay = 1, fF = 0, fDf = 0, fFNext = 0;
+    bool fWaveOn = false;   // Wave above 0: waveSample() instead of the sine
+    int fWaveA = 0;         // Wave between the nodes fWaveA and fWaveA + 1,
+    double fWaveMix = 0;    //   fWaveMix of the way
     double fBendTarget = 0, fBendCur = 0, fBendMul = 1, fBendK = 0;
     bool fGate = false, fActive = false;
 };

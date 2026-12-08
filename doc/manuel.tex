@@ -52,7 +52,7 @@
 
 Thumpsten est un instrument qui fabrique des \textbf{kicks}, en particulier ceux du hardstyle et
 de ses voisins (rawstyle, hardcore, gabber). Chaque note MIDI joue un kick accordé sur cette note :
-une sinusoïde dont la hauteur tombe très vite d'une fréquence aiguë jusqu'à la note, sous une
+une sinusoïde (ou une autre forme d'onde) dont la hauteur tombe très vite d'une fréquence aiguë jusqu'à la note, sous une
 enveloppe de volume, puis distordue par \textbf{trois étages} de saturation séparés par des
 filtres. S'y ajoutent un \textbf{punch} (second oscillateur à chute rapide, indépendant de la note),
 une \textbf{cloche résonante balayée} (le « cri » des kicks raw) et un \textbf{clic} de bruit.
@@ -198,7 +198,7 @@ sonne pas comme dans le kick, et les parties exportées une à une ne redonnent 
 \item double-clic ou \textsf{Ctrl}+clic : valeur par défaut ;
 \item clic droit : saisie d'une valeur au clavier (\textsf{Entrée} pour valider,
   \textsf{Échap} pour annuler) ;
-\item sélecteurs (formes, \ctl{SINE | TRI}, \ctl{S1 | S2}, \ctl{RENDERED | LIVE}) : un clic sur
+\item sélecteurs (formes, \ctl{OSC | WAV}, \ctl{S1 | S2}, \ctl{RENDERED | LIVE}) : un clic sur
   la case voulue.
 \end{itemize}
 
@@ -208,11 +208,12 @@ sonne pas comme dans le kick, et les parties exportées une à une ne redonnent 
 Les tableaux donnent les plages et les valeurs par défaut. « off » : la valeur qui coupe la
 fonction.
 
-\subsection{1 BODY : la chute de hauteur}
+\subsection{1 BODY : la forme d'onde et la chute de hauteur}
 
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
+\ctl{WAVE} & sine -- square & sine & forme d'onde : sinus, triangle, dent de scie, carré, et entre les deux \\
 \ctl{TUNE} & $\pm 24$ demi-tons & 0 & accord de la queue par rapport à la note MIDI \\
 \ctl{START} & 100\,Hz -- 10\,kHz & 2,5\,kHz & hauteur au départ du kick \\
 \ctl{TIME} & 1 -- 200\,ms & 20\,ms & constante de temps de la chute \\
@@ -224,6 +225,13 @@ La chute de \ctl{START} à la note fait l'attaque : rapide (\ctl{TIME} court), u
 lente, un « zap » de laser. \ctl{CURVE} choisit entre une chute exponentielle en hertz (0\,\% :
 elle tombe vite puis traîne au-dessus de la note) et une chute exponentielle en octaves (100\,\% :
 une glissade régulière à l'oreille), figure~\ref{fig:pitch}.
+
+\ctl{WAVE} passe du sinus au triangle, puis à la dent de scie et au carré ; entre deux formes, un
+mélange des deux voisines (« tri>saw 40\,\% » : 60\,\% de triangle, 40\,\% de dent de scie). Une forme
+plus riche donne plus de matière aux étages : avec peu de \ctl{DRIVE}, elle s'entend telle quelle (un
+kick 808/909 au triangle, une basse à la dent de scie) ; avec beaucoup, tout finit presque carré.
+La dent de scie, dissymétrique, apporte des harmoniques paires que l'étage \ctl{ASYM} accentue. Le
+\ctl{DRY} de SUB reste une sinusoïde, quelle que soit la forme.
 
 \begin{figure}[htbp]
 \centering
@@ -263,7 +271,8 @@ hardstyle, environ un temps.
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{SINE | TRI | WAV} & & SINE & sinus, triangle un peu plus brillant, ou fichier son \\
+\ctl{OSC | WAV} & & OSC & son oscillateur ou un fichier son \\
+\ctl{SINE | TRI | SAW | SQR} & & SINE & forme de l'oscillateur (OSC seulement) \\
 \ctl{S1 | S2 | S3 | OUT | CLIP} & & S1 & endroit où le punch entre dans la chaîne \\
 \ctl{LEVEL} & $-60$ -- $+6$\dB & off & niveau au départ ; minimum : coupé \\
 \ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & hauteur au départ \\
@@ -276,8 +285,9 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \medskip
 Le punch donne une attaque qui ne dépend pas de la note : sa hauteur tombe de \ctl{START} à
 \ctl{END} quelle que soit la note jouée, sans \ctl{TUNE}, ni glide, ni legato, ni bend. Il est
-coupé par défaut et dans tous les préréglages d'usine (figure~\ref{fig:punch}). Le sélecteur choisit où
-il entre :
+coupé par défaut et dans tous les préréglages d'usine (figure~\ref{fig:punch}). Son oscillateur est un
+sinus, un triangle un peu plus brillant, une dent de scie (brillante, toutes les harmoniques) ou un
+carré (creux et brillant). Le sélecteur \ctl{S1}\dots\ctl{CLIP} choisit où il entre :
 \begin{itemize}
 \item \ctl{S1} : dans l'étage~1 avec le corps, il se fond dans sa saturation (un « tok » saturé) ; son
   niveau se compte par rapport au corps (0\dB = le niveau de la sinusoïde du corps) ;
@@ -288,8 +298,8 @@ il entre :
 \end{itemize}
 
 \paragraph{WAV.} Le punch est le début d'un fichier son (un « tok », ou un kick entier dont on veut
-l'attaque) à la place de l'oscillateur. Cliquez sur \ctl{WAV} pour choisir le fichier ; sa forme
-d'onde prend la place de \ctl{START} et \ctl{END}, un clic dessus en charge un autre. Les 0,3 premières
+l'attaque) à la place de l'oscillateur. Cliquez sur \ctl{WAV} pour choisir le fichier (\ctl{OSC} revient à
+l'oscillateur, le fichier reste chargé) ; sa forme d'onde prend la place de \ctl{START} et \ctl{END}, un clic dessus en charge un autre. Les 0,3 premières
 secondes sont gardées, à partir du premier son, en stéréo si le fichier l'est, leur crête à \ctl{LEVEL} ; elles sont
 enregistrées dans le projet et dans vos préréglages : le fichier lui-même n'est plus nécessaire.
 \ctl{DECAY} raccourcit l'échantillon (au maximum, il est joué tel quel), \ctl{TONE} l'adoucit ;
@@ -507,9 +517,8 @@ s'additionnent.
 \item \textsf{Clean sub} : une sinusoïde presque pure.
 \item \textsf{Deep} : une queue longue et profonde sous une fine couche de médiums saturés.
 \item \textsf{Crunch} : une queue longue, à la couche de médiums plus épaisse et plus granuleuse.
-\item \textsf{HardBass2014} : un « tok » dans les médiums, puis une queue grave saturée qui tient tout le temps (150 BPM).
 \end{itemize}
-Ils sont posés d'après des recettes connues (les trois derniers, d'après des mesures de kicks hardstyle) et ne sont pas encore réglés à l'oreille : prenez-les
+Ils sont posés d'après des recettes connues (les deux derniers, d'après des mesures de kicks hardstyle) et ne sont pas encore réglés à l'oreille : prenez-les
 comme points de départ. Ils remettent les enveloppes à plat.
 
 \subsection{Vos préréglages}
@@ -567,7 +576,7 @@ queue écrêtée à $+30$\dB). Latence : 57 échantillons à 44,1 et 48\,kHz (1,
 47 à 192\,kHz ; elle est déclarée au logiciel de musique, qui la compense.
 
 \subsection{Oscillateur}
-Une sinusoïde dont la fréquence, pour une note de fréquence $f_n$ (avec \ctl{TUNE}), au temps
+Une sinusoïde, ou la forme de \ctl{WAVE}, dont la fréquence, pour une note de fréquence $f_n$ (avec \ctl{TUNE}), au temps
 $t$, vaut
 \[
 g = e^{-t/\tau},\qquad
@@ -576,9 +585,13 @@ f(t) = \exp\Bigl((1-c)\,\ln\bigl(f_n + (f_0 - f_n)\,g\bigr) + c\,\bigl(\ln f_n +
 avec $f_0$ = \ctl{START}, $\tau$ = \ctl{TIME}, $c$ = \ctl{CURVE}. Glide, legato et bend décalent
 $f_n$ dans la queue. L'amplitude suit l'enveloppe : montée en cosinus surélevé pendant
 \ctl{ATTACK}, plein niveau pendant \ctl{HOLD}, puis $10^{-3\,t'/\text{DECAY}}$.
+Les formes partent de zéro en montant, leur fondamentale en phase avec le sinus (amplitudes
+$8/\pi^2$, $2/\pi$, $4/\pi$), crête à 1 ; entre deux formes, un fondu linéaire. Les sauts de la dent
+de scie et du carré sont limités en bande (polyBLEP) : moins de $-90$\dB d'énergie hors des
+harmoniques à 700\,Hz. Le \ctl{DRY} de SUB prend la sinusoïde.
 
 \subsection{Punch}
-Sinus ou triangle (qui part de zéro en montant, comme le sinus) de fréquence
+Sinus, triangle, dent de scie ou carré (comme ceux de \ctl{WAVE}) de fréquence
 $f_e\,(f_s/f_e)^{e^{-t/\tau_p}}$ ($f_s$ = \ctl{START}, $f_e$ = \ctl{END}, $\tau_p$ = \ctl{TIME}),
 de niveau \ctl{LEVEL} au départ puis $-60$\dB à \ctl{DECAY}, passé dans un passe-bas de Butterworth
 d'ordre 2 à \ctl{TONE}, arrêté à $-120$\dB. Il suit le temps réel : le sustain ne le tient pas.

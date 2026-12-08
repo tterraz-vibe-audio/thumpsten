@@ -12,7 +12,7 @@
  * parameter followed by the tail (drives, filters of the stages, out_low_cut, output;
  * repeatable).  Events before the start of the live tail apply at its start.  -e: envelopes,
  * "out=u:g:t u:g:t ...|stage1=..." (UserEnvelope.hpp, KickEnvelopes; one argument, quoted; a bare
- * "u:g:t ..." is the output volume).  -w: the punch from a WAV file (sets punch_wave; give
+ * "u:g:t ..." is the output volume).  -w: the punch from a WAV file (sets punch_source; give
  * punch_level too).  -m: elements muted (Listening::toString, e.g. 02000000: the punch alone).
  * Latency removed.
  * PRESET: name or number (default: Default); NOTE: MIDI note (default 29, F1 = 43.65 Hz);
@@ -182,7 +182,7 @@ int main(int argc, char** argv)
                     std::fprintf(stderr, "%s: %s\n", v, error.c_str());
                     return 1;
                 }
-                overrides.push_back({ kParamPunchWave, static_cast<float>(kPunchSampleWave) });
+                overrides.push_back({ kParamPunchSource, static_cast<float>(kPunchSample) });
             }
             else if (a == "-b" || a == "-g")
             {

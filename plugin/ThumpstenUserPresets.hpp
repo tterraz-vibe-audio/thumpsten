@@ -235,6 +235,7 @@ static inline bool load(const std::string& name, float values[kParamCount],
         *envelope = thumpsten::KickEnvelopes();
     if (punch != nullptr)
         punch->clear();
+    bool sourceRead = false;
     std::vector<char> buffer(131072);   // the sample of the punch: up to about 80 000 characters
     char* const line = buffer.data();
     while (std::fgets(line, static_cast<int>(buffer.size()), f) != nullptr)
@@ -265,10 +266,19 @@ static inline bool load(const std::string& name, float values[kParamCount],
             float v = 0.0f;
             in >> v;
             if (!in.fail() && (in.eof() || in.peek() == std::char_traits<char>::eof()) && std::isfinite(v))
+            {
                 values[i] = std::fmin(std::fmax(v, kThumpstenParams[i].min), kThumpstenParams[i].max);
+                sourceRead = sourceRead || i == kParamPunchSource;
+            }
         }
     }
     std::fclose(f);
+    // written before 1.2.0 (no punch_source): punch_wave 2 was the sample
+    if (!sourceRead && std::lround(values[kParamPunchWave]) == 2)
+    {
+        values[kParamPunchSource] = static_cast<float>(kPunchSample);
+        values[kParamPunchWave] = static_cast<float>(kWaveSine);
+    }
     return true;
 }
 

@@ -561,7 +561,7 @@ int main()
     {
         thumpstenDefaults(p);
         p[kParamPunchLevel] = -3.0f;
-        p[kParamPunchWave] = kPunchSampleWave;
+        p[kParamPunchSource] = kPunchSample;
         const PunchSamplePtr s = PunchSample::decode("PWAV1 8000 /38AgP9/AID/fwCA/38AgP9/AID/fwCA x.wav");
         check(s != nullptr, "sample decoded");
         std::vector<float> with, without;

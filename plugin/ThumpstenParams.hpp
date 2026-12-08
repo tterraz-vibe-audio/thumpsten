@@ -16,7 +16,9 @@ enum ThumpstenParam {
     kParamClickLevel = 0,  // peak level of the click, dBFS (minimum = off)
     kParamClickDecay,      // decay time constant of the click, ms
     kParamClickTone,       // centre of its band-pass, Hz
-    // pitch of the oscillator (a sine): start -> note (MIDI note + Tune)
+    // the oscillator: its wave, its pitch falling from start to the note (MIDI note + Tune)
+    kParamWave,            // 0 sine, 1 triangle, 2 saw, 3 square, continuous: a crossfade of the two neighbours
+                           //   (all start at 0 upwards, fundamental in phase; saw and square band-limited)
     kParamTune,            // offset of the tail from the MIDI note, semitones
     kParamPitchStart,      // frequency at t = 0, Hz
     kParamPitchTime,       // time constant of the fall to the note, ms
@@ -57,8 +59,9 @@ enum ThumpstenParam {
                            //   decay is long against its period): before stage 1, against the body
                            //   sine (peak = 0 dB); after stage 3, dBFS (before Output, like the click);
                            //   before stages 2 and 3, against the output of the stage before
-    kParamPunchWave,       // 0 sine, 1 triangle, 2 sample (a WAV file: PunchSample.hpp; start, end and
+    kParamPunchSource,     // 0 its oscillator, 1 a sample (a WAV file: PunchSample.hpp; wave, start, end and
                            //   time without effect; no sample loaded: no punch)
+    kParamPunchWave,       // of the oscillator: 0 sine, 1 triangle, 2 saw, 3 square (ThumpstenWave)
     kParamPunchRoute,      // where it is added (ThumpstenRoute)
     kParamPunchStart,      // frequency at t = 0, Hz
     kParamPunchEnd,        // frequency it falls to, Hz
@@ -136,7 +139,9 @@ static inline bool thumpstenIsPresetParam(const int i)
         && i != kParamPortamento && i != kParamBend;
 }
 
-enum ThumpstenPunchWave { kPunchSine = 0, kPunchTriangle, kPunchSampleWave, kPunchWaveCount };
+// waves of the oscillators (the body: the nodes of its Wave; the punch: its Punch wave)
+enum ThumpstenWave { kWaveSine = 0, kWaveTriangle, kWaveSaw, kWaveSquare, kWaveCount };
+enum ThumpstenPunchSource { kPunchOscillator = 0, kPunchSample, kPunchSourceCount };
 // point where the punch or the click enters the chain; not in its order: 0 and 1 are those of 1.0.0
 enum ThumpstenRoute
 {
@@ -148,7 +153,8 @@ enum ThumpstenRoute
     kRouteCount
 };
 
-static const char* const kPunchWaveNames[kPunchWaveCount] = { "Sine", "Triangle", "Sample" };
+static const char* const kWaveNames[kWaveCount] = { "Sine", "Triangle", "Saw", "Square" };
+static const char* const kPunchSourceNames[kPunchSourceCount] = { "Oscillator", "Sample" };
 static const char* const kRouteNames[kRouteCount] = { "Stage 1", "Output", "Stage 2", "Stage 3", "Clipper" };
 
 static const char* const kModTargetNames[3] = { "Stage 1", "Stage 2", "Stage 3" };
@@ -173,6 +179,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "click_level",  "Click level",  "dB", -60.0f,     6.0f,   -12.0f, false },
     { "click_decay",  "Click decay",  "ms",   0.2f,    20.0f,     2.0f, false },
     { "click_tone",   "Click tone",   "Hz", 200.0f, 16000.0f,  4000.0f, false },
+    { "wave",         "Wave",         "",     0.0f,     3.0f,     0.0f, false },
     { "tune",         "Tune",         "st", -24.0f,    24.0f,     0.0f, false },
     { "pitch_start",  "Pitch start",  "Hz", 100.0f, 10000.0f,  2500.0f, false },
     { "pitch_time",   "Pitch time",   "ms",   1.0f,   200.0f,    20.0f, false },
@@ -212,7 +219,8 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "output",       "Output",       "dB", -24.0f,    12.0f,     0.0f, false },
     { "clipper",      "Clipper",      "",     0.0f,     2.0f,     1.0f, true  },
     { "punch_level",  "Punch level",  "dB", -60.0f,     6.0f,   -60.0f, false },
-    { "punch_wave",   "Punch wave",   "",     0.0f,     2.0f,     0.0f, true  },
+    { "punch_source", "Punch source", "",     0.0f,     1.0f,     0.0f, true  },
+    { "punch_wave",   "Punch wave",   "",     0.0f,     3.0f,     0.0f, true  },
     { "punch_route",  "Punch route",  "",     0.0f,     4.0f,     0.0f, true  },
     { "punch_start",  "Punch start",  "Hz",  50.0f, 10000.0f,  2000.0f, false },
     { "punch_end",    "Punch end",    "Hz",  20.0f,  2000.0f,   150.0f, false },
@@ -336,20 +344,6 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPeakGain2, -18 }, { kParamPeakQ2, 0.39f },
         { kParamShape3, kShapeAsym }, { kParamDrive3, 11 }, { kParamLowCut3, 65 }, { kParamPeakFreq3, 8300 },
         { kParamPeakGain3, 13 }, { kParamOutput, 3.6f },
-        { -1, 0 } } },
-    // fitted the same way to the kick of a 2014 hardstyle track (E1, 150 BPM): a tok near 700 Hz, then a
-    // fully driven low tail that lasts the whole beat
-    { "HardBass2014", {
-        { kParamClickLevel, 5.9f }, { kParamPitchStart, 1700 }, { kParamPitchTime, 29 },
-        { kParamPitchCurve, 95 }, { kParamAttack, 6.5f }, { kParamHold, 110 }, { kParamDecay, 1100 },
-        { kParamLength, 450 }, { kParamFade, 40 }, { kParamDrive1, 23.2f }, { kParamLowCut1, 94 },
-        { kParamPeakFreq1, 600 }, { kParamPeakGain1, 22.1f }, { kParamPeakQ1, 2.4f },
-        { kParamSweepGain, 14.9f }, { kParamSweepStart, 100 }, { kParamSweepEnd, 82 },
-        { kParamSweepTime, 4.5f }, { kParamSweepQ, 20 }, { kParamDrive2, 0 }, { kParamPeakFreq2, 270 },
-        { kParamPeakGain2, -18.4f }, { kParamPeakQ2, 2.1f }, { kParamShape3, kShapeAsym },
-        { kParamDrive3, 38.6f }, { kParamPeakFreq3, 1800 }, { kParamPeakGain3, -13.4f },
-        { kParamPeakQ3, 0.61f }, { kParamOutput, -3.4f }, { kParamPunchLevel, -9.4f },
-        { kParamPunchStart, 190 },
         { -1, 0 } } },
 };
 

@@ -95,8 +95,11 @@ protected:
         case kParamMode:
             enumeration(p, kModeNames, 2);
             break;
+        case kParamPunchSource:
+            enumeration(p, kPunchSourceNames, kPunchSourceCount);
+            break;
         case kParamPunchWave:
-            enumeration(p, kPunchWaveNames, kPunchWaveCount);
+            enumeration(p, kWaveNames, kWaveCount);
             break;
         case kParamPunchRoute:
         case kParamClickRoute:

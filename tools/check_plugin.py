@@ -51,7 +51,7 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         r = read(os.path.join(d, "punch.wav"))
         out = os.path.join(d, "host.wav")
-        subprocess.run([HOST, PLUGIN, out, "-t", "1400", "-p", ref, "punch_wave=2", "punch_level=-3", "punch_decay=200",
+        subprocess.run([HOST, PLUGIN, out, "-t", "1400", "-p", ref, "punch_source=1", "punch_level=-3", "punch_decay=200",
                         "-n", "29@20", "-w", "100", "-n", "29@700"], check=True, stdout=subprocess.DEVNULL)
         h = read(out)
         for name, at in (("live", 960), ("cache", 33600)):

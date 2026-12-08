@@ -10,7 +10,7 @@
  *   (default at 0), -t length (default 1500 ms), -w sleep MS (real time) after the first block,
  *   so the plugin's thread renders the kicks (default 0: the first notes are played live), -p the
  *   sample of the punch, given as a project does (state "punch"), then saved, compared and loaded
- *   again after the activation (set punch_wave and punch_level too), -m the elements muted
+ *   again after the activation (set punch_source and punch_level too), -m the elements muted
  *   (Listening.hpp), as the interface sends them with a "!", as a project gives them without, -l PLAY ("!29":
  *   note 29 in a loop), -T the tempo of the host (playing from that quarter note if given, or stopped).
  *

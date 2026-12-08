@@ -73,7 +73,7 @@ Une voix calculée échantillon par échantillon à F fois la fréquence de l'h�
 par des demi-bandes FIR causaux (Kaiser β = 10, 31, 63 et 191 coefficients) : **latence 57
 échantillons à 44,1 et 48 kHz** (1,2 ms), 55 à 96 kHz, 47 à 192 kHz.
 
-Chaîne : sinus dont la hauteur tombe de Pitch start à la note (+ Tune), courbe réglable entre une
+Chaîne : sinus (ou Wave : triangle, dent de scie, carré, mélange de deux voisines ; ajout du 2026-12-08) dont la hauteur tombe de Pitch start à la note (+ Tune), courbe réglable entre une
 chute exponentielle en Hz et en octaves (Pitch curve) ; amplitude
 Attack (cosinus), Hold, Decay (exponentielle, -60 dB) ; **trois étages de distorsion** (Off, Soft
 tanh, Hard, Fold sinusoïdal, Asym tanh biaisé ; Drive ; puis coupe-bas, cloche, coupe-haut) ; entre
@@ -229,24 +229,14 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   serveur JACK, le programme s'ouvre par ALSA ; jeu réel non essayé (pas de son écouté, pas de
   clavier MIDI).
 
-## Version mobile (`web/`)
-- Demande de l'utilisateur du 2026-12-04. `web/build.sh` → `bin/web/thumpsten.html` : **une seule page** (160 Ko) pour le
-  navigateur d'un téléphone (Android, iPhone), d'une tablette ou d'un ordinateur. Le moteur et le lecteur du greffon
-  compilés en WebAssembly (`engine.cpp` ; wasi-sdk pris dans `build/wasi` la première fois) et une interface tactile
-  propre (`page.html`, `style.css`, `app.js`) ; l'interface du greffon (1510 × 840) serait illisible sur un téléphone.
-- Mêmes kicks que le greffon (`web/check.mjs`, lancé par `build.sh`) ; 5 % d'un cœur de cette machine en jeu. Un réglage
-  ajouté au moteur doit être mis dans `SECTIONS` d'`app.js` (`check.mjs` le signale).
-- Son dans un fil à part (AudioWorklet) ; page en `http://` ou fil refusé : son fait par la page (latence plus grande).
-- Absents de la version mobile : enveloppes dessinées, punch tiré d'un WAV, mute/solo/bypass, A/B, MIDI, échange des préréglages
-  avec le greffon (les siens sont gardés dans le navigateur).
-- Vérifié dans Firefox sans affichage (360 à 844 px, toucher simulé ; `web/browser_test.py`, ni son ni fenêtre) ; **non essayé** :
-  vrai téléphone, Chrome, Safari. Proposés sans décision : application Android (APK : la même page emballée ; outils Android à
-  installer, licence à accepter), page publique (GitHub Pages).
+## Version mobile
+- Page web (moteur en WebAssembly, interface tactile), faite le 2026-12-04 (session 93) : **abandonnée** le
+  2026-12-08 (décision de l'utilisateur), code retiré (`web/` reste dans l'historique git, commit `f47a1ea`).
 
 ## Interface (étape 2b-2)
 - 1510 × 840 logiques (1240 avant le PUNCH), redimensionnable (proportions gardées). Sections
-  numérotées : en haut les sources, 1 BODY (hauteur et enveloppe du corps), 2 PUNCH (sélecteurs SINE | TRI et
-  S1 | S2 | S3 | OUT | CLIP, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 3 CLICK,
+  numérotées : en haut les sources, 1 BODY (WAVE, hauteur et enveloppe du corps), 2 PUNCH (sélecteurs OSC | WAV et
+  S1 | S2 | S3 | OUT | CLIP, puis SINE | TRI | SAW | SQR en OSC, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 3 CLICK,
   4 SUB, puis MOD et PLAY (MODE RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE
   TIME, PORTAMENTO, BEND : la façon de jouer, hors préréglages) ; au milieu la chaîne 5 STAGE 1 →
   6 SWEEP → 7 STAGE 2 → 8 STAGE 3 (forme en
@@ -386,7 +376,23 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   (Crunch 6,56, Deep 6,95) ; 1,4 dB de moins que le morceau ; résonance étroite vers 82 Hz, kick vérifié de C1 à E2.
   En fin de liste, les huit autres identiques au bit ; tests 726 + 88. Greffons de `bin/` recompilés (numéro 1.1.0 inchangé),
   installateur non refait. Comparaison : `build/ecoute_kicks/HardBass2014_morceau_puis_thumpsten.wav` (jamais
-  publiée : extrait du morceau). À la prochaine release : nouveau numéro, PDF des manuels à recompiler.
+  publiée : extrait du morceau).
+  **Retiré des préréglages d'usine le 2026-12-08** (demande de l'utilisateur) : gardé comme préréglage de l'utilisateur
+  (`~/.config/thumpsten/presets/HardBass2014.preset`, écrit par `ThumpstenUserPresets::save` depuis les réglages d'usine) ;
+  huit préréglages d'usine, comme à la 1.1.0. À la prochaine release : PDF des manuels à recompiler.
+- **Sons de batterie inspirés de la 909** (2026-12-08, demande de l'utilisateur ; **préréglages de l'utilisateur**, pas
+  d'usine ; « des sons jolis et utilisables », pas une copie de la 909) : `Kick`, `Snare`, `Clap`, `Hihat` dans
+  `~/.config/thumpsten/presets/`. Bruit = le clic saturé dans l'étage 2 (tient au-delà de ses 20 ms), corps tué par
+  l'étage 1 (passe-haut à 1 kHz, creux à 40 Hz, Decay 10 ms) et Sub wet coupé ; snare : corps propre par Sub dry
+  (Tune +24 : 175 Hz joué en F1) et punch triangle 420 → 330 Hz ; clap : trois rafales et la queue dessinées sur
+  l'enveloppe de volume, éclairci après écoute (centre spectral 2,3 → 4,6 kHz). Kick : Tune +2 (49 Hz en F1).
+  Jugés bons à l'écoute (clap avant éclaircissement). **Crash : abandonné** (même jour, décision de l'utilisateur ;
+  ne plus proposer). Le moteur n'a pas de bruit long (clic de 20 ms au plus, ≈ 150 ms saturé ; WAV du punch de 0,3 s
+  au plus). Essais refusés à l'écoute, tous supprimés : souffle = corps à Tune −12 replié par trois étages en Fold à
+  48 dB ; deux versions plus métalliques (modes étroits après le dernier fold ; raies d'un fold à Tune +24 sous le
+  souffle) ; hybride d'après `drums/crash02.ogg` de LMMS (tête de 0,3 s en WAV du punch, queue de souffle ajustée sur
+  son spectre et son niveau). Scripts et écoute des quatre sons gardés : `build/ecoute_909/` (non suivi ;
+  `presets.py`, `save.cpp` réécrit les préréglages).
 - **PLAY en boucle, TEMPO** (2026-12-04, demande de l'utilisateur, **après la 1.1.0, non publié**) :
   PLAY joue NOTE en boucle, un kick par noire, jusqu'au clic suivant (même fenêtre fermée) ; tempo réglable
   (40-400 BPM, 150 par défaut) ou celui de l'hôte s'il en donne un (affiché dans TEMPO, alors grisé ; pas de bouton HOST, décision). Hôte en lecture :
@@ -396,11 +402,30 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   Tests du lecteur 237, `check_plugin.py` (mêmes échantillons que les notes envoyées en MIDI), validateur VST3
   47/47 Linux et Windows ; clics et boucle non essayés dans un vrai hôte. Greffons de `bin/` recompilés, installateur
   non refait ; captures et PDF des manuels à refaire à la prochaine release.
-- **Rang de `tempo`, à régler avant la prochaine release** : il vient après le niveau de sortie, donc après tous les réglages du
-  son ; en ajouter un (en fin de `kParamCount`) décale son rang, et les automations VST3 de `tempo` avec lui. Sans conséquence
-  tant que rien n'est publié avec `tempo`.
-- **Suite** : écoute (stéréo, SUB, MOD, punch WAV ; préréglages d'usine), essai de la version mobile sur un téléphone (son,
-  délai au toucher), essai dans un vrai hôte (clics, boucle de PLAY et tempo de l'hôte,
+- **Formes d'onde** (2026-12-08, demande de l'utilisateur, **après la 1.1.0, non publié**) : bouton **WAVE** du corps
+  (paramètre `wave`, 0-3 continu : sinus, triangle, dent de scie, carré ; entre deux nœuds, fondu linéaire des deux
+  voisines ; affichage « tri>saw 40% ») à la place de l'étiquette PITCH ; toutes partent de zéro en montant, fondamentale
+  en phase avec le sinus ; dent de scie et carré limités en bande par polyBLEP (`waveSample`, `polyBlep` dans
+  `KickEngine.hpp`), triangle naïf comme celui du punch ; **SUB DRY garde la sinusoïde**. **PUNCH** : `punch_source`
+  (OSC | WAV) et `punch_wave` (SINE | TRI | SAW | SQR, montré en OSC seulement) au lieu de SINE | TRI | WAV ; seconde
+  ligne de sélecteurs, rangées de boutons de PUNCH, CLICK et MOD descendues de 12 px (`kRowPa` 180). Paramètres
+  **insérés à leur place** (`wave` avant `tune`, `punch_source` avant `punch_wave`) : rangs décalés, accepté par
+  l'utilisateur (aucune automation de Thumpsten dans ses morceaux) ; préréglages de l'utilisateur et jeux A/B écrits
+  avant (sans `punch_source`) : `punch_wave` 2 lu comme le sample. Wave 0 : kicks identiques au bit (92 rendus contre
+  `HEAD` : 8 préréglages d'usine et 15 de l'utilisateur, Rendered et Live, F1 et F2, options strictes et de DPF).
+  Tests 726 + 237 (section 27 : formes, phase de la fondamentale, repliement -97, -99, -95 dB à 703 Hz, sub en sinus,
+  préréglages à Wave 0,5 à 3 ; punch en dent de scie et carré : +0,8 dB de dépassement des fronts, +2 à 3 dB par le
+  coupe-bas de sortie en OUT) ; préréglages de l'utilisateur (migration) ; contrôle CLAP de bout en bout ; validateur
+  VST3 47/47 Linux et Windows (SDK copié dans le brouillon : les dossiers de `noise_padifier_vst3/build/vst3val` sont
+  configurés à l'ancien chemin) ; captures FORGE (OSC) et STEEL (WAV) sous Wine vues, pas refaites dans `doc/captures/`.
+  Manuels FR/EN à jour (PDF recompilés, captures anciennes). À écouter.
+- **Cowbell et Bell** (2026-12-08) : essayés (corps + punch : deux carrés 554/800 Hz façon 808 ; deux sinus 1:1,4 repliés
+  par un Fold, choc inharmonique de 0,3 s seulement, le punch s'éteignant en 0,5 s au plus) : **refusés à l'écoute**,
+  supprimés.
+- **Rang de `tempo`** : il vient après le niveau de sortie, donc après tous les réglages du son ; en ajouter un (en fin de
+  `kParamCount`) décale son rang, et les automations VST3 de `tempo` avec lui. Décalé de deux par les formes d'onde
+  (accepté) ; à garder en tête pour les ajouts qui suivront la prochaine release.
+- **Suite** : écoute (stéréo, SUB, MOD, punch WAV ; préréglages d'usine), essai dans un vrai hôte (clics, boucle de PLAY et tempo de l'hôte,
   boîtes de fichiers, clavier à l'écran par `sendNote`, redimensionnement et repli du clavier,
   automation en Live), programme autonome et installateur sur un vrai Windows. L'utilisateur a essayé les
   binaires de la 1.1.0 avant la publication (« excellent »), sans dire sous quelle forme. Par moi : validateur,

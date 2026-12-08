@@ -117,6 +117,22 @@ int main()
             ok = ok && r[i] == kThumpstenParams[i].def;
     check(ok, "missing keys: default, unknown lines ignored, clamped, mode ignored");
 
+    // written before 1.2.0 (no punch_source): punch_wave 2 was the sample; with punch_source, 2 is the saw
+    for (const bool old : { true, false })
+    {
+        std::FILE* const h = openPreset("Old", true);
+        if (h != nullptr)
+        {
+            std::fputs(old ? "punch_wave=2\n" : "punch_source=0\npunch_wave=2\n", h);
+            std::fclose(h);
+        }
+        const bool read = load("Old", r);
+        check(read && (old ? r[kParamPunchSource] == kPunchSample && r[kParamPunchWave] == kWaveSine
+                           : r[kParamPunchSource] == kPunchOscillator && r[kParamPunchWave] == kWaveSaw),
+              old ? "before 1.2.0: punch_wave 2 read as the sample" : "punch_wave 2 with punch_source: the saw");
+        check(erase("Old"), "delete the old preset");
+    }
+
     // files that are not presets are not listed
 #ifdef _WIN32
     std::FILE* const g = _wfopen((folder() + L"\\notes.txt").c_str(), L"wb");

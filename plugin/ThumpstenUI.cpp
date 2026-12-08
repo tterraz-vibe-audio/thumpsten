@@ -165,17 +165,18 @@ static const Rect kEnvSel    = { 24, 742, 48, 59 };      // envelope edited: OUT
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
 static const float kSubFaderY = 153.0f, kSubFaderR = 41.0f;   // faders of SUB: centre and half length
 static const float kRow2a = 452.0f, kRow2b = 550.0f;     // middle sections
-static const float kRowPa = 168.0f, kRowPb = 266.0f;     // PUNCH: under its selectors
+static const float kRowPa = 180.0f, kRowPb = 266.0f;     // PUNCH, CLICK, MOD: under the selectors of PUNCH
 static const float kRowOa = 398.0f, kRowOb = 482.0f;     // OUTPUT
 
 // segmented selector of the shape of a stage, under its title
 static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStage[s].w - 28, 24 }; }
 
-static const Rect kPunchWave  = { 444, 98, 94, 22 };    // SINE | TRI | WAV
+static const Rect kPunchSource = { 444, 98, 94, 22 };   // OSC | WAV
+static const Rect kPunchWave  = { 444, 126, 232, 20 };  // SINE | TRI | SAW | SQR, oscillator only
 static const Rect kPunchRoute = { 544, 98, 132, 22 };   // S1 | S2 | S3 | OUT | CLIP
 static const Rect kClickRoute = { 714, 98, 142, 22 };
 static const Rect kClickStereo = { 788, 254, 74, 24 };
-static const Rect kPunchFile  = { 520, 134, 156, 72 };  // wave WAV: the sample, instead of START and END
+static const Rect kPunchFile  = { 520, 144, 156, 72 };  // source WAV: the sample, instead of START and END
 static const Rect kMode    = { 1172, 104, 134, 26 };     // RENDERED | LIVE
 static const Rect kSustain = { 1312, 104, 82, 26 };
 static const Rect kLegato  = { 1400, 104, 78, 26 };
@@ -252,6 +253,10 @@ static const char* const kHelpPeakQ = "Width of the bell: high values, narrow an
 
 static const KnobDef kKnobs[] = {
     // 1 BODY
+    { kParamWave, 60.0f, kRow1a, 20.0f, "WAVE",
+      "Wave of the oscillator, from SINE through TRI (triangle) and SAW to SQUARE; in between, a mix of the two "
+      "neighbours. Brighter waves give the stages more to distort; with little drive they are heard as they are. "
+      "SUB DRY stays a sine." },
     { kParamTune, 140.0f, kRow1a, 20.0f, "TUNE",
       "Tuning of the tail from the MIDI note, semitones. The display, PLAY and EXPORT use NOTE (bottom "
       "right)." },
@@ -375,7 +380,7 @@ static const int kNumKnobs = sizeof(kKnobs) / sizeof(kKnobs[0]);
 enum {
     kZoneShape1 = 0, kZoneShape2, kZoneShape3, kZoneMode, kZoneSustain, kZoneLegato, kZoneClipper,
     kZoneMeter, kZoneWave, kZoneSpec, kZoneNote, kZoneAudition, kZoneExport, kZonePreset, kZoneAB,
-    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchWave, kZonePunchRoute, kZoneClickRoute, kZoneModTarget, kZoneEnvSel,
+    kZoneCopy, kZoneTheme, kZoneRandom, kZoneKeys, kZonePunchSource, kZonePunchWave, kZonePunchRoute, kZoneClickRoute, kZoneModTarget, kZoneEnvSel,
     kZoneClickStereo,
     kZonePunchFile, kZoneAllOn, kZoneTempo, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
@@ -454,9 +459,12 @@ static const Zone kZones[kNumZones] = {
       "Shows or folds an on-screen keyboard (C0 to C5) under the window. A key sends its note as MIDI "
       "while held, louder the lower it is clicked; drag to go from key to key (legato in Live mode). "
       "The dot marks NOTE. Kept for all instances and projects." },
-    { kPunchWave, "PUNCH WAVE", 
-      "Wave of the punch: SINE, round; TRI (triangle), a little brighter (odd harmonics); WAV, the "
-      "start of a sound file (a tok, a kick), with LEVEL, DECAY and TONE." },
+    { kPunchSource, "PUNCH SOURCE",
+      "OSC: the own oscillator of the punch, its pitch falling from START to END. WAV: the start of a sound "
+      "file (a tok, a kick), with LEVEL, DECAY and TONE; click to choose the file if none is loaded." },
+    { kPunchWave, "PUNCH WAVE",
+      "Wave of the oscillator of the punch: SINE, round; TRI (triangle), a little brighter (odd harmonics); "
+      "SAW, bright (all harmonics); SQR (square), hollow and bright (odd harmonics)." },
     { kPunchRoute, "PUNCH INTO",
       "Where the punch enters. S1, S2, S3: into that stage, distorted by it and the next ones (S2: after "
       "the sweep). OUT: after the stages, clean, like the click. CLIP: just before the clipper, untouched "
@@ -491,7 +499,8 @@ static const Zone kZones[kNumZones] = {
 static const int kHoverZoneBase = 100;
 
 static const char* const kShapeLabels[kShapeCount] = { "OFF", "SOFT", "HARD", "FOLD", "ASYM" };
-static const char* const kPunchWaveLabels[kPunchWaveCount] = { "SINE", "TRI", "WAV" };
+static const char* const kPunchSourceLabels[kPunchSourceCount] = { "OSC", "WAV" };
+static const char* const kWaveLabels[kWaveCount] = { "SINE", "TRI", "SAW", "SQR" };
 // in the order of the chain
 static const char* const kRouteLabels[kRouteCount] = { "S1", "S2", "S3", "OUT", "CLIP" };
 static const int kRouteOrder[kRouteCount] = { kIntoStage1, kIntoStage2, kIntoStage3, kIntoOutput, kIntoClipper };
@@ -822,13 +831,18 @@ protected:
                 return true;
             }
         if (kMode.contains(x, y)) { setOnce(kParamMode, segmentAt(kMode, x, 2)); return true; }
-        if (kPunchWave.contains(x, y))
+        if (kPunchSource.contains(x, y))
         {
-            const int w = segmentAt(kPunchWave, x, kPunchWaveCount);
-            if (w == kPunchSampleWave && !fPunch)
-                browsePunch();   // the wave is set when a file is loaded
+            const int w = segmentAt(kPunchSource, x, kPunchSourceCount);
+            if (w == kPunchSample && !fPunch)
+                browsePunch();   // the source is set when a file is loaded
             else
-                setOnce(kParamPunchWave, static_cast<float>(w));
+                setOnce(kParamPunchSource, static_cast<float>(w));
+            return true;
+        }
+        if (!punchIsSample() && kPunchWave.contains(x, y))
+        {
+            setOnce(kParamPunchWave, static_cast<float>(segmentAt(kPunchWave, x, kWaveCount)));
             return true;
         }
         if (punchIsSample() && kPunchFile.contains(x, y)) { browsePunch(); return true; }
@@ -971,6 +985,7 @@ protected:
         if (h < 0)
             for (int z = 0; z < kNumZones; ++z)
                 if (kZones[z].r.contains(x, y) && (z != kZonePunchFile || punchIsSample())
+                    && (z != kZonePunchWave || !punchIsSample())
                     && (z != kZoneAllOn || fListen.any()))
                 {
                     h = kHoverZoneBase + z;
@@ -1665,9 +1680,9 @@ private:
             first = false;
         }
         // last: the name of a file may hold anything
-        const float wave = other.set ? other.values[kParamPunchWave] : fValues[kParamPunchWave];
+        const float source = other.set ? other.values[kParamPunchSource] : fValues[kParamPunchSource];
         const thumpsten::PunchSamplePtr punch = other.set ? other.punch : fPunch;
-        if (std::lround(wave) == kPunchSampleWave && punch)
+        if (std::lround(source) == kPunchSample && punch)
             text += ";punch=" + punch->text;
         setState(kStateKeys[kStateAB], text.c_str());
     }
@@ -1684,6 +1699,7 @@ private:
         for (int i = 0; i < kParamCount; ++i)
             values[i] = kThumpstenParams[i].def;
         std::string item;
+        bool sourceRead = false;
         std::istringstream list(std::string(other + 6, std::strcspn(other + 6, ";")));
         while (std::getline(list, item, ','))
         {
@@ -1697,7 +1713,15 @@ private:
             in.imbue(std::locale::classic());
             float v;
             if (in >> v && std::isfinite(v))
+            {
                 values[i] = clampValue(i, v);
+                sourceRead = sourceRead || i == kParamPunchSource;
+            }
+        }
+        if (!sourceRead && std::lround(values[kParamPunchWave]) == 2)   // before 1.2.0: punch_wave 2 was the sample
+        {
+            values[kParamPunchSource] = static_cast<float>(kPunchSample);
+            values[kParamPunchWave] = static_cast<float>(kWaveSine);
         }
         thumpsten::KickEnvelopes env;
         if (const char* const e = std::strstr(value, "env="))
@@ -1740,7 +1764,7 @@ private:
             else if (q.integer)
             {
                 // no sample loaded: the punch is not the sample
-                const int most = i == kParamPunchWave && !fPunch ? kPunchTriangle : static_cast<int>(q.max);
+                const int most = i == kParamPunchSource && !fPunch ? kPunchOscillator : static_cast<int>(q.max);
                 std::uniform_int_distribution<int> pick(static_cast<int>(q.min), most);
                 values[i] = static_cast<float>(pick(fRandom));
             }
@@ -2101,6 +2125,21 @@ private:
             std::snprintf(buf, size, detail ? "as Decay" : "= decay");
             return;
         }
+        if (p == kParamWave)
+        {
+            static const char* const shortName[kWaveCount] = { "sine", "tri", "saw", "square" };
+            static const char* const longName[kWaveCount] = { "sine", "triangle", "saw", "square" };
+            const int a = std::min(kWaveCount - 2, static_cast<int>(v));
+            const float mix = v - a;
+            if (mix < 0.005f || mix > 0.995f)
+                std::snprintf(buf, size, "%s", (detail ? longName : shortName)[mix < 0.5f ? a : a + 1]);
+            else if (detail)
+                std::snprintf(buf, size, "%.0f %% %s, %.0f %% %s", 100.0f * (1.0f - mix), longName[a],
+                              100.0f * mix, longName[a + 1]);
+            else
+                std::snprintf(buf, size, "%s>%s %.0f%%", shortName[a], shortName[a + 1], 100.0f * mix);
+            return;
+        }
         if (p == kParamTune)
         {
             if (detail)
@@ -2149,7 +2188,7 @@ private:
     // element of the kick a setting belongs to; -1: none (the settings of the whole kick)
     static int elementOf(const int p)
     {
-        if (p >= kParamTune && p <= kParamDecay)
+        if (p >= kParamWave && p <= kParamDecay)
             return thumpsten::kElementBody;
         if ((p >= kParamPunchLevel && p <= kParamPunchTone) || p == kParamPunchShift)
             return thumpsten::kElementPunch;
@@ -2617,16 +2656,17 @@ private:
     void drawTopSections()
     {
         sectionTitle(kSecBody, "1", "BODY", "main oscillator", thumpsten::kElementBody);
-        label(36, kRow1a, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "PITCH", 1.5f);
-        drawKnobs(kParamTune, kParamPitchCurve);
+        drawKnobs(kParamWave, kParamPitchCurve);
         drawKnobs(kParamAttack, kParamFade);
         sectionTitle(kSecPunch, "2", "PUNCH", punchIsSample() ? "from a WAV file" : "own oscillator",
                      thumpsten::kElementPunch);
         const bool punchOn = !isOff(kParamPunchLevel);
         if (!punchOn)
             globalAlpha(0.35f);
-        segmented(kPunchWave, kPunchWaveLabels, kPunchWaveCount,
-                  static_cast<int>(std::lround(fValues[kParamPunchWave])), 9);
+        segmented(kPunchSource, kPunchSourceLabels, kPunchSourceCount,
+                  static_cast<int>(std::lround(fValues[kParamPunchSource])), 9);
+        if (!punchIsSample())
+            segmented(kPunchWave, kWaveLabels, kWaveCount, static_cast<int>(std::lround(fValues[kParamPunchWave])), 9);
         routeSelector(kPunchRoute, kParamPunchRoute);
         if (!punchOn)
             globalAlpha(1.0f);
@@ -3370,7 +3410,7 @@ private:
 
     // ---- sample of the punch
 
-    bool punchIsSample() const { return std::lround(fValues[kParamPunchWave]) == kPunchSampleWave; }
+    bool punchIsSample() const { return std::lround(fValues[kParamPunchSource]) == kPunchSample; }
     static std::string punchText(const thumpsten::PunchSamplePtr& s) { return s ? s->text : std::string(); }
 
     void browsePunch()
@@ -3381,7 +3421,7 @@ private:
         openFileBrowser(opts);
     }
 
-    // the file chosen: its start goes to the plugin (and the host, with the project); the wave becomes
+    // the file chosen: its start goes to the plugin (and the host, with the project); the source becomes
     // WAV, the level -6 dB if the punch was off
     void loadPunch(const char* const path)
     {
@@ -3416,7 +3456,7 @@ private:
             return;
         }
         setPunch(s);
-        setOnce(kParamPunchWave, static_cast<float>(kPunchSampleWave));
+        setOnce(kParamPunchSource, static_cast<float>(kPunchSample));
         if (isOff(kParamPunchLevel))
             setOnce(kParamPunchLevel, -6.0f);
         repaint();

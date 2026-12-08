@@ -2,7 +2,7 @@
 
 A kick generator for VST3, CLAP and LV2, and a standalone program, made for **hardstyle** and its
 neighbours (rawstyle, hardcore, gabber). Each MIDI note plays a kick tuned to that note: a sine
-whose pitch falls fast from a high frequency down to the note, under a volume envelope, distorted
+(or a triangle, a saw, a square, or a mix) whose pitch falls fast from a high frequency down to the note, under a volume envelope, distorted
 by **three saturation stages** with filters in between, plus a **punch**, a **swept resonant peak**
 and a noise **click**.
 
@@ -10,10 +10,12 @@ and a noise **click**.
 
 ## Features
 
+- **Wave** of the body: sine, triangle, saw, square, and every mix of two neighbours (band-limited);
+  the clean **Sub** stays a sine.
 - **Pitch**: fall from **Start** to the note in **Time**, its **Curve** between exponential in
   hertz and exponential in octaves; **Tune** against the MIDI note.
 - **Amp**: **Attack** (up to 200 ms), **Hold**, **Decay** (to -60 dB) and **Length** up to 3 s, **Fade**.
-- **Punch**: a second oscillator (sine or triangle) whose pitch falls from **Start** to **End**
+- **Punch**: a second oscillator (sine, triangle, saw or square) whose pitch falls from **Start** to **End**
   whatever the note, with its own **Decay** and **Tone**; sent into stage 1, 2 or 3 (distorted
   from there on), after the stages (clean) or just before the clipper. Or the start of a **WAV file** instead of the
   oscillator, kept in the project and in your presets.

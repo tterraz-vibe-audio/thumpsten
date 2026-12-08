@@ -43,7 +43,7 @@
  *     without automation); high cut 20 kHz -> 800 Hz: no zipper (energy above 8 kHz over the
  *     move below that without automation).
  * 16. Punch (kick with the punch minus kick without, clipper off): Post, peak == Punch level
- *     (0.5 dB), sine and triangle, Start 500 Hz, Decay 500 ms (Level: the envelope at the start;
+ *     (0.5 dB), sine and triangle (saw and square into CLIP: -0.5 to +1 dB, overshoot of their edges), Start 500 Hz, Decay 500 ms (Level: the envelope at the start;
  *     the corners of the triangle within the band kept); the same for two notes and with a sustain held (independent of
  *     the note, not held); pitch near Punch start at the start (3 %) and at Punch end later (1 %);
  *     level -30 dB half a Punch decay later (0.5 dB); Tone 500 Hz: -20 dB at least on a 5 kHz
@@ -71,6 +71,11 @@
  *     + live tail too; sources all muted: silence.
  * 23. Hard clipper: nothing below 0 dBFS (bit); above, peak 0 dBFS, louder than the soft one;
  *     aliasing < -80 dB.
+ * 27. Waves (waveSample): values off the edges, fundamental in phase with the sine (amplitudes 8/pi^2, 2/pi,
+ *     4/pi, 1 %); clean steady tail at 703 Hz: aliasing (inharmonic energy) <= -90 dB (saw, square: polyBLEP;
+ *     triangle naive); the sub takes the sine (square: the fundamental with the sub alone that of the
+ *     sine, 0.1 dB; without the sub, 20 log10(4/pi) more); every preset at Wave 0.5 to 3: finite, peak
+ *     <= 0 dBFS, rendered == head + live tail (bit).
  */
 #include "KickEngine.hpp"
 
@@ -778,7 +783,8 @@ int main()
         // the punch alone (Post: added after the stages, linear without the clipper)
         auto punchAlone = [&](float* q, const double hz, const long held) {
             q[kParamClipper] = 0.0f;
-            q[kParamPunchRoute] = kIntoOutput;
+            if (q[kParamPunchRoute] != kIntoClipper)   // CLIP kept: saw and square
+                q[kParamPunchRoute] = kIntoOutput;
             std::vector<float> with, without;
             if (held < 0)
                 renderKick(q, hz, 48000, with, true);
@@ -805,7 +811,7 @@ int main()
             return m;
         };
 
-        for (const int wave : { kPunchSine, kPunchTriangle })
+        for (const int wave : { kWaveSine, kWaveTriangle, kWaveSaw, kWaveSquare })
             for (const float level : { -6.0f, -20.0f })
             {
                 defaults(p);
@@ -813,8 +819,14 @@ int main()
                 p[kParamPunchWave] = static_cast<float>(wave);
                 p[kParamPunchStart] = 500.0f;   // the corners of the triangle within the band kept
                 p[kParamPunchDecay] = 500.0f;   // the level is that of the envelope at the start
+                // saw and square: into CLIP (the output high-pass makes their edges overshoot, +2 to +3 dB),
+                // up to 1 dB over the level (the overshoot of a band-limited edge, ~9 %)
+                const bool edges = wave == kWaveSaw || wave == kWaveSquare;
+                if (edges)
+                    p[kParamPunchRoute] = kIntoClipper;
                 const double db = 20.0 * std::log10(peakOf(punchAlone(p, f1, -1)));
-                check(std::fabs(db - level) < 0.5, fmt("punch level %g dB, wave %g: %g dB", level, wave, db));
+                check(edges ? db > level - 0.5 && db < level + 1.0 : std::fabs(db - level) < 0.5,
+                      fmt("punch level %g dB, wave %g: %g dB", level, wave, db));
             }
 
         defaults(p);
@@ -865,7 +877,7 @@ int main()
             defaults(p);
             std::vector<float> x, y;
             renderKick(p, f1, 48000, x, false);
-            p[kParamPunchWave] = kPunchTriangle; p[kParamPunchRoute] = kIntoOutput;
+            p[kParamPunchWave] = kWaveTriangle; p[kParamPunchRoute] = kIntoOutput;
             p[kParamPunchStart] = 900.0f; p[kParamPunchEnd] = 60.0f; p[kParamPunchTime] = 20.0f;
             p[kParamPunchDecay] = 100.0f; p[kParamPunchTone] = 1000.0f;
             renderKick(p, f1, 48000, y, false);
@@ -1324,7 +1336,7 @@ int main()
         p[kParamClipper] = 0.0f;
         p[kParamOutLowCut] = 10.0f;
         p[kParamPunchLevel] = -6.0f;
-        p[kParamPunchWave] = kPunchSampleWave;
+        p[kParamPunchSource] = kPunchSample;
         p[kParamPunchRoute] = kIntoOutput;
         p[kParamPunchDecay] = 500.0f;
         for (const double fs : { 44100.0, 48000.0, 96000.0 })
@@ -1432,7 +1444,7 @@ int main()
             {
                 thumpstenApplyPreset(pr, p);
                 p[kParamPunchLevel] = 0.0f;
-                p[kParamPunchWave] = kPunchSampleWave;
+                p[kParamPunchSource] = kPunchSample;
                 p[kParamPunchRoute] = route;
                 p[kParamPunchDecay] = 400.0f;
                 p[kParamPunchShift] = route > 0.5f ? 30.0f : -12.0f;
@@ -1801,13 +1813,103 @@ int main()
         p[kParamPunchLevel] = -6.0f;
         p[kParamPunchRoute] = kIntoOutput;
         check(!KickVoice::stereo(p, s.get(), 0), "punch: an unused sample is not heard");
-        p[kParamPunchWave] = kPunchSampleWave;
+        p[kParamPunchSource] = kPunchSample;
         const std::vector<float> pl = channel(-1, s.get()), pr = channel(1, s.get()), pm = channel(0, s.get());
         double balance = 0.0;
         for (size_t i = 0; i < pl.size(); ++i)
             balance = std::max(balance, std::fabs(0.5 * (static_cast<double>(pl[i]) + pr[i]) - pm[i]));
         check(KickVoice::stereo(p, s.get(), 0) && gap(pl, pr) > 0.1 && balance < 1e-5,
               fmt("punch: stereo, its mean in mono (%g)", balance));
+    }
+
+    // 27. waves of the oscillators
+    {
+        const double e = 1e-4;   // dt: no polyBLEP away from the edges
+        check(std::fabs(waveSample(kWaveTriangle, 0.125, e) - 0.5) < 1e-12 && std::fabs(waveSample(kWaveSaw, 0.125, e) - 0.25) < 1e-12
+              && std::fabs(waveSample(kWaveSaw, 0.625, e) + 0.75) < 1e-12 && waveSample(kWaveSquare, 0.125, e) == 1.0
+              && waveSample(kWaveSquare, 0.625, e) == -1.0 && std::fabs(waveSample(kWaveSine, 0.25, e) - 1.0) < 1e-12,
+              "waves: values off the edges");
+        const double expect[kWaveCount] = { 1.0, 8.0 / (M_PI * M_PI), 2.0 / M_PI, 4.0 / M_PI };
+        for (int w = 0; w < kWaveCount; ++w)
+        {
+            const int n = 1 << 16;
+            double a1 = 0.0, b1 = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double u = (i + 0.5) / n, y = waveSample(w, u, 1.0 / 256.0);
+                a1 += y * std::sin(2.0 * M_PI * u);
+                b1 += y * std::cos(2.0 * M_PI * u);
+            }
+            a1 *= 2.0 / n; b1 *= 2.0 / n;
+            check(std::fabs(a1 / expect[w] - 1.0) < 0.01 && std::fabs(b1) < 0.01 * expect[w],
+                  fmt("wave %g: fundamental %g in phase (%g out of phase)", w, a1, b1));
+        }
+
+        // aliasing of a clean steady tail at 16 x 43.95 Hz (703 Hz)
+        const double f0 = 16.0 * 48000.0 * kCycles / kN;
+        for (const int w : { kWaveSaw, kWaveSquare, kWaveTriangle })
+        {
+            clean(p);
+            p[kParamWave] = static_cast<float>(w);
+            p[kParamPitchStart] = 800.0f; p[kParamPitchTime] = 1.0f;
+            p[kParamHold] = 1700.0f; p[kParamLength] = 1900.0f; p[kParamOutLowCut] = 10.0f;
+            std::vector<float> x;
+            renderKick(p, f0, 48000, x, true);
+            const double db = inharmonicDb(x, 9600);
+            std::printf("aliasing of the wave %d at 703 Hz: %.1f dB\n", w, db);
+            check(db <= -90.0, fmt("aliasing, wave %g: %g dB", w, db));
+        }
+
+        // the sub takes the sine
+        auto tone = [&](const std::vector<float>& x, const double hz) {   // dB, 200-500 ms, Hann
+            std::complex<double> s = 0.0;
+            for (long i = 9600; i < 24000; ++i)
+                s += static_cast<double>(x[i]) * (0.5 - 0.5 * std::cos(2.0 * M_PI * (i - 9600) / 14400.0))
+                   * std::polar(1.0, -2.0 * M_PI * hz * i / 48000.0);
+            return 20.0 * std::log10(std::abs(s) / 3600.0 + 1e-12);
+        };
+        clean(p);
+        p[kParamHold] = 500.0f; p[kParamLength] = 600.0f; p[kParamOutLowCut] = 10.0f;
+        p[kParamSubSplit] = 600.0f;
+        const float none = kThumpstenParams[kParamSubDry].min;
+        std::vector<float> sine, square;
+        p[kParamSubDry] = 0.0f; p[kParamSubWet] = none;
+        renderKick(p, f1, 48000, sine, true);
+        p[kParamWave] = kWaveSquare;
+        renderKick(p, f1, 48000, square, true);
+        const double sub = tone(square, f1) - tone(sine, f1);
+        p[kParamSubDry] = none; p[kParamSubWet] = 0.0f;
+        renderKick(p, f1, 48000, square, true);
+        p[kParamWave] = kWaveSine;
+        renderKick(p, f1, 48000, sine, true);
+        const double raw = tone(square, f1) - tone(sine, f1);
+        check(std::fabs(sub) < 0.1 && std::fabs(raw - 20.0 * std::log10(4.0 / M_PI)) < 0.1,
+              fmt("waves: the sub a sine (%g dB), without it the square (%g dB)", sub, raw));
+
+        // presets
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+            for (const float w : { 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f })
+            {
+                thumpstenApplyPreset(pr, p);
+                p[kParamWave] = w;
+                std::vector<float> a;
+                renderKick(p, f1, 48000, a, false);
+                double peak = 0.0;
+                bool finite = true;
+                for (const float v : a)
+                {
+                    finite = finite && std::isfinite(v);
+                    peak = std::max(peak, std::fabs(static_cast<double>(v)));
+                }
+                RenderedKick k;
+                renderKickAndTail(p, f1, 48000, k);
+                std::vector<float> b(k.samples.begin(), k.samples.begin() + k.tailStart);
+                b.resize(k.samples.size());
+                KickVoice v = k.tail;
+                v.release();
+                v.process(b.data() + k.tailStart, static_cast<long>(b.size()) - k.tailStart);
+                check(finite && peak <= 1.0 + 1e-6 && a == b, fmt("waves: preset %g, wave %g: finite, peak %g, head + tail", pr, w, peak));
+            }
     }
 
     std::printf("%d checks, %d failures\n", gChecks, gFailures);
