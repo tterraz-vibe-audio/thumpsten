@@ -13,7 +13,7 @@ programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme
 « Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 faite**
 (2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers
 (§ « Étape 3 ») ; **release GitHub `v1.0.0` publiée** (2026-12-02, dépôt passé public ; demande de
-l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
+l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04) et **`v1.2.0`** (2026-12-08, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
 un vrai hôte. **Tout changement livré demande un nouveau numéro** (`getVersion`, installateur,
 manuels, README).
 
@@ -286,9 +286,9 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   -DTHUMPSTEN_UI_DEMO_ENVSEL=<0..3>]"`, puis
   `[SIZE=1510x948] tools/capture_ui.sh build-demo-<x>/bin/thumpsten.exe OUT.png` (la fenêtre s'ouvre sur l'écran de l'utilisateur ; bulle
   = numéro de bouton, ou 100 + zone ; -1 : aucune ; en démonstration, le survol ne la change plus).
-  `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (25 = RELEASE, 1, 2, Live, SUB -6,
+  `doc/captures/forge_euphoric.png` (-1, 0, 1), `steel_raw_live.png` (26 = RELEASE depuis WAVE, 1, 2, Live, SUB -6,
   ENVSEL 2, ENVELOPE `stage2=0:0.15:0 0.12:0.15:0.6 0.35:1:0 1:1:0|out=0:1:0 0.75:0.8:0.5 1:0:0`) ;
-  refaites le 2026-12-04 (1.1.0). `make` ne recompile pas quand seul `CXXFLAGS` change :
+  refaites le 2026-12-08 (1.2.0). `make` ne recompile pas quand seul `CXXFLAGS` change :
   un suffixe neuf par jeu d'options.
 
 ## Exemples (`doc/exports/`)
@@ -305,6 +305,15 @@ changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayag
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
+- **Release `v1.2.0` publiée** (2026-12-08, demande de l'utilisateur ; étiquette annotée sur `a4e98a2`, poussée ; même
+  procédure ; fichiers `build/release/1.2.0/`, notes `notes-1.2.0.md`, non suivis ; release `v1.1.0` retirée, étiquette
+  gardée ; seule release : `v1.2.0`). Contenu : formes d'onde (WAVE, punch OSC | WAV et quatre formes), PLAY en boucle et
+  TEMPO. `./build.sh` complet sur `master` propre (sans avertissement ; tests 726 + 237 en deux jeux d'options,
+  contrôle CLAP), validateur 47/47 Linux et Windows (SDK copié dans le brouillon), installateur sous Wine (préfixe neuf :
+  binaires identiques à `bin/`, 3 raccourcis, tout retiré par `uninstall.exe /S`). Captures refaites (bulle de RELEASE :
+  26 depuis WAVE), manuels recompilés (14 pages). Notes : automations de la 1.1.0 décalées ; projet d'hôte de la 1.1.0
+  à punch WAV rouvert en dent de scie (pas de migration côté DSP : `punch_wave` 2 = SAW), préréglages de l'utilisateur et
+  jeux A/B migrés. Tout changement livré demande un nouveau numéro.
 - **Release `v1.1.0` publiée** (2026-12-04, commit `4182508`, même procédure que la 1.0.0 ; fichiers
   `build/release/1.1.0/`, notes `notes-1.1.0.md`, non suivis ; release `v1.0.0` retirée, étiquette gardée). Tout
   changement livré demande un nouveau numéro. Contenu ci-dessous.
@@ -393,7 +402,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   souffle) ; hybride d'après `drums/crash02.ogg` de LMMS (tête de 0,3 s en WAV du punch, queue de souffle ajustée sur
   son spectre et son niveau). Scripts et écoute des quatre sons gardés : `build/ecoute_909/` (non suivi ;
   `presets.py`, `save.cpp` réécrit les préréglages).
-- **PLAY en boucle, TEMPO** (2026-12-04, demande de l'utilisateur, **après la 1.1.0, non publié**) :
+- **PLAY en boucle, TEMPO** (2026-12-04, demande de l'utilisateur, **publié dans la 1.2.0**) :
   PLAY joue NOTE en boucle, un kick par noire, jusqu'au clic suivant (même fenêtre fermée) ; tempo réglable
   (40-400 BPM, 150 par défaut) ou celui de l'hôte s'il en donne un (affiché dans TEMPO, alors grisé ; pas de bouton HOST, décision). Hôte en lecture :
   kicks sur ses temps ; sinon premier kick immédiat. Touche tenue 3/4 de temps (Sustain entendu tenu puis relâché).
@@ -402,7 +411,7 @@ d'analyse sur des kicks de référence fournis par l'utilisateur.
   Tests du lecteur 237, `check_plugin.py` (mêmes échantillons que les notes envoyées en MIDI), validateur VST3
   47/47 Linux et Windows ; clics et boucle non essayés dans un vrai hôte. Greffons de `bin/` recompilés, installateur
   non refait ; captures et PDF des manuels à refaire à la prochaine release.
-- **Formes d'onde** (2026-12-08, demande de l'utilisateur, **après la 1.1.0, non publié**) : bouton **WAVE** du corps
+- **Formes d'onde** (2026-12-08, demande de l'utilisateur, **publiées dans la 1.2.0**) : bouton **WAVE** du corps
   (paramètre `wave`, 0-3 continu : sinus, triangle, dent de scie, carré ; entre deux nœuds, fondu linéaire des deux
   voisines ; affichage « tri>saw 40% ») à la place de l'étiquette PITCH ; toutes partent de zéro en montant, fondamentale
   en phase avec le sinus ; dent de scie et carré limités en bande par polyBLEP (`waveSample`, `polyBlep` dans
