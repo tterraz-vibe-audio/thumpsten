@@ -13,7 +13,7 @@ programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme
 « Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 faite**
 (2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers
 (§ « Étape 3 ») ; **release GitHub `v1.0.0` publiée** (2026-12-02, dépôt passé public ; demande de
-l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04) et **`v1.2.0`** (2026-12-08, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
+l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04) et **`v1.2.0`** (2026-12-08) et **`v1.3.0`** (2026-12-09, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
 un vrai hôte. **Tout changement livré demande un nouveau numéro** (`getVersion`, installateur,
 manuels, README).
 
@@ -328,9 +328,16 @@ changé à l'étape 2a, les autres sont identiques au bit) (l'ancien Raw, Fold +
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
-- **Non publié (2026-12-09)** : préréglages d'usine Kick (à la place de Default, ouverture du greffon), Snare,
-  Hihat, Clap (avec enveloppe), Raw refait, punch NOISE (§ « Préréglages ») ; tests, `check_plugin.py`, validateur VST3 Linux 47/47, manuels refaits ; prochaine
-  release = nouveau numéro. Les préréglages de l'utilisateur Kick, Snare, Hihat ont été supprimés (2026-12-09,
+- **Release `v1.3.0` publiée** (2026-12-09, demande de l'utilisateur ; étiquette annotée `v1.3.0`, poussée ; même
+  procédure ; fichiers `build/release/1.3.0/`, notes `notes-1.3.0.md`, non suivis ; release `v1.2.0` retirée, étiquette
+  gardée ; seule release : `v1.3.0`). Contenu : préréglages d'usine Kick (à la place de Default, ouverture du greffon),
+  Snare, Hihat, Clap (avec enveloppe), Raw refait, punch NOISE (§ « Préréglages »). `./build.sh` complet (sans
+  avertissement ; tests 938 + 237 en deux jeux d'options, contrôle CLAP), validateur 47/47 Linux et Windows (SDK copié
+  dans le brouillon), captures refaites (`build-demo-v13a`, `-v13b`, mêmes options qu'en 1.2.0), manuels recompilés
+  puis installateur refait (`makensis` seul : `build.sh` l'avait fait avant les manuels), installateur sous Wine (préfixe
+  neuf : binaires et manuel identiques à `bin/` et `doc/`, 3 raccourcis, tout retiré par `uninstall.exe /S`). Notes :
+  automation de `punch_wave` (plage 0-4), programme 0 = Kick, défauts des paramètres = Kick, ancien Raw perdu. Tout
+  changement livré demande un nouveau numéro. Les préréglages de l'utilisateur Kick, Snare, Hihat ont été supprimés (2026-12-09,
   accord de l'utilisateur), puis Clap et Raw S4 : ils doublaient ceux d'usine.
 - **Release `v1.2.0` publiée** (2026-12-08, demande de l'utilisateur ; étiquette annotée sur `a4e98a2`, poussée ; même
   procédure ; fichiers `build/release/1.2.0/`, notes `notes-1.2.0.md`, non suivis ; release `v1.1.0` retirée, étiquette

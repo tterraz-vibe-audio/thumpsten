@@ -7,7 +7,7 @@ Unicode true
 !include "x64.nsh"
 
 !define NAME      "Thumpsten"
-!define VERSION   "1.2.0"
+!define VERSION   "1.3.0"
 !define BUNDLE    "thumpsten"
 !define MANUAL    "Thumpsten-manuel.pdf"
 !define MANUAL_EN "Thumpsten-manual.pdf"

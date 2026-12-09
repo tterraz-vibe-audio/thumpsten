@@ -60,7 +60,7 @@ and a noise **click**.
 
 ## Installation
 
-**Windows**: run `Thumpsten-1.2.0-setup.exe` (VST3, optional CLAP, standalone program and user
+**Windows**: run `Thumpsten-1.3.0-setup.exe` (VST3, optional CLAP, standalone program and user
 manuals). Manually: copy the `thumpsten.vst3` folder to `C:\Program Files\Common Files\VST3\` and
 `thumpsten.clap` to `C:\Program Files\Common Files\CLAP\`; `thumpsten.exe` runs from anywhere.
 
