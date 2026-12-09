@@ -40,6 +40,8 @@
  *     Punch end * (Punch start / Punch end)^exp(-t / Punch time) (capped at 0.45 fi), times
  *     Punch level * exp(-60 dB at Punch decay), low-passed at Punch tone (Q 0.707, off at its
  *     maximum), ended at -120 dB (2 Punch decay); real time t: Sustain does not hold it.
+ *     Punch wave Noise: white noise instead (no pitch), in the band of the host, at the RMS of the
+ *     uniform noise in [-1, 1) whatever the oversampling, with the same level, decay and tone.
  *     Or a sample (setPunchSample, PunchSample.hpp) instead of the oscillator: the same level,
  *     decay (none at its maximum) and tone, moved in time by Punch shift: later, the decay starts
  *     with it; earlier, its start is cut (0.5 ms fade-in).
@@ -930,6 +932,18 @@ private:
         fPunchRoute = static_cast<int>(std::lround(fP[kParamPunchRoute]));
         fPunchAmp = dbToGain(fP[kParamPunchLevel]);
         fPunchE = 1.0; fPunchG = 1.0; fPunchPhase = 0.0;
+        fPunchRng = 0x70756e63686e6f69ULL;   // noise: fixed, the same punch every time (its own: the click unchanged)
+        if (fPunchWave == kPunchNoise && !fPunchWav)
+        {
+            // in the band of the host, as the click (4th-order Butterworth), at the RMS of the uniform
+            // noise in that band whatever the oversampling
+            const double band = std::min(18000.0, 0.4 * fFi / fFactor);
+            fPunchNoiseLp1 = Biquad();
+            fPunchNoiseLp1.lowPass(band, 0.54119610014619698, fFi);
+            fPunchNoiseLp2 = Biquad();
+            fPunchNoiseLp2.lowPass(band, 1.3065629648763766, fFi);
+            fPunchNoiseGain = std::sqrt(0.5 * fFi / band);
+        }
         if (fPunchWav)
         {
             fPunchStep = fPunchSample->tableRate() / fFi;
@@ -968,6 +982,13 @@ private:
             fPunchE *= fPunchDe;
             return fPunchLp.active ? fPunchLp.process(y) : y;
         }
+        if (fPunchWave == kPunchNoise)
+        {
+            const double n = fPunchNoiseLp2.process(fPunchNoiseLp1.process(uniformNoise(fPunchRng)));
+            double y = fPunchAmp * fPunchE * fPunchNoiseGain * n;
+            fPunchE *= fPunchDe;
+            return fPunchLp.active ? fPunchLp.process(y) : y;
+        }
         const double f = std::min(fMax, fPunchEnd * std::exp(fPunchRatio * fPunchG));
         fPunchG *= fPunchDg;
         const double w = fPunchWave == kWaveSine ? std::sin(fPunchPhase)
@@ -982,14 +1003,19 @@ private:
         return y;
     }
 
-    double clickSample()
+    // white noise: SplitMix64 -> uniform in [-1, 1)
+    static double uniformNoise(uint64_t& state)
     {
-        // SplitMix64 -> uniform in [-1, 1)
-        uint64_t z = (fRng += 0x9e3779b97f4a7c15ULL);
+        uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
         z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
         z ^= z >> 31;
-        const double u = static_cast<double>(z >> 11) * (2.0 / 9007199254740992.0) - 1.0;
+        return static_cast<double>(z >> 11) * (2.0 / 9007199254740992.0) - 1.0;
+    }
+
+    double clickSample()
+    {
+        const double u = uniformNoise(fRng);
         const double c = fClickLp2.process(fClickLp1.process(fClickBp.process(u * fClickE)));
         fClickE *= fClickD;
         return c;
@@ -1206,7 +1232,9 @@ private:
     double fClickLp = 0;
     double fClickKeyTau = -1, fClickKeyTone = -1, fClickKeyFi = -1, fClickKeyLp = -1;
     Biquad fClickBp, fClickLp1, fClickLp2;
-    uint64_t fRng = 0, fClickSeed = 0, fClickKeySeed = 0;
+    uint64_t fRng = 0, fClickSeed = 0, fClickKeySeed = 0, fPunchRng = 0;
+    Biquad fPunchNoiseLp1, fPunchNoiseLp2;
+    double fPunchNoiseGain = 1.0;
 
     static const int kSpread = 12;
     int fChannel = 0;

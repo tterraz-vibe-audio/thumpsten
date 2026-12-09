@@ -48,7 +48,7 @@ int main()
     check(!validName("abcdefghijklmnopqrstuvwxy"), "name longer than 24 characters refused");
     float d[kParamCount];
     thumpstenDefaults(d);
-    check(!save("Default", d) && !save("euphoric", d), "factory names refused");
+    check(!save("Kick", d) && !save("hihat", d) && !save("euphoric", d), "factory names refused");
 
     // every parameter away from its default, odd values
     float a[kParamCount], b[kParamCount];

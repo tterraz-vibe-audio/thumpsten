@@ -61,7 +61,7 @@ enum ThumpstenParam {
                            //   before stages 2 and 3, against the output of the stage before
     kParamPunchSource,     // 0 its oscillator, 1 a sample (a WAV file: PunchSample.hpp; wave, start, end and
                            //   time without effect; no sample loaded: no punch)
-    kParamPunchWave,       // of the oscillator: 0 sine, 1 triangle, 2 saw, 3 square (ThumpstenWave)
+    kParamPunchWave,       // of the oscillator: 0 sine, 1 triangle, 2 saw, 3 square (ThumpstenWave), 4 white noise
     kParamPunchRoute,      // where it is added (ThumpstenRoute)
     kParamPunchStart,      // frequency at t = 0, Hz
     kParamPunchEnd,        // frequency it falls to, Hz
@@ -154,6 +154,10 @@ enum ThumpstenRoute
 };
 
 static const char* const kWaveNames[kWaveCount] = { "Sine", "Triangle", "Saw", "Square" };
+// the punch: the waves, and white noise (no pitch: Punch start, end and time unused)
+static const int kPunchNoise = kWaveCount;
+static const int kPunchWaveCount = kWaveCount + 1;
+static const char* const kPunchWaveNames[kPunchWaveCount] = { "Sine", "Triangle", "Saw", "Square", "Noise" };
 static const char* const kPunchSourceNames[kPunchSourceCount] = { "Oscillator", "Sample" };
 static const char* const kRouteNames[kRouteCount] = { "Stage 1", "Output", "Stage 2", "Stage 3", "Clipper" };
 
@@ -220,7 +224,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "clipper",      "Clipper",      "",     0.0f,     2.0f,     1.0f, true  },
     { "punch_level",  "Punch level",  "dB", -60.0f,     6.0f,   -60.0f, false },
     { "punch_source", "Punch source", "",     0.0f,     1.0f,     0.0f, true  },
-    { "punch_wave",   "Punch wave",   "",     0.0f,     3.0f,     0.0f, true  },
+    { "punch_wave",   "Punch wave",   "",     0.0f,     4.0f,     0.0f, true  },
     { "punch_route",  "Punch route",  "",     0.0f,     4.0f,     0.0f, true  },
     { "punch_start",  "Punch start",  "Hz",  50.0f, 10000.0f,  2000.0f, false },
     { "punch_end",    "Punch end",    "Hz",  20.0f,  2000.0f,   150.0f, false },
@@ -270,17 +274,31 @@ static inline int thumpstenFindParam(const char* const symbol)
 }
 
 // ------------------------------------------------------------------------------------------------
-// Factory presets: defaults + the settings given.  Set from recipes and measures, NOT by ear yet.
+// Factory presets: defaults + the settings given (and the envelopes drawn, if any).  Set from recipes and measures, NOT by ear yet,
+// except Kick, Snare and Hihat (the user's, by ear).  The plugin starts on the first one (Kick):
+// thumpstenStartValues; the defaults of the table above stay the base of the presets and the
+// value of a key missing from a user preset or an A / B set.
 
 struct ThumpstenSetting { int param; float value; };
 
 struct ThumpstenPreset {
     const char* name;
-    ThumpstenSetting settings[32];   // terminated by { -1, 0 }
+    ThumpstenSetting settings[48];   // terminated by { -1, 0 }
+    const char* envelopes;           // drawn envelopes (KickEnvelopes::toString); nullptr: flat
 };
 
 static const ThumpstenPreset kThumpstenPresets[] = {
-    { "Default", { { -1, 0 } } },
+    // the user's kick: low start, short hold, long decay; a triangle punch into the output
+    { "Kick", {
+        { kParamClickLevel, -14 }, { kParamClickDecay, 1.2f }, { kParamClickTone, 3000 }, { kParamTune, 2 },
+        { kParamPitchStart, 260 }, { kParamPitchTime, 22 }, { kParamPitchCurve, 40 },
+        { kParamAttack, 0 }, { kParamHold, 25 }, { kParamDecay, 520 }, { kParamLength, 650 }, { kParamFade, 30 },
+        { kParamDrive1, 5 }, { kParamHighCut1, 9000 }, { kParamShape2, kShapeOff },
+        { kParamOutLowCut, 20 }, { kParamOutput, -1 },
+        { kParamPunchLevel, -14 }, { kParamPunchWave, kWaveTriangle }, { kParamPunchRoute, kIntoOutput },
+        { kParamPunchStart, 900 }, { kParamPunchEnd, 180 }, { kParamPunchTime, 2 }, { kParamPunchDecay, 12 },
+        { kParamPunchTone, 6000 },
+        { -1, 0 } }, nullptr },
     // clean pitched tail, marked tok, two soft stages, mids scooped
     { "Euphoric", {
         { kParamPitchStart, 2500 }, { kParamPitchTime, 18 }, { kParamPitchCurve, 85 }, { kParamGlide, -1 },
@@ -289,18 +307,25 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPeakGain1, 4 }, { kParamPeakQ1, 1 },
         { kParamShape2, kShapeSoft }, { kParamDrive2, 9 }, { kParamPeakFreq2, 1200 },
         { kParamPeakGain2, -6 }, { kParamPeakQ2, 1.2f }, { kParamHighCut2, 12000 },
-        { -1, 0 } } },
-    // hard clipping, resonant sweep, fold: harsher tail
+        { -1, 0 } }, nullptr },
+    // the user's, by ear (2026-12-09): hard stage, then asym, then fold with a bump at 7 kHz (fizz);
+    // a resonant sweep (24 dB, Q 8) near 400 Hz into stage 2; a saw punch into stage 1; the clean
+    // low end of SUB under 120 Hz keeps the tail tuned
     { "Raw", {
-        { kParamPitchStart, 3000 }, { kParamPitchTime, 14 }, { kParamGlide, -3 },
-        { kParamHold, 180 }, { kParamDecay, 280 }, { kParamLength, 470 },
-        { kParamShape1, kShapeHard }, { kParamDrive1, 24 }, { kParamPeakFreq1, 700 },
-        { kParamPeakGain1, 6 }, { kParamPeakQ1, 2 },
-        { kParamSweepGain, 12 }, { kParamSweepStart, 4000 }, { kParamSweepEnd, 400 },
-        { kParamSweepTime, 80 }, { kParamSweepQ, 6 },
-        { kParamShape2, kShapeFold }, { kParamDrive2, 12 },
-        { kParamShape3, kShapeHard }, { kParamDrive3, 6 }, { kParamHighCut3, 10000 },
-        { -1, 0 } } },
+        { kParamPitchStart, 4000 }, { kParamPitchTime, 10 }, { kParamPitchCurve, 70 },
+        { kParamAttack, 0.3f }, { kParamHold, 180 }, { kParamDecay, 281.09402f }, { kParamLength, 498.20285f },
+        { kParamFade, 100 },
+        { kParamShape1, kShapeHard }, { kParamDrive1, 36 }, { kParamPeakFreq1, 150 }, { kParamPeakGain1, 3 },
+        { kParamSweepGain, 24 }, { kParamSweepStart, 322.9161f }, { kParamSweepEnd, 400 },
+        { kParamSweepTime, 249.99603f }, { kParamSweepQ, 8 },
+        { kParamShape2, kShapeAsym }, { kParamDrive2, 18 }, { kParamLowCut2, 80 }, { kParamPeakGain2, 10 },
+        { kParamShape3, kShapeFold }, { kParamDrive3, 5 }, { kParamPeakFreq3, 7000 }, { kParamPeakGain3, 6 },
+        { kParamPeakQ3, 0.7f },
+        { kParamOutput, 3.4363613f }, { kParamClipper, kClipperHard },
+        { kParamPunchLevel, -8 }, { kParamPunchWave, kWaveSaw }, { kParamPunchStart, 3000 }, { kParamPunchEnd, 300 },
+        { kParamPunchTime, 4 }, { kParamPunchDecay, 30 },
+        { kParamSubDry, -8.86412f }, { kParamSubWet, -1.5679455f },
+        { -1, 0 } }, nullptr },
     // gabber: one very hot soft stage, a bright hard one, shorter
     { "Hardcore", {
         { kParamPitchStart, 1200 }, { kParamPitchTime, 35 }, { kParamPitchCurve, 40 },
@@ -308,21 +333,21 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamShape1, kShapeSoft }, { kParamDrive1, 30 },
         { kParamShape2, kShapeHard }, { kParamDrive2, 12 }, { kParamPeakFreq2, 2500 },
         { kParamPeakGain2, 4 },
-        { -1, 0 } } },
+        { -1, 0 } }, nullptr },
     // short, punchy, little tail
     { "Tok", {
         { kParamClickLevel, -8 }, { kParamPitchStart, 4000 }, { kParamPitchTime, 8 },
         { kParamHold, 30 }, { kParamDecay, 120 }, { kParamLength, 250 },
         { kParamShape1, kShapeSoft }, { kParamDrive1, 12 },
         { kParamShape2, kShapeOff },
-        { -1, 0 } } },
+        { -1, 0 } }, nullptr },
     // almost clean sine kick
     { "Clean sub", {
         { kParamClickLevel, -60 }, { kParamPitchStart, 800 }, { kParamPitchTime, 30 },
         { kParamHold, 100 }, { kParamDecay, 400 }, { kParamLength, 500 },
         { kParamShape1, kShapeSoft }, { kParamDrive1, 3 },
         { kParamShape2, kShapeOff },
-        { -1, 0 } } },
+        { -1, 0 } }, nullptr },
     // the next two: settings fitted to the spectrogram of hardstyle kicks (LISEZMOI.md, "Pour reprendre");
     // long, almost pure low tail under a layer of saturated mids
     { "Deep", {
@@ -334,7 +359,7 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamShape2, kShapeAsym }, { kParamDrive2, 2.3f }, { kParamLowCut2, 17 }, { kParamPeakFreq2, 510 },
         { kParamPeakGain2, 11 },
         { kParamShape3, kShapeSoft }, { kParamDrive3, 3.1f }, { kParamOutput, 1.2f },
-        { -1, 0 } } },
+        { -1, 0 } }, nullptr },
     { "Crunch", {
         { kParamClickLevel, -3.4f }, { kParamPitchStart, 250 }, { kParamPitchTime, 45 }, { kParamPitchCurve, 82 },
         { kParamDecay, 570 }, { kParamLength, 1000 },
@@ -344,7 +369,52 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPeakGain2, -18 }, { kParamPeakQ2, 0.39f },
         { kParamShape3, kShapeAsym }, { kParamDrive3, 11 }, { kParamLowCut3, 65 }, { kParamPeakFreq3, 8300 },
         { kParamPeakGain3, 13 }, { kParamOutput, 3.6f },
-        { -1, 0 } } },
+        { -1, 0 } }, nullptr },
+    // the next two: the user's, by ear.  Snare: long click into stage 2, body two octaves up through
+    // high-passed stages, a triangle punch for the tone, the dry sub (600 Hz) for the body
+    { "Snare", {
+        { kParamClickLevel, 0 }, { kParamClickDecay, 20 }, { kParamClickTone, 4500 }, { kParamClickRoute, kIntoStage2 },
+        { kParamTune, 24 }, { kParamPitchStart, 260 }, { kParamPitchTime, 12 },
+        { kParamHold, 8 }, { kParamDecay, 200 }, { kParamLength, 420 }, { kParamFade, 40 },
+        { kParamDrive1, 0 }, { kParamLowCut1, 1000 }, { kParamPeakFreq1, 40 }, { kParamPeakQ1, 0.3f },
+        { kParamShape2, kShapeSoft }, { kParamDrive2, 18 }, { kParamLowCut2, 1000 }, { kParamPeakFreq2, 6000 },
+        { kParamPeakGain2, 2 }, { kParamPeakQ2, 0.7f }, { kParamHighCut2, 12000 },
+        { kParamShape3, kShapeSoft }, { kParamPeakGain3, -4 }, { kParamPeakQ3, 0.7f },
+        { kParamOutLowCut, 60 }, { kParamOutput, -3 },
+        { kParamPunchLevel, -6 }, { kParamPunchWave, kWaveTriangle }, { kParamPunchRoute, kIntoOutput },
+        { kParamPunchStart, 420 }, { kParamPunchEnd, 330 }, { kParamPunchTime, 8 }, { kParamPunchDecay, 110 },
+        { kParamPunchTone, 3000 },
+        { kParamSubDry, 3 }, { kParamSubSplit, 600 }, { kParamSubWet, -60 },
+        { -1, 0 } }, nullptr },
+    // Hihat: the click alone, bright, into stage 2 (hard), the body cut off by stage 1
+    { "Hihat", {
+        { kParamClickLevel, 0 }, { kParamClickDecay, 9 }, { kParamClickTone, 11000 }, { kParamClickRoute, kIntoStage2 },
+        { kParamPitchStart, 100 }, { kParamPitchTime, 1 },
+        { kParamHold, 0 }, { kParamDecay, 10 }, { kParamLength, 110 },
+        { kParamDrive1, 0 }, { kParamLowCut1, 1000 }, { kParamPeakFreq1, 40 }, { kParamPeakGain1, -24 },
+        { kParamPeakQ1, 0.3f }, { kParamHighCut1, 500 },
+        { kParamDrive2, 10 }, { kParamLowCut2, 1000 }, { kParamPeakFreq2, 10000 }, { kParamPeakGain2, 4 },
+        { kParamShape3, kShapeSoft }, { kParamLowCut3, 1000 }, { kParamPeakFreq3, 7500 },
+        { kParamOutLowCut, 200 }, { kParamOutput, -10 },
+        { kParamSubSplit, 600 }, { kParamSubWet, -60 },
+        { -1, 0 } }, nullptr },
+    // Clap: the user's, by ear.  The click alone, low tone, into a very hot stage 2; four hits drawn on
+    // the volume of the output, the last one decaying
+    { "Clap", {
+        { kParamClickLevel, 0 }, { kParamClickDecay, 20 }, { kParamClickTone, 1800 }, { kParamClickRoute, kIntoStage2 },
+        { kParamPitchStart, 100 }, { kParamPitchTime, 1 },
+        { kParamHold, 0 }, { kParamDecay, 10 }, { kParamLength, 380 }, { kParamFade, 30 },
+        { kParamDrive1, 0 }, { kParamLowCut1, 1000 }, { kParamPeakFreq1, 40 }, { kParamPeakGain1, -24 },
+        { kParamPeakQ1, 0.3f }, { kParamHighCut1, 500 },
+        { kParamShape2, kShapeSoft }, { kParamDrive2, 44 }, { kParamLowCut2, 700 }, { kParamPeakFreq2, 1400 },
+        { kParamPeakGain2, 6 }, { kParamPeakQ2, 1.2f }, { kParamHighCut2, 7500 },
+        { kParamShape3, kShapeSoft }, { kParamLowCut3, 500 }, { kParamPeakFreq3, 3200 }, { kParamPeakGain3, 3 },
+        { kParamPeakQ3, 0.8f }, { kParamHighCut3, 12000 },
+        { kParamOutLowCut, 150 }, { kParamOutput, -7 },
+        { kParamSubSplit, 600 }, { kParamSubWet, -60 },
+        { -1, 0 } },
+      "out=0:1:-0.25 0.0236841999:0.100000001:0 0.0289473999:1:-0.25 0.0526316017:0.100000001:0"
+      " 0.0578946993:1:-0.25 0.0815789029:0.100000001:0 0.0868420973:0.75:-0.449999988 1:0:0" },
 };
 
 static const int kThumpstenPresetCount = sizeof(kThumpstenPresets) / sizeof(kThumpstenPresets[0]);
@@ -354,6 +424,28 @@ static inline void thumpstenApplyPreset(const int index, float* const p)
     thumpstenDefaults(p);
     for (const ThumpstenSetting* s = kThumpstenPresets[index].settings; s->param >= 0; ++s)
         p[s->param] = s->value;
+}
+
+// the drawn envelopes of a factory preset, as text ("": flat)
+static inline const char* thumpstenPresetEnvelopes(const int index)
+{
+    const char* const e = kThumpstenPresets[index].envelopes;
+    return e != nullptr ? e : "";
+}
+
+// the values the plugin starts on (and its defaults for the host): those of the first preset
+static inline void thumpstenStartValues(float* const p)
+{
+    thumpstenApplyPreset(0, p);
+}
+
+static inline float thumpstenStartValue(const int i)
+{
+    if (i < 0 || i >= kParamCount)
+        return i >= 0 && i < kParamTotal ? kThumpstenParams[i].def : 0.0f;
+    float p[kParamCount];
+    thumpstenStartValues(p);
+    return p[i];
 }
 
 #endif

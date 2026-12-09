@@ -199,7 +199,7 @@ the kick, and the parts exported one by one do not add up exactly to it.
 % ==============================================================================================
 \section{The settings}
 
-The tables give the ranges and the defaults. ``off'': the value that switches the function off.
+The tables give the ranges and the defaults (those of the \textsf{Kick} preset, which the plugin opens on). ``off'': the value that switches the function off.
 
 \subsection{1 BODY: the wave and the pitch fall}
 
@@ -207,10 +207,10 @@ The tables give the ranges and the defaults. ``off'': the value that switches th
 \toprule
 Knob & Range & Default & Role \\ \midrule
 \ctl{WAVE} & sine -- square & sine & wave: sine, triangle, saw, square, and in between \\
-\ctl{TUNE} & $\pm 24$ semitones & 0 & tuning of the tail against the MIDI note \\
-\ctl{START} & 100\,Hz -- 10\,kHz & 2.5\,kHz & pitch at the start of the kick \\
-\ctl{TIME} & 1 -- 200\,ms & 20\,ms & time constant of the fall \\
-\ctl{CURVE} & 0 -- 100\,\% & 60\,\% & shape of the fall \\ \bottomrule
+\ctl{TUNE} & $\pm 24$ semitones & $+2$ & tuning of the tail against the MIDI note \\
+\ctl{START} & 100\,Hz -- 10\,kHz & 260\,Hz & pitch at the start of the kick \\
+\ctl{TIME} & 1 -- 200\,ms & 22\,ms & time constant of the fall \\
+\ctl{CURVE} & 0 -- 100\,\% & 40\,\% & shape of the fall \\ \bottomrule
 \end{tabularx}
 
 \medskip
@@ -238,11 +238,11 @@ whatever the wave.
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{ATTACK} & 0 -- 200\,ms & 0.5\,ms & rise of the level (raised cosine); 0: instant \\
-\ctl{HOLD} & 0 -- 1,000\,ms & 150\,ms & full level: the body of the tail; at most up to the fade-out \\
-\ctl{DECAY} & 10 -- 3,000\,ms & 300\,ms & exponential fall to $-60$\dB \\
-\ctl{LENGTH} & 50 -- 3,000\,ms & 450\,ms & length of the kick, at least \ctl{ATTACK} + \ctl{FADE} \\
-\ctl{FADE} & 1 -- 100\,ms & 10\,ms & fade-out, before \ctl{LENGTH} \\ \bottomrule
+\ctl{ATTACK} & 0 -- 200\,ms & 0 & rise of the level (raised cosine); 0: instant \\
+\ctl{HOLD} & 0 -- 1,000\,ms & 25\,ms & full level: the body of the tail; at most up to the fade-out \\
+\ctl{DECAY} & 10 -- 3,000\,ms & 520\,ms & exponential fall to $-60$\dB \\
+\ctl{LENGTH} & 50 -- 3,000\,ms & 650\,ms & length of the kick, at least \ctl{ATTACK} + \ctl{FADE} \\
+\ctl{FADE} & 1 -- 100\,ms & 30\,ms & fade-out, before \ctl{LENGTH} \\ \bottomrule
 \end{tabularx}
 
 \medskip
@@ -264,21 +264,23 @@ of the travel. \ctl{LENGTH} ends the kick whatever happens; in hardstyle, about 
 \toprule
 Knob & Range & Default & Role \\ \midrule
 \ctl{OSC | WAV} & & OSC & its oscillator or a sound file \\
-\ctl{SINE | TRI | SAW | SQR} & & SINE & wave of the oscillator (OSC only) \\
-\ctl{S1 | S2 | S3 | OUT | CLIP} & & S1 & where the punch enters the chain \\
-\ctl{LEVEL} & $-60$ -- $+6$\dB & off & level at the start; minimum: off \\
-\ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & pitch at the start \\
-\ctl{END} & 20\,Hz -- 2\,kHz & 150\,Hz & pitch it falls to \\
-\ctl{TIME} & 0.5 -- 100\,ms & 6\,ms & time constant of the fall \\
-\ctl{DECAY} & 5 -- 500\,ms & 40\,ms & fall of the level to $-60$\dB \\
-\ctl{TONE} & 200\,Hz -- 20\,kHz & off & low-pass (12\dB/octave); maximum: off \\ \bottomrule
+\ctl{SINE | TRI | SAW | SQR | NOISE} & & TRI & wave of the oscillator, or white noise (OSC only) \\
+\ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & where the punch enters the chain \\
+\ctl{LEVEL} & $-60$ -- $+6$\dB & $-14$\dB & level at the start; minimum: off \\
+\ctl{START} & 50\,Hz -- 10\,kHz & 900\,Hz & pitch at the start \\
+\ctl{END} & 20\,Hz -- 2\,kHz & 180\,Hz & pitch it falls to \\
+\ctl{TIME} & 0.5 -- 100\,ms & 2\,ms & time constant of the fall \\
+\ctl{DECAY} & 5 -- 500\,ms & 12\,ms & fall of the level to $-60$\dB \\
+\ctl{TONE} & 200\,Hz -- 20\,kHz & 6\,kHz & low-pass (12\dB/octave); maximum: off \\ \bottomrule
 \end{tabularx}
 
 \medskip
 The punch gives an attack that does not depend on the note: its pitch falls from \ctl{START} to
-\ctl{END} whatever note is played, without \ctl{TUNE}, glide, legato or bend. It is off by
-default and in every factory preset (figure~\ref{fig:punch}). Its oscillator is a sine, a slightly
-brighter triangle, a saw (bright, all harmonics) or a square (hollow and bright). The selector
+\ctl{END} whatever note is played, without \ctl{TUNE}, glide, legato or bend. \textsf{Kick}
+(the one the plugin opens on), \textsf{Raw} and \textsf{Snare} use it (figure~\ref{fig:punch}). Its oscillator is a sine, a slightly
+brighter triangle, a saw (bright, all harmonics) or a square (hollow and bright). \ctl{NOISE}
+replaces it with white noise, without pitch (\ctl{START}, \ctl{END} and \ctl{TIME} unused): a
+burst that \ctl{DECAY} shortens and \ctl{TONE} darkens, longer and softer than the click. The selector
 \ctl{S1}\dots\ctl{CLIP} chooses where it enters:
 \begin{itemize}
 \item \ctl{S1}: into stage~1 with the body, it melts into its saturation (a saturated ``tok''); its
@@ -311,9 +313,9 @@ and with a punch into \ctl{OUT}.}
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-12$\dBFS & peak of the click; minimum: off \\
-\ctl{DECAY} & 0.2 -- 20\,ms & 2\,ms & time constant: short, a tick; long, a burst \\
-\ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre of the band-pass: low, a thud; high, a tick \\
+\ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-14$\dBFS & peak of the click; minimum: off \\
+\ctl{DECAY} & 0.2 -- 20\,ms & 1.2\,ms & time constant: short, a tick; long, a burst \\
+\ctl{TONE} & 200\,Hz -- 16\,kHz & 3\,kHz & centre of the band-pass: low, a thud; high, a tick \\
 \ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & where the click enters the chain (as \ctl{PUNCH}) \\
 \ctl{STEREO} & off | on & off & another noise on the right: a wide click \\
 \bottomrule
@@ -370,16 +372,16 @@ Each stage saturates, then filters. The selector chooses the shape:
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{DRIVE} & 0 -- 48\dB & 18 / 6 / 0\dB & gain before the saturation \\
+\ctl{DRIVE} & 0 -- 48\dB & 5 / 6 / 0\dB & gain before the saturation \\
 \ctl{LOW CUT} & 10\,Hz -- 1\,kHz & off & high-pass 12\dB/octave; minimum: off \\
-\ctl{HIGH CUT} & 500\,Hz -- 20\,kHz & off & low-pass 12\dB/octave; maximum: off \\
+\ctl{HIGH CUT} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & low-pass 12\dB/octave; maximum: off \\
 \ctl{PEAK FREQ} & 40\,Hz -- 10\,kHz & 120\,Hz / 1.5 / 3\,kHz & centre of the bell \\
 \ctl{PEAK GAIN} & $\pm 24$\dB & off & gain of the bell; 0: off \\
 \ctl{PEAK Q} & 0.3 -- 10 & 1 & width of the bell (high: narrow) \\ \bottomrule
 \end{tabularx}
 
 \medskip
-Default shapes: SOFT, HARD, OFF. The filters of a stage decide what the next stage will saturate:
+Default shapes: SOFT, OFF, OFF. The filters of a stage decide what the next stage will saturate:
 a bump around 110\,Hz in stage~1 feeds the body, a dip around 1\,kHz in stage~2 takes some
 harshness away, a \ctl{HIGH CUT} tames the fizz. This is the recipe of the hardstyle kick:
 distort, equalise, distort again (figure~\ref{fig:spectra}). The dry/wet envelope of a stage
@@ -415,8 +417,8 @@ distorted by the next stages, it gives the screech of raw kicks.
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{LOW CUT} & 10 -- 200\,Hz & 25\,Hz & high-pass 12\dB/octave: rumble and DC \\
-\ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain before the clipper \\
+\ctl{LOW CUT} & 10 -- 200\,Hz & 20\,Hz & high-pass 12\dB/octave: rumble and DC \\
+\ctl{OUTPUT} & $-24$ -- $+12$\dB & $-1$\dB & gain before the clipper \\
 \ctl{WIDTH} & 0 -- 100\,\% & off & stereo width of the mids and highs; 0: off \\
 \ctl{ABOVE} & 100 -- 2000\,Hz & 300\,Hz & \ctl{WIDTH} acts above this frequency \\
 \ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & clipper to 0\dBFS \\ \bottomrule
@@ -499,18 +501,26 @@ same samples. In Live mode:
 
 \subsection{Factory presets}
 \begin{itemize}
-\item \textsf{Default}: the default values.
+\item \textsf{Kick}: the one the plugin opens on; low start (260\,Hz), long tail, one soft
+  stage, triangle punch into the output.
 \item \textsf{Euphoric}: clean, tuned tail, marked ``tok'', two soft stages, scooped mids; even
   pitch fall (\ctl{CURVE} 85\,\%).
-\item \textsf{Raw}: hard clipping, resonant sweep, folding: a harsh, chaotic tail.
+\item \textsf{Raw}: a hard stage, then an asymmetric one, then folding with a bump around 7\,kHz
+  (the high fizz), resonant sweep around 400\,Hz, saw punch into stage~1; the tail stays tuned
+  thanks to the clean low end of SUB.
 \item \textsf{Hardcore}: a very hot soft stage, then a bright hard one, shorter.
 \item \textsf{Tok}: short and punchy, little tail, marked click.
 \item \textsf{Clean sub}: an almost pure sine.
 \item \textsf{Deep}: a long, deep tail under a thin layer of saturated mids.
 \item \textsf{Crunch}: a long tail with a thicker, grainier layer of mids.
+\item \textsf{Snare}: a snare drum: long click into stage~2, body two octaves above the note,
+  punch for the tone, clean low end (\ctl{DRY}) for the skin.
+\item \textsf{Hihat}: a hi-hat: the click alone, bright, saturated by stage~2.
+\item \textsf{Clap}: the click alone, low, saturated hard by stage~2; four hits drawn on the
+  output volume.
 \end{itemize}
-They are set from known recipes (the last two, from measurements of hardstyle kicks) and not tuned by ear yet: take them as starting points. They make
-the envelopes flat.
+\textsf{Kick}, \textsf{Raw}, \textsf{Snare}, \textsf{Hihat} and \textsf{Clap} are tuned by ear. The others are set from known recipes (\textsf{Deep} and \textsf{Crunch}, from measurements of hardstyle kicks) and not tuned by ear yet: take them as starting points. They make
+the envelopes flat, except \textsf{Clap}, which sets its own.
 
 \subsection{Your presets}
 In the list, \textsf{Save current settings\ldots} saves the settings of the sound under a name

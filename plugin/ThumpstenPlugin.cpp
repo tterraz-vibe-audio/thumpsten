@@ -79,7 +79,7 @@ protected:
         p.unit = q.unit;
         p.ranges.min = q.min;
         p.ranges.max = q.max;
-        p.ranges.def = q.def;
+        p.ranges.def = thumpstenStartValue(static_cast<int>(index));   // the first preset (Kick)
         p.hints = thumpstenIsOutputParam(static_cast<int>(index)) ? kParameterIsOutput : kParameterIsAutomatable;
         if (q.integer)
             p.hints |= kParameterIsInteger;
@@ -99,7 +99,7 @@ protected:
             enumeration(p, kPunchSourceNames, kPunchSourceCount);
             break;
         case kParamPunchWave:
-            enumeration(p, kWaveNames, kWaveCount);
+            enumeration(p, kPunchWaveNames, kPunchWaveCount);
             break;
         case kParamPunchRoute:
         case kParamClickRoute:
@@ -189,8 +189,10 @@ protected:
         for (int i = 0; i < kParamCount; ++i)
             if (thumpstenIsPresetParam(i))
                 fPlayer.setParam(i, p[i]);
-        fStates[kStateEnvelopes] = "";
-        setPendingEnvelopes(KickEnvelopes());
+        KickEnvelopes e;
+        e.fromString(thumpstenPresetEnvelopes(static_cast<int>(index)));
+        fStates[kStateEnvelopes] = e.toString().c_str();
+        setPendingEnvelopes(e);
     }
 
     float getParameterValue(const uint32_t index) const override

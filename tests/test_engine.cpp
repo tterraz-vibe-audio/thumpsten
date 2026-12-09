@@ -506,6 +506,8 @@ int main()
     // sustain holds the tail; the kick released at once is the rendered one
     for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
     {
+        if (std::strcmp(kThumpstenPresets[pr].name, "Hihat") == 0 || std::strcmp(kThumpstenPresets[pr].name, "Clap") == 0)
+            continue;   // their body cut by the filters of stage 1: no tail to hold
         thumpstenApplyPreset(pr, p);
         p[kParamLength] = 100.0f;
         p[kParamFade] = 10.0f;
@@ -1141,7 +1143,9 @@ int main()
                     done += n;
                 }
                 check(sameKick(hyb, full), fmt("envelope: head + live tail == live, preset %g, sustain %g", pr, sustain));
-                if (sustain)
+                // Raw: with these envelopes (stages half wet), its held tail wavers by itself (fold,
+                // resonant sweep, about 0.6 dB): no steady level to compare
+                if (sustain && std::strcmp(kThumpstenPresets[pr].name, "Raw") != 0)
                 {
                     const int d = KickVoice::latencyFor(48000);
                     const long ah = std::lround((p[kParamAttack] + p[kParamHold]) * 1e-3 * 48000);
@@ -1504,6 +1508,7 @@ int main()
         {
             thumpstenApplyPreset(pr, p);
             p[kParamPunchLevel] = -6.0f;
+            p[kParamSubDry] = kThumpstenParams[kParamSubDry].min;   // Snare: the dry sub, another source
             std::vector<float> a, b;
             renderKick(p, f1, 48000, a, false, 0, nullptr, nullptr, 7u);
             renderKick(p, f1, 48000, b, false, 0, nullptr, nullptr, 1u);
@@ -1604,18 +1609,23 @@ int main()
             thumpstenApplyPreset(pr, p);
             p[kParamClipper] = 0.0f;
             p[kParamHold] = 500.0f; p[kParamLength] = 600.0f; p[kParamOutput] = 0.0f;
+            // the sub of the defaults and an output low cut under the note (Snare, Hihat: wet off, Hihat:
+            // 200 Hz); the note tuned (Kick +2, Snare +24 semitones)
+            p[kParamSubWet] = 0.0f; p[kParamSubDry] = none;
+            p[kParamOutLowCut] = std::min(p[kParamOutLowCut], 25.0f);
+            const double fn = f1 * std::pow(2.0, p[kParamTune] / 12.0);
             renderKick(p, f1, 48000, off, true);
             p[kParamSubWet] = -0.1f;
             renderKick(p, f1, 48000, on, true);
-            const double jump = tone(on, f1) - tone(off, f1);
+            const double jump = tone(on, fn) - tone(off, fn);
             check(std::fabs(jump) < 0.5, fmt("sub, preset %g, wet -0.1 dB: %g dB off", pr, jump));
             p[kParamSubWet] = none; p[kParamSubDry] = 6.0f;
             renderKick(p, f1, 48000, on, true);
-            const double gain = tone(on, f1);
+            const double gain = tone(on, fn);
             p[kParamSubDry] = 0.0f;
             renderKick(p, f1, 48000, on, true);
             renderKick(p, f1, 48000, muted, true, 0, nullptr, nullptr, 1u << kElementSub);
-            const double level = tone(on, f1), rest = tone(muted, f1);
+            const double level = tone(on, fn), rest = tone(muted, fn);
             check(std::fabs(gain - level - 6.0) < 1.0, fmt("sub, preset %g, dry 6 dB: %g dB", pr, gain - level));
             check(std::fabs(level) < 1.5 && rest < -20.0, fmt("sub, preset %g: %g dB, the rest %g dB", pr, level, rest));
             // head + live tail == rendered, to the bit
@@ -1910,6 +1920,107 @@ int main()
                 v.process(b.data() + k.tailStart, static_cast<long>(b.size()) - k.tailStart);
                 check(finite && peak <= 1.0 + 1e-6 && a == b, fmt("waves: preset %g, wave %g: finite, peak %g, head + tail", pr, w, peak));
             }
+    }
+
+    // 28. envelopes of the factory presets: valid, written as toString writes them (read back to the
+    // bit), not flat when given; the others flat.  Clap: four hits on the output volume
+    {
+        int withEnv = 0;
+        for (int pr = 0; pr < kThumpstenPresetCount; ++pr)
+        {
+            const char* const text = thumpstenPresetEnvelopes(pr);
+            KickEnvelopes e;
+            const bool ok = e.fromString(text);
+            const bool given = *text != 0;
+            withEnv += given ? 1 : 0;
+            check(ok && e.toString() == text && (given ? !(e == KickEnvelopes()) : e == KickEnvelopes()),
+                  fmt("envelopes of preset %g: valid, canonical, flat only when not given", pr));
+            if (std::strcmp(kThumpstenPresets[pr].name, "Clap") != 0)
+                continue;
+            thumpstenApplyPreset(pr, p);
+            std::vector<float> withIt, flat;
+            renderKick(p, f1, 48000, withIt, false, 0, &e);
+            renderKick(p, f1, 48000, flat, false);
+            // the dips of the drawn volume (0.1 at 2.4, 5.3, 8.2 % of the length) between the hits
+            const long len = static_cast<long>(withIt.size());
+            const double dip = rms(withIt, std::lround(0.0526 * len) - 48, std::lround(0.0526 * len) + 48);
+            const double hit = rms(withIt, std::lround(0.0289 * len) + 48, std::lround(0.0289 * len) + 240);
+            check(withIt != flat && dip < 0.3 * hit, fmt("Clap: hits drawn, dip %g, hit %g", dip, hit));
+        }
+        check(withEnv == 1, fmt("factory presets with envelopes: %g (Clap)", withEnv));
+    }
+
+    // 29. punch wave Noise: the same every time, head + live tail == rendered (bit); its pitch
+    // settings do nothing; in the band of the host at the same RMS whatever the rate (oversampling);
+    // much brighter than the sine punch; the decay and the tone still shape it
+    {
+        const unsigned punchAlone = ((1u << kElementCount) - 1u) & ~(1u << kElementPunch);
+        auto bandRms = [](const std::vector<float>& x, const double fs, const double ms0, const double ms1) {
+            return rms(x, std::lround(ms0 * 1e-3 * fs), std::lround(ms1 * 1e-3 * fs));
+        };
+        defaults(p);
+        p[kParamPunchLevel] = -6.0f; p[kParamPunchWave] = static_cast<float>(kPunchNoise);
+        p[kParamPunchDecay] = 200.0f; p[kParamPunchRoute] = kIntoOutput;
+        std::vector<float> a, b, c;
+        renderKick(p, f1, 48000, a, false);
+        renderKick(p, f1, 48000, b, false);
+        RenderedKick k;
+        renderKickAndTail(p, f1, 48000, k);
+        std::vector<float> h(k.samples.begin(), k.samples.begin() + k.tailStart);
+        h.resize(k.samples.size());
+        KickVoice v = k.tail;
+        v.release();
+        v.process(h.data() + k.tailStart, static_cast<long>(h.size()) - k.tailStart);
+        check(a == b && a == h, "punch noise: the same every time, head + tail == rendered (bit)");
+        p[kParamPunchStart] = 9000.0f; p[kParamPunchEnd] = 30.0f; p[kParamPunchTime] = 80.0f;
+        renderKick(p, f1, 48000, c, false);
+        check(c == a, "punch noise: start, end and time do nothing");
+        for (const int q : { kParamPunchStart, kParamPunchEnd, kParamPunchTime })
+            p[q] = kThumpstenParams[q].def;
+        // the punch alone, clean (clipper off): RMS over 5-25 ms at three rates
+        p[kParamClipper] = kClipperOff;
+        double r[3];
+        const double rates[3] = { 44100.0, 48000.0, 96000.0 };
+        for (int i = 0; i < 3; ++i)
+        {
+            std::vector<float> x;
+            renderKick(p, f1, rates[i], x, false, 0, nullptr, nullptr, punchAlone);
+            r[i] = bandRms(x, rates[i], 5.0, 25.0);
+        }
+        const double spread = 20.0 * std::log10(std::max({ r[0], r[1], r[2] }) / std::min({ r[0], r[1], r[2] }));
+        check(spread < 1.0, fmt("punch noise: RMS at 44.1, 48, 96 kHz within %g dB", spread));
+        // brighter than the sine: share of the power above 5 kHz
+        auto above = [](const std::vector<float>& x, const double fs) {
+            const long n0 = std::lround(0.005 * fs), n = 4096;
+            std::complex<double> s;
+            double hi = 0.0, all = 0.0;
+            for (int f = 1; f < n / 2; ++f)
+            {
+                s = 0.0;
+                for (long i = 0; i < n; ++i)
+                    s += static_cast<double>(x[n0 + i]) * std::polar(1.0, -2.0 * M_PI * f * i / n);
+                const double pw = std::norm(s);
+                all += pw;
+                if (f * fs / n > 5000.0)
+                    hi += pw;
+            }
+            return hi / all;
+        };
+        std::vector<float> noise, sine, toned, shortDecay;
+        renderKick(p, f1, 48000, noise, false, 0, nullptr, nullptr, punchAlone);
+        p[kParamPunchWave] = kWaveSine;
+        renderKick(p, f1, 48000, sine, false, 0, nullptr, nullptr, punchAlone);
+        p[kParamPunchWave] = static_cast<float>(kPunchNoise);
+        const double hn = above(noise, 48000), hs = above(sine, 48000);
+        check(hn > 0.5 && hs < 0.01, fmt("punch noise: %g of its power above 5 kHz (sine %g)", hn, hs));
+        p[kParamPunchTone] = 1000.0f;
+        renderKick(p, f1, 48000, toned, false, 0, nullptr, nullptr, punchAlone);
+        p[kParamPunchTone] = kThumpstenParams[kParamPunchTone].max;
+        p[kParamPunchDecay] = 20.0f;
+        renderKick(p, f1, 48000, shortDecay, false, 0, nullptr, nullptr, punchAlone);
+        const double ht = above(toned, 48000);
+        const double late = bandRms(shortDecay, 48000, 30.0, 40.0), lateLong = bandRms(noise, 48000, 30.0, 40.0);
+        check(ht < 0.05 && late < 0.01 * lateLong, fmt("punch noise: tone 1 kHz %g above 5 kHz; decay 20 ms %g vs %g", ht, late, lateLong));
     }
 
     std::printf("%d checks, %d failures\n", gChecks, gFailures);

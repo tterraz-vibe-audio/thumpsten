@@ -161,7 +161,7 @@ public:
 
     KickPlayer()
     {
-        thumpstenDefaults(fP);
+        thumpstenStartValues(fP);
         for (int i = 0; i < kParamCount; ++i)
             fShared[i].store(fP[i], std::memory_order_relaxed);
         shareEnvelopes();

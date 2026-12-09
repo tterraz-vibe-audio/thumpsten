@@ -205,7 +205,7 @@ sonne pas comme dans le kick, et les parties exportées une à une ne redonnent 
 % ==============================================================================================
 \section{Les réglages}
 
-Les tableaux donnent les plages et les valeurs par défaut. « off » : la valeur qui coupe la
+Les tableaux donnent les plages et les valeurs par défaut (celles du préréglage \textsf{Kick}, sur lequel le greffon s'ouvre). « off » : la valeur qui coupe la
 fonction.
 
 \subsection{1 BODY : la forme d'onde et la chute de hauteur}
@@ -214,10 +214,10 @@ fonction.
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{WAVE} & sine -- square & sine & forme d'onde : sinus, triangle, dent de scie, carré, et entre les deux \\
-\ctl{TUNE} & $\pm 24$ demi-tons & 0 & accord de la queue par rapport à la note MIDI \\
-\ctl{START} & 100\,Hz -- 10\,kHz & 2,5\,kHz & hauteur au départ du kick \\
-\ctl{TIME} & 1 -- 200\,ms & 20\,ms & constante de temps de la chute \\
-\ctl{CURVE} & 0 -- 100\,\% & 60\,\% & forme de la chute \\ \bottomrule
+\ctl{TUNE} & $\pm 24$ demi-tons & $+2$ & accord de la queue par rapport à la note MIDI \\
+\ctl{START} & 100\,Hz -- 10\,kHz & 260\,Hz & hauteur au départ du kick \\
+\ctl{TIME} & 1 -- 200\,ms & 22\,ms & constante de temps de la chute \\
+\ctl{CURVE} & 0 -- 100\,\% & 40\,\% & forme de la chute \\ \bottomrule
 \end{tabularx}
 
 \medskip
@@ -245,11 +245,11 @@ La dent de scie, dissymétrique, apporte des harmoniques paires que l'étage \ct
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{ATTACK} & 0 -- 200\,ms & 0,5\,ms & montée du niveau (cosinus) ; 0 : immédiate \\
-\ctl{HOLD} & 0 -- 1\,000\,ms & 150\,ms & plein niveau : le corps de la queue ; au plus jusqu'au fondu \\
-\ctl{DECAY} & 10 -- 3\,000\,ms & 300\,ms & chute exponentielle jusqu'à $-60$\dB \\
-\ctl{LENGTH} & 50 -- 3\,000\,ms & 450\,ms & longueur du kick, au moins \ctl{ATTACK} + \ctl{FADE} \\
-\ctl{FADE} & 1 -- 100\,ms & 10\,ms & fondu de fin, avant \ctl{LENGTH} \\ \bottomrule
+\ctl{ATTACK} & 0 -- 200\,ms & 0 & montée du niveau (cosinus) ; 0 : immédiate \\
+\ctl{HOLD} & 0 -- 1\,000\,ms & 25\,ms & plein niveau : le corps de la queue ; au plus jusqu'au fondu \\
+\ctl{DECAY} & 10 -- 3\,000\,ms & 520\,ms & chute exponentielle jusqu'à $-60$\dB \\
+\ctl{LENGTH} & 50 -- 3\,000\,ms & 650\,ms & longueur du kick, au moins \ctl{ATTACK} + \ctl{FADE} \\
+\ctl{FADE} & 1 -- 100\,ms & 30\,ms & fondu de fin, avant \ctl{LENGTH} \\ \bottomrule
 \end{tabularx}
 
 \medskip
@@ -272,22 +272,24 @@ hardstyle, environ un temps.
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{OSC | WAV} & & OSC & son oscillateur ou un fichier son \\
-\ctl{SINE | TRI | SAW | SQR} & & SINE & forme de l'oscillateur (OSC seulement) \\
-\ctl{S1 | S2 | S3 | OUT | CLIP} & & S1 & endroit où le punch entre dans la chaîne \\
-\ctl{LEVEL} & $-60$ -- $+6$\dB & off & niveau au départ ; minimum : coupé \\
-\ctl{START} & 50\,Hz -- 10\,kHz & 2\,kHz & hauteur au départ \\
-\ctl{END} & 20\,Hz -- 2\,kHz & 150\,Hz & hauteur d'arrivée \\
-\ctl{TIME} & 0,5 -- 100\,ms & 6\,ms & constante de temps de la chute \\
-\ctl{DECAY} & 5 -- 500\,ms & 40\,ms & chute du niveau jusqu'à $-60$\dB \\
-\ctl{TONE} & 200\,Hz -- 20\,kHz & off & passe-bas (12\dB/octave) ; maximum : coupé \\ \bottomrule
+\ctl{SINE | TRI | SAW | SQR | NOISE} & & TRI & forme de l'oscillateur, ou bruit blanc (OSC seulement) \\
+\ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & endroit où le punch entre dans la chaîne \\
+\ctl{LEVEL} & $-60$ -- $+6$\dB & $-14$\dB & niveau au départ ; minimum : coupé \\
+\ctl{START} & 50\,Hz -- 10\,kHz & 900\,Hz & hauteur au départ \\
+\ctl{END} & 20\,Hz -- 2\,kHz & 180\,Hz & hauteur d'arrivée \\
+\ctl{TIME} & 0,5 -- 100\,ms & 2\,ms & constante de temps de la chute \\
+\ctl{DECAY} & 5 -- 500\,ms & 12\,ms & chute du niveau jusqu'à $-60$\dB \\
+\ctl{TONE} & 200\,Hz -- 20\,kHz & 6\,kHz & passe-bas (12\dB/octave) ; maximum : coupé \\ \bottomrule
 \end{tabularx}
 
 \medskip
 Le punch donne une attaque qui ne dépend pas de la note : sa hauteur tombe de \ctl{START} à
-\ctl{END} quelle que soit la note jouée, sans \ctl{TUNE}, ni glide, ni legato, ni bend. Il est
-coupé par défaut et dans tous les préréglages d'usine (figure~\ref{fig:punch}). Son oscillateur est un
+\ctl{END} quelle que soit la note jouée, sans \ctl{TUNE}, ni glide, ni legato, ni bend. \textsf{Kick}
+(celui de l'ouverture), \textsf{Raw} et \textsf{Snare} s'en servent (figure~\ref{fig:punch}). Son oscillateur est un
 sinus, un triangle un peu plus brillant, une dent de scie (brillante, toutes les harmoniques) ou un
-carré (creux et brillant). Le sélecteur \ctl{S1}\dots\ctl{CLIP} choisit où il entre :
+carré (creux et brillant). \ctl{NOISE} le remplace par du bruit blanc, sans hauteur (\ctl{START},
+\ctl{END} et \ctl{TIME} ne servent pas) : un souffle que \ctl{DECAY} raccourcit et \ctl{TONE}
+assombrit, plus long et plus doux que le clic. Le sélecteur \ctl{S1}\dots\ctl{CLIP} choisit où il entre :
 \begin{itemize}
 \item \ctl{S1} : dans l'étage~1 avec le corps, il se fond dans sa saturation (un « tok » saturé) ; son
   niveau se compte par rapport au corps (0\dB = le niveau de la sinusoïde du corps) ;
@@ -319,9 +321,9 @@ et avec un punch dans \ctl{OUT}.}
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-12$\dBFS & crête du clic ; minimum : coupé \\
-\ctl{DECAY} & 0,2 -- 20\,ms & 2\,ms & constante de temps : court, un « tic » ; long, un souffle \\
-\ctl{TONE} & 200\,Hz -- 16\,kHz & 4\,kHz & centre du passe-bande : bas, un choc ; haut, un tic \\
+\ctl{LEVEL} & $-60$ -- $+6$\dBFS & $-14$\dBFS & crête du clic ; minimum : coupé \\
+\ctl{DECAY} & 0,2 -- 20\,ms & 1,2\,ms & constante de temps : court, un « tic » ; long, un souffle \\
+\ctl{TONE} & 200\,Hz -- 16\,kHz & 3\,kHz & centre du passe-bande : bas, un choc ; haut, un tic \\
 \ctl{S1 | S2 | S3 | OUT | CLIP} & & OUT & endroit où le clic entre dans la chaîne (comme \ctl{PUNCH}) \\
 \ctl{STEREO} & coupé | actif & coupé & un autre bruit à droite : un clic large \\
 \bottomrule
@@ -378,16 +380,16 @@ Chaque étage sature puis filtre. Le sélecteur choisit la forme :
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{DRIVE} & 0 -- 48\dB & 18 / 6 / 0\dB & gain avant la saturation \\
+\ctl{DRIVE} & 0 -- 48\dB & 5 / 6 / 0\dB & gain avant la saturation \\
 \ctl{LOW CUT} & 10\,Hz -- 1\,kHz & off & passe-haut 12\dB/octave ; minimum : coupé \\
-\ctl{HIGH CUT} & 500\,Hz -- 20\,kHz & off & passe-bas 12\dB/octave ; maximum : coupé \\
+\ctl{HIGH CUT} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & passe-bas 12\dB/octave ; maximum : coupé \\
 \ctl{PEAK FREQ} & 40\,Hz -- 10\,kHz & 120\,Hz / 1,5 / 3\,kHz & centre de la cloche \\
 \ctl{PEAK GAIN} & $\pm 24$\dB & off & gain de la cloche ; 0 : coupée \\
 \ctl{PEAK Q} & 0,3 -- 10 & 1 & largeur de la cloche (haut : étroite) \\ \bottomrule
 \end{tabularx}
 
 \medskip
-Formes par défaut : SOFT, HARD, OFF. Les filtres d'un étage décident de ce que l'étage suivant
+Formes par défaut : SOFT, OFF, OFF. Les filtres d'un étage décident de ce que l'étage suivant
 saturera : une bosse vers 110\,Hz dans l'étage~1 nourrit le corps, un creux vers 1\,kHz dans
 l'étage~2 enlève de la dureté, un \ctl{HIGH CUT} calme la « friture ». C'est la recette du kick
 hardstyle : distordre, égaliser, redistordre (figure~\ref{fig:spectres}). L'enveloppe dry/wet
@@ -423,8 +425,8 @@ Entre les étages~1 et~2, une cloche résonante dont la fréquence tombe de \ctl
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{LOW CUT} & 10 -- 200\,Hz & 25\,Hz & passe-haut 12\dB/octave : grondement et continu \\
-\ctl{OUTPUT} & $-24$ -- $+12$\dB & 0\dB & gain avant l'écrêteur \\
+\ctl{LOW CUT} & 10 -- 200\,Hz & 20\,Hz & passe-haut 12\dB/octave : grondement et continu \\
+\ctl{OUTPUT} & $-24$ -- $+12$\dB & $-1$\dB & gain avant l'écrêteur \\
 \ctl{WIDTH} & 0 -- 100\,\% & coupé & largeur stéréo des médiums et des aigus ; 0 : coupée \\
 \ctl{ABOVE} & 100 -- 2000\,Hz & 300\,Hz & \ctl{WIDTH} agit au-dessus de cette fréquence \\
 \ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & écrêteur à 0\dBFS \\ \bottomrule
@@ -508,18 +510,26 @@ s'additionnent.
 
 \subsection{Préréglages d'usine}
 \begin{itemize}
-\item \textsf{Default} : les valeurs par défaut.
+\item \textsf{Kick} : celui sur lequel le greffon s'ouvre ; départ bas (260\,Hz), queue longue,
+  un étage doux, punch triangle en sortie.
 \item \textsf{Euphoric} : queue nette et accordée, « tok » marqué, deux étages doux, médiums
   creusés ; chute de hauteur régulière (\ctl{CURVE} 85\,\%).
-\item \textsf{Raw} : écrêtage dur, balayage résonant, repliement : une queue âpre et chaotique.
+\item \textsf{Raw} : étage dur, puis dissymétrique, puis repliement avec une bosse vers 7\,kHz (le
+  souffle aigu), balayage résonant vers 400\,Hz, punch en dent de scie dans l'étage~1 ; la queue reste
+  accordée grâce au grave propre de SUB.
 \item \textsf{Hardcore} : un étage doux très poussé puis un étage dur brillant, plus court.
 \item \textsf{Tok} : court et percutant, peu de queue, clic marqué.
 \item \textsf{Clean sub} : une sinusoïde presque pure.
 \item \textsf{Deep} : une queue longue et profonde sous une fine couche de médiums saturés.
 \item \textsf{Crunch} : une queue longue, à la couche de médiums plus épaisse et plus granuleuse.
+\item \textsf{Snare} : une caisse claire : long clic dans l'étage~2, corps deux octaves au-dessus
+  de la note, punch pour le ton, grave propre (\ctl{DRY}) pour la peau.
+\item \textsf{Hihat} : un charleston : le clic seul, aigu, saturé par l'étage~2.
+\item \textsf{Clap} : le clic seul, grave, très saturé par l'étage~2 ; quatre claquements dessinés
+  sur le volume de sortie.
 \end{itemize}
-Ils sont posés d'après des recettes connues (les deux derniers, d'après des mesures de kicks hardstyle) et ne sont pas encore réglés à l'oreille : prenez-les
-comme points de départ. Ils remettent les enveloppes à plat.
+\textsf{Kick}, \textsf{Raw}, \textsf{Snare}, \textsf{Hihat} et \textsf{Clap} sont réglés à l'oreille. Les autres sont posés d'après des recettes connues (\textsf{Deep} et \textsf{Crunch}, d'après des mesures de kicks hardstyle) et ne sont pas encore réglés à l'oreille : prenez-les
+comme points de départ. Ils remettent les enveloppes à plat, sauf \textsf{Clap}, qui pose les siennes.
 
 \subsection{Vos préréglages}
 Dans la liste, \textsf{Save current settings\ldots} enregistre les réglages du son sous un nom (\textsf{Entrée}

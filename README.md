@@ -15,7 +15,7 @@ and a noise **click**.
 - **Pitch**: fall from **Start** to the note in **Time**, its **Curve** between exponential in
   hertz and exponential in octaves; **Tune** against the MIDI note.
 - **Amp**: **Attack** (up to 200 ms), **Hold**, **Decay** (to -60 dB) and **Length** up to 3 s, **Fade**.
-- **Punch**: a second oscillator (sine, triangle, saw or square) whose pitch falls from **Start** to **End**
+- **Punch**: a second oscillator (sine, triangle, saw or square, or white noise) whose pitch falls from **Start** to **End**
   whatever the note, with its own **Decay** and **Tone**; sent into stage 1, 2 or 3 (distorted
   from there on), after the stages (clean) or just before the clipper. Or the start of a **WAV file** instead of the
   oscillator, kept in the project and in your presets.

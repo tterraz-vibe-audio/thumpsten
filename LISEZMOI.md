@@ -299,12 +299,39 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   `analyse_kick.py` ne trouve plus de hauteur dans sa queue.
 
 ## Préréglages
-Default, Euphoric, Raw, Hardcore, Tok, Clean sub (et Deep, Crunch : § « Pour reprendre ») : posés d'après des recettes, **pas réglés à
-l'oreille** (Euphoric : Curve 85 %, demande de l'utilisateur du 2026-12-02 ; PUNCH coupé partout) ; le Glide d'Euphoric (-1) et de Raw (-3) ne joue plus qu'en Sustain (leur rendu a
-changé à l'étape 2a, les autres sont identiques au bit) ; Raw (Fold + balayage) est très chaotique. À reprendre à l'étape 2, avec l'outil
+**Kick, Snare, Hihat** (2026-12-09, demande de l'utilisateur) : les préréglages de l'utilisateur du même nom
+(`~/.config/thumpsten/presets/`, supprimés ensuite), recopiés tels quels, réglés à l'oreille ; **Kick remplace Default** (rang 0 :
+les numéros de programme des autres ne changent pas ; Snare, Hihat à la fin). **Le greffon s'ouvre sur Kick** :
+`thumpstenStartValues` (premier préréglage) donne l'état de départ du lecteur et de l'interface, le défaut des
+paramètres pour l'hôte (`ranges.def`, fichiers LV2) et le double-clic ; la colonne `def` de la table reste la base
+des préréglages d'usine et la valeur d'une clé absente d'un préréglage de l'utilisateur ou d'un jeu A / B (sinon les
+préréglages d'avant le punch prendraient le punch de Kick). Tests ajustés pour ces sons qui ne sont pas des kicks
+(accord, wet du SUB coupé, grave propre de Snare, corps coupé du Hihat) ; `check_plugin.py` pose les valeurs de base
+avant Euphoric ; manuels : colonne « Défaut » = Kick.
+**Raw refait** (2026-12-09) : l'ancien n'avait plus de hauteur lisible (Fold et balayage : 773 Hz mesurés à
+100 ms, RMS -2,4 dBFS). Pistes écoutées (`build/ecoute_raw/`, non suivi : A_tok, plus distordu, aigus, mouvement) ;
+l'utilisateur a retouché S4 et ses valeurs exactes sont reprises (OUTPUT +3,4 dB gardé : **sonie non égalisée,
+décision de l'utilisateur** ; Raw est le plus fort, -4,0 LUFS sur 300 ms à F1, médiane des autres -9,7) ; queue juste
+(F1 + 17 cents). Test « enveloppe tenue en Sustain » : Raw exclu (sa queue tenue varie d'elle-même d'environ 0,6 dB).
+**Clap** (2026-12-09) : préréglage de l'utilisateur, en fin de liste, avec son **enveloppe de volume** : les
+préréglages d'usine portent désormais des enveloppes (`ThumpstenPreset::envelopes`, texte de
+`KickEnvelopes::toString`, `nullptr` : à plat ; `thumpstenPresetEnvelopes`) reprises par `loadProgram`,
+l'interface (`applyPreset`, `programLoaded`) et `render` sans `-e` ; test 28 de `test_engine.cpp`.
+**Punch NOISE** (2026-12-09, demande de l'utilisateur) : 5e forme du punch (`punch_wave` 4, `kPunchNoise` ;
+plage du paramètre 0-3 → 0-4 : une automation enregistrée de `punch_wave` change de sens dans l'hôte) ; bruit
+blanc à son propre générateur (le clic inchangé), passe-bas de Butterworth d'ordre 4 à la bande de l'hôte (comme le
+clic), gain sqrt(fi / 2 bande) : même niveau efficace à 44,1, 48, 96 kHz (test 29) ; START, END, TIME grisés.
+Kicks d'avant identiques au bit (77 rendus contre le moteur de `HEAD`). Écoute : `build/ecoute_punch_bruit/`.
+Euphoric, Hardcore, Tok, Clean sub (et Deep, Crunch : § « Pour reprendre ») : posés d'après des recettes, **pas réglés à
+l'oreille** (Euphoric : Curve 85 %, demande de l'utilisateur du 2026-12-02 ; PUNCH coupé partout) ; le Glide d'Euphoric (-1) et de l'ancien Raw (-3) ne joue plus qu'en Sustain (leur rendu a
+changé à l'étape 2a, les autres sont identiques au bit) (l'ancien Raw, Fold + balayage, était très chaotique : refait). À reprendre à l'étape 2, avec l'outil
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
 ## Pour reprendre
+- **Non publié (2026-12-09)** : préréglages d'usine Kick (à la place de Default, ouverture du greffon), Snare,
+  Hihat, Clap (avec enveloppe), Raw refait, punch NOISE (§ « Préréglages ») ; tests, `check_plugin.py`, validateur VST3 Linux 47/47, manuels refaits ; prochaine
+  release = nouveau numéro. Les préréglages de l'utilisateur Kick, Snare, Hihat ont été supprimés (2026-12-09,
+  accord de l'utilisateur), puis Clap et Raw S4 : ils doublaient ceux d'usine.
 - **Release `v1.2.0` publiée** (2026-12-08, demande de l'utilisateur ; étiquette annotée sur `a4e98a2`, poussée ; même
   procédure ; fichiers `build/release/1.2.0/`, notes `notes-1.2.0.md`, non suivis ; release `v1.1.0` retirée, étiquette
   gardée ; seule release : `v1.2.0`). Contenu : formes d'onde (WAVE, punch OSC | WAV et quatre formes), PLAY en boucle et

@@ -30,7 +30,11 @@ def main():
         ref = os.path.join(d, "ref.wav")
         subprocess.run([RENDER, "-p", "Euphoric", ref], check=True, stdout=subprocess.DEVNULL)
         r = read(ref)
-        euphoric = ["shape1=1", "drive1=18", "pitch_time=18", "pitch_curve=85", "hold=160", "decay=300", "peak_freq1=110",
+        # the plugin starts on the first preset (Kick): the base values of the presets first (render -l)
+        listing = subprocess.run([RENDER, "-l"], check=True, capture_output=True, text=True).stdout
+        base = [f[0] + "=" + f[3] for f in (l.split() for l in listing.split("Shapes:")[0].splitlines()[1:])
+                if f[0] not in ("mode", "sustain", "legato", "portamento", "bend")]   # the way of playing
+        euphoric = base + ["shape1=1", "drive1=18", "pitch_time=18", "pitch_curve=85", "hold=160", "decay=300", "peak_freq1=110",
                     "peak_gain1=4", "shape2=1", "drive2=9", "peak_freq2=1200", "peak_gain2=-6",
                     "peak_q2=1.2", "high_cut2=12000", "glide=-1"]
         for mode in ("0", "1"):
