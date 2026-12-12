@@ -1,3 +1,5 @@
+<p align="center"><img src="doc/logo/logo_256.png" width="128" alt="Thumpsten logo"></p>
+
 # Thumpsten
 
 A kick generator for VST3, CLAP and LV2, and a standalone program, made for **hardstyle** and its
