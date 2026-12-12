@@ -327,6 +327,13 @@ l'oreille** (Euphoric : Curve 85 %, demande de l'utilisateur du 2026-12-02 ; PUN
 changé à l'étape 2a, les autres sont identiques au bit) (l'ancien Raw, Fold + balayage, était très chaotique : refait). À reprendre à l'étape 2, avec l'outil
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
+## Logo
+
+`doc/logo/` : `logo.svg` (icône carrée 512 × 512, sans texte) et `logo_512.png`, `logo_256.png`,
+`logo_64.png` ; forme d'onde d'un kick (attaque dense, queue lente) et courbe de hauteur en bleu, couleurs du thème FORGE. Validé le 2026-12-12. Refait par `../logos/faire_logos.py DOSSIER` (hors
+dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png -w 512`). Pas encore employé
+(README, installateur, page de l'organisation).
+
 ## Pour reprendre
 - **Release `v1.3.0` publiée** (2026-12-09, demande de l'utilisateur ; étiquette annotée `v1.3.0`, poussée ; même
   procédure ; fichiers `build/release/1.3.0/`, notes `notes-1.3.0.md`, non suivis ; release `v1.2.0` retirée, étiquette
