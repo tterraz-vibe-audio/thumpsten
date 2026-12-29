@@ -47,11 +47,11 @@ and a noise **click**.
   setting between its own bottom and top values: an automation inside the kick, the same at every note, rendered in
   advance and saved in the presets; points, tension of each segment, held by the sustain.
 - **Interface**: sections numbered in the order of the signal, the kick drawn with its pitch, the
-  spectrum of its tail, **PLAY** (the chosen note in a loop, one kick per beat, at the **TEMPO** set
-  from 40 to 400 BPM or at the host's tempo when it gives one; on the host's beats while it plays), **EXPORT WAV** (the kick at a note, to a file), an on-screen
+  spectrum of its tail, **EXPORT WAV** (the kick at a note, to a file), an on-screen
   keyboard (**KEYS**); factory and user presets, **A/B** comparison, **RANDOM**, dark (Forge) and
   light (Steel) themes, tooltips everywhere, keyboard entry of values, resizable interface.
-- **Standalone program**: the same window, WASAPI audio and MIDI inputs on Windows, JACK or ALSA on
+- **Standalone program**: the same window plus **PLAY** (the chosen note in a loop, one kick per beat, at the **TEMPO**
+  set from 40 to 400 BPM), WASAPI audio and MIDI inputs on Windows, JACK or ALSA on
   Linux.
 
 ![Steel theme, Raw preset, Live mode, dry/wet envelope of stage 2](doc/captures/steel_raw_live.png)

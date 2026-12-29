@@ -361,6 +361,10 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   Deuxième ligne resserrée (`kChainH` 196 au lieu de 272 ; sortie sur une rangée, sweep sur deux : une seule était « trop
   compressée »), la hauteur gagnée va au graphique du bas (`kWave` 222 au lieu de 146). Essayée puis retirée à sa demande (« inutile ») : une petite vue de la
   fréquence du sweep ; ne plus la proposer.
+- **PLAY et TEMPO dans le programme autonome seulement** (2026-12-29, décision de l'utilisateur ; non publié) : retirés de
+  l'interface du greffon (`fStandalone`) ; EXPORT WAV passe juste sous NOTE. Le paramètre `tempo` reste dans la liste de
+  l'hôte (rangs des paramètres) mais n'y sert plus. Capture de la vue du greffon : `-DTHUMPSTEN_UI_DEMO_PLUGIN`. Un arrêt de
+  PLAY à la perte du focus avait été écrit et essayé dans Ardour (il marchait), puis abandonné pour ce retrait.
 - **Spectre derrière l'EQ** (2026-12-29, demande de l'utilisateur ; non publié) : queue du kick à la sortie de l'étage affiché, EQ
   compris, sans la suite (`computeStageSpectrum` : étages suivants OFF, sweep muet pour l'étage 1, sub, sortie et clipper neutres).
 - **MOD attaché à des réglages** (2026-12-29, idée de l'utilisateur ; non publié) : comme une courbe libre

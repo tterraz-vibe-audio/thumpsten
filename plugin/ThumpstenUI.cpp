@@ -12,8 +12,9 @@
  *           glide time and release, which depend on the sound, are);
  *   middle: the chain, 5 STAGE 1 -> 6 SWEEP -> 7 STAGE 2 -> 8 STAGE 3 -> 9 OUTPUT;
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
- *           60 ms while a setting moves), the spectrum of its tail, NOTE, TEMPO (of the host or of the
- *           user), PLAY (the note in a loop, KickLoop.hpp; state "loop"), EXPORT WAV (file browser of DPF; 32-bit float, stereo if the kick is); the
+ *           60 ms while a setting moves), the spectrum of its tail, NOTE, EXPORT WAV (file browser of
+ *           DPF; 32-bit float, stereo if the kick is), in the standalone program only TEMPO and PLAY (the
+ *           note in a loop, KickLoop.hpp; state "loop"); the
  *           envelopes drawn on the kick (UserEnvelope.hpp; OUT volume of the output, 1-6 free curves,
  *           each moving settings of the kick, chosen in the panel above the plot; chosen at the left, the others
  *           drawn thin; a click on the knob of a setting attached shows its curve): drag a point,
@@ -44,6 +45,7 @@
  */
 
 #include "DistrhoUI.hpp"
+#include "Application.hpp"
 #include "ThumpstenParams.hpp"
 #include "ThumpstenPrefs.hpp"
 #include "ThumpstenUserPresets.hpp"
@@ -164,9 +166,9 @@ static const Rect kViewTabs  = { 76, 550, 400, 18 };     // what the plot below 
 static const Rect kWave      = { 76, 574, 954, 222 };    // the kick: waveform and pitch
 static const Rect kSpec      = { 1102, 564, 226, 188 };  // spectrum of the tail
 static const Rect kNoteBox   = { 1354, 564, 124, 24 };
-static const Rect kTempoBox  = { 1354, 593, 124, 24 };
-static const Rect kAudition  = { 1354, 622, 124, 24 };   // PLAY (the note, in a loop)
-static const Rect kExport    = { 1354, 651, 124, 24 };   // EXPORT WAV
+static const Rect kExport    = { 1354, 593, 124, 24 };   // EXPORT WAV
+static const Rect kTempoBox  = { 1354, 622, 124, 24 };   // standalone program only, like PLAY: a host plays the notes
+static const Rect kAudition  = { 1354, 651, 124, 24 };   // PLAY (the note, in a loop)
 static const Rect kEnvSel    = { 24, 666, 48, 89 };      // envelope edited: OUT, BODY, curves 1 to 6, MOD (view of the kick)
 static const Rect kTargetBox = { 486, 550, 250, 18 };    // what the curve edited moves; its panel opens above
 static const float kTargetRowH = 17.0f;
@@ -263,7 +265,7 @@ static const KnobDef kKnobs[] = {
       "neighbours. Brighter waves give the stages more to distort; with little drive they are heard as they are. "
       "SUB DRY stays a sine." },
     { kParamTune, 140.0f, kRow1a, 20.0f, "TUNE",
-      "Tuning of the tail from the MIDI note, semitones. The display, PLAY and EXPORT use NOTE (bottom "
+      "Tuning of the tail from the MIDI note, semitones. The display and EXPORT use NOTE (bottom "
       "right)." },
     { kParamPitchStart, 220.0f, kRow1a, 20.0f, "START",
       "Frequency at the start of the kick: the fall from it to the note makes the attack (the tok). "
@@ -452,7 +454,7 @@ static const Zone kZones[kNumZones] = {
       "Spectrum of the first 200 ms of the tail: the harmonics made by the distortion stages. dB below "
       "the highest point." },
     { kNoteBox, "NOTE",
-      "Note of the display, of PLAY and of EXPORT. In the host, the MIDI note played sets the pitch. "
+      "Note of the display, of EXPORT and of PLAY (standalone program). In a host, the MIDI note played sets the pitch. "
       "Click the left or right half, or the wheel: down or up a semitone." },
     { kAudition, "PLAY",
       "Plays NOTE in a loop, one kick per beat, until the next click (even with the window closed). While the "
@@ -984,7 +986,7 @@ protected:
                 return true;
             }
         if (kNoteBox.contains(x, y)) { setNote(fNote + (x < kNoteBox.x + kNoteBox.w * 0.5f ? -1 : 1)); return true; }
-        if (kAudition.contains(x, y))
+        if (fStandalone && kAudition.contains(x, y))
         {
             setLooping(!looping());
             return true;
@@ -3685,6 +3687,7 @@ private:
         case kZoneWave: case kZoneEnvSel: return fEqStage < 0;
         case kZoneEqPlot: return fEqStage >= 0;
         case kZoneTarget: return targetBoxShown();
+        case kZoneAudition: case kZoneTempo: return fStandalone;
         default: return true;
         }
     }
@@ -3696,7 +3699,7 @@ private:
         if (p == kParamPunchShift)
             return !punchIsSample();
         if (p == kParamTempo)
-            return hostTempo();   // shown, not set
+            return !fStandalone || hostTempo();   // of the host: shown, not set
         return punchIsSample() && (p == kParamPunchStart || p == kParamPunchEnd || p == kParamPunchTime);
     }
 
@@ -4361,7 +4364,7 @@ private:
         drawSpectrum();
         char b[160];
 
-        // NOTE, TEMPO, PLAY, EXPORT
+        // NOTE, EXPORT; standalone program: TEMPO, PLAY
         beginPath();
         roundedRect(kNoteBox.x, kNoteBox.y, kNoteBox.w, kNoteBox.h, 5);
         fillColor(fT->well);
@@ -4383,9 +4386,12 @@ private:
         }
         std::snprintf(b, sizeof(b), "NOTE  %s", noteText().c_str());
         label(kNoteBox.x + kNoteBox.w * 0.5f, my, 11, fT->text, ALIGN_CENTER | ALIGN_MIDDLE, b, 1);
-        drawTempo();
-        button(kAudition, looping(), looping() ? "STOP" : "PLAY", 10.5f);
         button(kExport, false, "EXPORT WAV", 10);
+        if (fStandalone)
+        {
+            drawTempo();
+            button(kAudition, looping(), looping() ? "STOP" : "PLAY", 10.5f);
+        }
         if (!fStatus.empty())
         {
             save();
@@ -5068,6 +5074,11 @@ private:
     double fSpecBin = 1.0;
     std::vector<float> fStageDb;   // of the stage shown in the view of the equalizers
     double fStageBin = 1.0;
+#ifdef THUMPSTEN_UI_DEMO_PLUGIN
+    const bool fStandalone = false;   // screenshots: as in a host
+#else
+    const bool fStandalone = getApp().isStandalone();   // TEMPO and PLAY are shown
+#endif
     bool fKickDirty = true, fKickValid = false;
     std::chrono::steady_clock::time_point fLastRender;
     bool fKeysShown = false;  // on-screen keyboard (a preference of the user)

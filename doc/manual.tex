@@ -131,8 +131,8 @@ keyboard, the \ctl{PLAY} button or the on-screen keyboard (\ctl{KEYS}) will do.
 The window (cover figure) can be resized, its proportions kept. The sections are numbered:
 at the top the sources \ctl{1 BODY}, \ctl{2 PUNCH}, \ctl{3 CLICK}, \ctl{4 SUB}, then the modulation
 \ctl{MOD} and \ctl{PLAY}; in the middle the chain of treatments \ctl{5 STAGE 1}, \ctl{6 SWEEP},
-\ctl{7 STAGE 2}, \ctl{8 STAGE 3}, \ctl{9 OUTPUT}; at the bottom the kick, its spectrum and the \ctl{NOTE},
-\ctl{PLAY}, \ctl{EXPORT WAV} buttons. Every control has a tooltip; the knobs that do nothing with
+\ctl{7 STAGE 2}, \ctl{8 STAGE 3}, \ctl{9 OUTPUT}; at the bottom the kick, its spectrum and the \ctl{NOTE}
+and \ctl{EXPORT WAV} buttons, plus \ctl{TEMPO} and \ctl{PLAY} in the standalone program. Every control has a tooltip; the knobs that do nothing with
 the other settings are greyed out.
 
 \subsection{Header}
@@ -170,14 +170,14 @@ the other settings are greyed out.
   during \ctl{SUSTAIN} and are part of your presets and of the A/B sets.
 \item \textbf{TAIL SPECTRUM}: spectrum of the first 200\,ms of the tail, the harmonics made by the
   distortion.
-\item \ctl{NOTE}: the note of the display, of \ctl{PLAY} and of \ctl{EXPORT WAV} (click left or
+\item \ctl{NOTE}: the note of the display, of \ctl{EXPORT WAV} and of \ctl{PLAY} (click left or
   right, or the wheel: one semitone). In the music program, the MIDI note played is what counts.
-\item \ctl{TEMPO}: the tempo of \ctl{PLAY}, 40 to 400 BPM (drag, wheel, or right-click to type it). When the
-  host gives a tempo, it is used and shown here, greyed.
-\item \ctl{PLAY}: plays \ctl{NOTE} in a loop, one kick per beat, until the next click. While the host plays,
-  the kicks are on its beats.
 \item \ctl{EXPORT WAV}: writes the kick at \ctl{NOTE} to a WAV file (32-bit float, stereo if the kick is, rate of
   the host, latency removed).
+\item \ctl{TEMPO} and \ctl{PLAY}, in the standalone program only: \ctl{PLAY} plays \ctl{NOTE} in a loop, one kick per
+  beat, until the next click; \ctl{TEMPO} goes from 40 to 400 BPM (drag, wheel, or right-click to type it). When JACK
+  gives a tempo, it is used and shown, greyed. In a music program, play MIDI notes or the on-screen keyboard
+  (\ctl{KEYS}).
 \end{itemize}
 
 \subsection{The free curves}\label{sec:curves}

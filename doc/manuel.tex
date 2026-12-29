@@ -135,7 +135,7 @@ La fenêtre (figure de couverture) se redimensionne en gardant ses proportions. 
 numérotées : en haut les sources \ctl{1 BODY}, \ctl{2 PUNCH}, \ctl{3 CLICK}, \ctl{4 SUB}, puis la
 modulation \ctl{MOD} et \ctl{PLAY} ; au milieu la chaîne des traitements \ctl{5 STAGE 1}, \ctl{6 SWEEP},
 \ctl{7 STAGE 2}, \ctl{8 STAGE 3}, \ctl{9 OUTPUT} ; en bas le kick, son spectre et les boutons
-\ctl{NOTE}, \ctl{PLAY}, \ctl{EXPORT WAV}. Chaque commande a une bulle d'aide (en anglais) ; les
+\ctl{NOTE} et \ctl{EXPORT WAV}, plus \ctl{TEMPO} et \ctl{PLAY} dans le programme autonome. Chaque commande a une bulle d'aide (en anglais) ; les
 boutons sans effet avec les autres réglages sont grisés.
 
 \subsection{En-tête}
@@ -173,15 +173,15 @@ boutons sans effet avec les autres réglages sont grisés.
   \ctl{SUSTAIN} et font partie de vos préréglages et des jeux A/B.
 \item \textbf{TAIL SPECTRUM} : spectre des 200 premières ms de la queue, les harmoniques faites
   par la distorsion.
-\item \ctl{NOTE} : la note de l'affichage, de \ctl{PLAY} et d'\ctl{EXPORT WAV} (clic à gauche ou à
+\item \ctl{NOTE} : la note de l'affichage, d'\ctl{EXPORT WAV} et de \ctl{PLAY} (clic à gauche ou à
   droite, ou molette : un demi-ton). Dans le logiciel de musique, c'est la note MIDI jouée qui
   compte.
-\item \ctl{TEMPO} : le tempo de \ctl{PLAY}, de 40 à 400 BPM (glisser, molette, ou clic droit pour le taper).
-  Si l'hôte donne un tempo, c'est lui qui est utilisé et affiché ici, grisé.
-\item \ctl{PLAY} : joue \ctl{NOTE} en boucle, un kick par temps, jusqu'au clic suivant. Quand l'hôte joue,
-  les kicks tombent sur ses temps.
 \item \ctl{EXPORT WAV} : écrit le kick à \ctl{NOTE} dans un fichier WAV (flottant 32 bits, stéréo si le kick l'est,
   fréquence de l'hôte, latence retirée).
+\item \ctl{TEMPO} et \ctl{PLAY}, dans le programme autonome seulement : \ctl{PLAY} joue \ctl{NOTE} en boucle, un kick par
+  temps, jusqu'au clic suivant ; \ctl{TEMPO} va de 40 à 400 BPM (glisser, molette, ou clic droit pour le taper). Si JACK
+  donne un tempo, c'est lui qui est utilisé et affiché, grisé. Dans un logiciel de musique, jouez des notes MIDI ou le
+  clavier à l'écran (\ctl{KEYS}).
 \end{itemize}
 
 \subsection{Les courbes libres}\label{sec:courbes}
