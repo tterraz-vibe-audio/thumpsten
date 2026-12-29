@@ -37,7 +37,7 @@
  *     exponential, -60 dB after Decay; times the curve of the body (the sub takes it too)
  *   punch (t), if Punch level is above its minimum: Punch source oscillator, Punch wave (waveSample; the
  *     triangle naive: its harmonics above fi / 2 fold back, < -60 dB in the band kept for a 10 kHz triangle), its frequency
- *     Punch end * (Punch start / Punch end)^exp(-t / Punch time) (capped at 0.45 fi), times
+ *     Punch end * (Punch start / Punch end)^exp(-t / Punch time) (capped at 0.45 fi; Punch track: times note / F1), times
  *     Punch level * exp(-60 dB at Punch decay), low-passed at Punch tone (Q 0.707, off at its
  *     maximum), ended at -120 dB (2 Punch decay); real time t: Sustain does not hold it.
  *     Punch wave Noise: white noise instead (no pitch), in the band of the host, at the RMS of the
@@ -1218,6 +1218,8 @@ private:
         fPunchDg = std::exp(-1.0 / (fP[kParamPunchTime] * 1e-3 * fFi));
         fPunchEnd = fP[kParamPunchEnd];
         fPunchRatio = std::log(fP[kParamPunchStart] / fPunchEnd);
+        if (fP[kParamPunchTrack] > 0.5f)
+            fPunchEnd *= fNoteHz / midiToHz(kPunchTrackNote);   // and its start with it
         fPunchWave = static_cast<int>(std::lround(fP[kParamPunchWave]));
         fPunchRoute = static_cast<int>(std::lround(fP[kParamPunchRoute]));
         fPunchAmp = dbToGain(fP[kParamPunchLevel]);

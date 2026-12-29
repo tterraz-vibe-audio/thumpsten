@@ -335,7 +335,7 @@ l'interface (`applyPreset`, `programLoaded`) et `render` sans `-e` ; test 28 de 
 **Zap reverse, Raw reverse** (2026-12-29, demande de l'utilisateur, **après la 1.4.0, non publiés**) : en fin de liste,
 deux kicks de référence reproduits d'après des mesures (`build/kicks_ref/LISEZMOI.md`, non suivi), retenus par l'utilisateur
 à l'écoute, arrondis à quatre chiffres (0,007 dB d'écart ; à trois, 0,6 dB sur Zap reverse). À jouer vers F1 ; le tok de Raw
-reverse (PUNCH, 266 Hz) ne suit pas la note. HOLD de Raw reverse finit au sommet de la basse (340 ms : le Sustain la tient là, -3 dB stables) ; la chute
+reverse (PUNCH, 266 Hz en F1) suit la note (`punch_track`). HOLD de Raw reverse finit au sommet de la basse (340 ms : le Sustain la tient là, -3 dB stables) ; la chute
 de DECAY (1500 ms) est compensée dans la courbe BODY. Retouches de l'utilisateur : OUTPUT -4 dB, points presque alignés des courbes
 retirés (moins de 10° à l'écran), aucun point de BODY entre 460 ms et la fin (sans la remontée de la basse vers 600 ms de la référence). DRY et WET de SUB détachés de la courbe 3
 (leurs faders ne bougeaient plus) ; du grave dans le tok : BODY de 0,7 à 0 sous le punch (200 Hz vers la note en 25 ms), cloche 2 de l'étage 3
@@ -364,6 +364,11 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
 (README, installateur, page de l'organisation).
 
 ## Pour reprendre
+- **Punch qui suit la note** (2026-12-29, demande de l'utilisateur ; **après la 1.4.0, non publié**) : paramètre `punch_track` (0 par défaut), en fin
+  de liste (**le rang de `tempo` et des sorties recule encore de 1** : à signaler dans les notes de la release) ; bouton NOTE à droite des formes
+  d'onde du punch. START et END sont alors ceux entendus en F1 (`kPunchTrackNote`), multipliés par note / F1 ; ni TUNE, ni glide, ni legato, ni bend ;
+  sans effet sur NOISE et WAV (hauteur du sample : écartée). Coupé : kicks identiques au bit (84 rendus, 14 préréglages, 3 notes, 2 fréquences).
+  Allumé dans Raw reverse, inchangé en F1. RANDOM le tire.
 - **RANDOM avec les réglages de la 1.4.0** (2026-12-29, demande de l'utilisateur ; **après la 1.4.0, non publié**) :
   tire aussi les cloches 2 à 4, PRE | POST et DEPTH de MOD ; OUTPUT reste toujours à sa valeur par défaut (celle du
   double-clic, −1 dB : `thumpstenStartValue`). Clipper, façon de jouer, courbes et réglages attachés à MOD gardés : une

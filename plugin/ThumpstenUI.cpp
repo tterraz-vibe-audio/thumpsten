@@ -196,7 +196,8 @@ static Rect eqPreRect(const int s) { return { kSecStage[s].x + 12, 510, 80, 17 }
 static const char* const kEqPreLabels[2] = { "PRE", "POST" };   // 1, 0
 
 static const Rect kPunchSource = { 444, 98, 94, 22 };   // OSC | WAV
-static const Rect kPunchWave  = { 444, 126, 232, 20 };  // SINE | TRI | SAW | SQR | NOISE, oscillator only
+static const Rect kPunchWave  = { 444, 126, 166, 20 };  // SINE | TRI | SAW | SQR | NOISE, oscillator only
+static const Rect kPunchTrack = { 616, 126, 60, 20 };   // its pitch follows the note, oscillator only
 static const Rect kPunchRoute = { 544, 98, 132, 22 };   // S1 | S2 | S3 | OUT | CLIP
 static const Rect kClickRoute = { 714, 98, 142, 22 };
 static const Rect kClickStereo = { 788, 254, 74, 24 };
@@ -292,7 +293,7 @@ static const KnobDef kKnobs[] = {
       "Fade-out at the end of LENGTH (raised cosine): no click when the tail is cut." },
     // 2 PUNCH
     { kParamPunchLevel, 475.0f, kRowPa, 20.0f, "LEVEL",
-      "Level of the punch, a second oscillator whose pitch falls fast, whatever the note: the tok "
+      "Level of the punch, a second oscillator whose pitch falls fast, whatever the note (unless NOTE is on): the tok "
       "of the kick. Into S1: against the body (0 dB = its level), distorted with it. Into OUT, CLIP: "
       "dBFS, clean. Minimum: off." },
     { kParamPunchStart, 560.0f, kRowPa, 20.0f, "START",
@@ -395,6 +396,7 @@ enum {
     kZonePunchFile, kZoneAllOn, kZoneTempo, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
     kZoneEq1, kZoneEq2, kZoneEq3, kZoneEqPlot, kZoneView, kZoneTarget, kZoneEqPre1, kZoneEqPre2, kZoneEqPre3,
+    kZonePunchTrack,
     kNumZones
 };
 
@@ -538,6 +540,9 @@ static const Zone kZones[kNumZones] = {
     { eqPreRect(0), "EQ 1: PRE, POST", kHelpEqPre },
     { eqPreRect(1), "EQ 2: PRE, POST", kHelpEqPre },
     { eqPreRect(2), "EQ 3: PRE, POST", kHelpEqPre },
+    { kPunchTrack, "PUNCH: NOTE",
+      "On: the pitch of the punch follows the note, like the body: START and END are those heard at F1 (an octave "
+      "above, both double). Off: the same punch whatever the note. TUNE, GLIDE, LEGATO and BEND do not move it." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -957,6 +962,7 @@ protected:
             setOnce(kParamPunchWave, static_cast<float>(segmentAt(kPunchWave, x, kPunchWaveCount)));
             return true;
         }
+        if (!punchIsSample() && kPunchTrack.contains(x, y)) { toggle(kParamPunchTrack); return true; }
         if (punchIsSample() && kPunchFile.contains(x, y)) { browsePunch(); return true; }
         for (const int p : { kParamPunchRoute, kParamClickRoute })
         {
@@ -3351,7 +3357,7 @@ private:
     {
         if (p >= kParamWave && p <= kParamDecay)
             return thumpsten::kElementBody;
-        if ((p >= kParamPunchLevel && p <= kParamPunchTone) || p == kParamPunchShift)
+        if ((p >= kParamPunchLevel && p <= kParamPunchTone) || p == kParamPunchShift || p == kParamPunchTrack)
             return thumpsten::kElementPunch;
         if ((p >= kParamClickLevel && p <= kParamClickTone) || p == kParamClickRoute
             || p == kParamClickStereo)
@@ -3703,7 +3709,7 @@ private:
         switch (z)
         {
         case kZonePunchFile: return punchIsSample();
-        case kZonePunchWave: return !punchIsSample();
+        case kZonePunchWave: case kZonePunchTrack: return !punchIsSample();
         case kZoneAllOn: return fListen.any();
         case kZoneWave: case kZoneEnvSel: return fEqStage < 0;
         case kZoneEqPlot: return fEqStage >= 0;
@@ -3837,7 +3843,13 @@ private:
         segmented(kPunchSource, kPunchSourceLabels, kPunchSourceCount,
                   static_cast<int>(std::lround(fValues[kParamPunchSource])), 9);
         if (!punchIsSample())
-            segmented(kPunchWave, kWaveLabels, kPunchWaveCount, static_cast<int>(std::lround(fValues[kParamPunchWave])), 9);
+        {
+            segmented(kPunchWave, kWaveLabels, kPunchWaveCount, static_cast<int>(std::lround(fValues[kParamPunchWave])), 8.5f);
+            if (punchIsNoise() && punchOn)
+                globalAlpha(0.35f);   // no pitch
+            toggleButton(kPunchTrack, fValues[kParamPunchTrack] > 0.5f, "NOTE", 8.5f);
+            globalAlpha(punchOn ? 1.0f : 0.35f);
+        }
         routeSelector(kPunchRoute, kParamPunchRoute);
         if (!punchOn)
             globalAlpha(1.0f);

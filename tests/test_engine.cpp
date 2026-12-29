@@ -861,6 +861,22 @@ int main()
         check(dn < 1e-5, fmt("punch independent of the note: %g", dn));
         check(ds < 1e-5, fmt("punch not held by a sustain: %g", ds));
 
+        // Punch follows note: as set at F1 (bit), Start and End doubled an octave above; noise has no pitch
+        float q[kParamCount];
+        std::copy(p, p + kParamCount, q);
+        p[kParamPunchTrack] = 1.0f;
+        check(punchAlone(p, midiToHz(kPunchTrackNote), -1) == punchAlone(q, midiToHz(kPunchTrackNote), -1), "punch follows the note: as set at F1");
+        const std::vector<float> up = punchAlone(p, midiToHz(kPunchTrackNote + 12), -1);
+        q[kParamPunchStart] *= 2.0f;
+        q[kParamPunchEnd] *= 2.0f;
+        const std::vector<float> twice = punchAlone(q, midiToHz(kPunchTrackNote + 12), -1);
+        double dt = 0.0;
+        for (size_t i = 0; i < 4800; ++i)
+            dt = std::max(dt, std::fabs(static_cast<double>(up[i]) - twice[i]));
+        check(dt < 1e-5 && rms(up, 0, 4800) > 1e-3, fmt("punch follows the note: an octave above: %g", dt));
+        p[kParamPunchWave] = q[kParamPunchWave] = kPunchNoise;
+        check(punchAlone(p, midiToHz(41), -1) == punchAlone(q, midiToHz(41), -1), "punch follows the note: noise unchanged");
+
         // pitch: slow fall to measure the start, then the end
         defaults(p);
         p[kParamPunchLevel] = -6.0f;

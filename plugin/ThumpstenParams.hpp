@@ -111,10 +111,12 @@ enum ThumpstenParam {
     // equalizer of a stage (cuts and bells): 0 after its shaper, 1 before its drive
     kParamEqPre1, kParamEqPre2, kParamEqPre3,
     kParamModAmount,       // %, part of the way from the middle to the bottom and the top of each setting attached to MOD
+    kParamPunchTrack,      // 0/1: Start and End of the punch follow the note (as set at kPunchTrackNote)
     kParamCount
 };
 
 static const int kStageCount = 3;
+static const int kPunchTrackNote = 29;   // F1: the note at which a punch that follows the note is as set
 static const int kExtraBells = 3;    // bells 2 to 4 of a stage
 static const int kBellParams = 3;    // frequency, gain, Q
 
@@ -283,6 +285,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "eq2_pre",      "EQ 2 position", "",    0.0f,     1.0f,     0.0f, true  },
     { "eq3_pre",      "EQ 3 position", "",    0.0f,     1.0f,     0.0f, true  },
     { "mod_amount",   "Mod depth",    "%",    0.0f,   100.0f,   100.0f, false },
+    { "punch_track",  "Punch follows note", "", 0.0f,     1.0f,     0.0f, true  },
     // not of the kick
     { "level",        "Output level", "dB", -60.0f,     6.0f,   -60.0f, false },
     { "tempo",        "Tempo",        "BPM", 40.0f,   400.0f,   150.0f, false },
@@ -541,7 +544,7 @@ static const ThumpstenPreset kThumpstenPresets[] = {
       "0.318500012:0:0 0.441399992:1:0 1:1:0|curve2=drive1:0:3.69000006,drive2:0:0.388999999@0:1:0 "
       "0.300500005:1:0 0.441399992:0:0 1:0:0|curve3=tune:-12:12@0:0.5:0 0.0819699988:0.5:0 "
       "0.123000003:0.480100006:0 0.204899997:0.300000012:0 0.409799993:0.5:0 1:0.5:0" },
-    // Raw reverse: the punch (266 Hz, whatever the note) through a folder, cut at 130 ms, is the kick, with the body falling
+    // Raw reverse: the punch (266 Hz at F1, following the note as the bass does) through a folder, cut at 130 ms, is the kick, with the body falling
     // under it for its lows; the body then rises: the bass, clean below Sub split.  Hold ends at the top of the bass
     // (Sustain holds it there); the body curve makes up for Decay.  The faders of SUB are on no curve
     { "Raw reverse", {
@@ -556,7 +559,7 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPeakFreq3, 6074 }, { kParamPeakGain3, -9.944f }, { kParamHighCut3, 11630 },
         { kParamOutLowCut, 20 }, { kParamOutput, -4 }, { kParamPunchLevel, 2.718f },
         { kParamPunchStart, 1481 }, { kParamPunchEnd, 266 }, { kParamPunchTime, 3.046f },
-        { kParamPunchDecay, 500 }, { kParamSubDry, 5.2f }, { kParamSubWet, -2.095f }, { kParamSubSplit, 300 },
+        { kParamPunchDecay, 500 }, { kParamPunchTrack, 1 }, { kParamSubDry, 5.2f }, { kParamSubWet, -2.095f }, { kParamSubSplit, 300 },
         { thumpstenBellParam(2, 0), 266 }, { thumpstenBellParam(2, 0) + 1, 4 },
         { -1, 0 } },
       "body=0:0.699999988:0 0.123199999:0:0 0.196400002:0.923099995:0 0.303600013:1:0 "

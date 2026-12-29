@@ -121,6 +121,7 @@ protected:
         case kParamSustain:
         case kParamLegato:
         case kParamClickStereo:
+        case kParamPunchTrack:
         case kParamLooping:
             p.hints |= kParameterIsBoolean;
             break;
