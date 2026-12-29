@@ -379,8 +379,8 @@ static inline int thumpstenFindParam(const char* const symbol)
 
 // ------------------------------------------------------------------------------------------------
 // Factory presets: defaults + the settings given (and the envelopes drawn, if any).  Set from recipes and measures, NOT by ear yet,
-// except Kick, Snare and Hihat (the user's, by ear).  The plugin starts on the first one (Kick):
-// thumpstenStartValues; the defaults of the table above stay the base of the presets and the
+// except Kick, Snare and Hihat (the user's, by ear), Zap reverse and Raw reverse (kept by the user after listening).
+// The plugin starts on the first one (Kick): thumpstenStartValues; the defaults of the table above stay the base of the presets and the
 // value of a key missing from a user preset or an A / B set.
 
 struct ThumpstenSetting { int param; float value; };
@@ -519,6 +519,51 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { -1, 0 } },
       "out=0:1:-0.25 0.0236841999:0.100000001:0 0.0289473999:1:-0.25 0.0526316017:0.100000001:0"
       " 0.0578946993:1:-0.25 0.0815789029:0.100000001:0 0.0868420973:0.75:-0.449999988 1:0:0" },
+    // the next two: kept by the user after listening, set from the measures of hardstyle kicks (pitch and level read on
+    // their waveform); both end on a reverse bass (triangle and saw, Wave 1.5) that rises after the kick.  Zap reverse: a
+    // long fall from 4 kHz into two soft stages, Wave from sine to saw at 115-160 ms
+    { "Zap reverse", {
+        { kParamClickLevel, -60 }, { kParamPitchStart, 4285 }, { kParamPitchTime, 38.3f },
+        { kParamPitchCurve, 100 }, { kParamAttack, 0.3f }, { kParamHold, 366 }, { kParamLength, 366 },
+        { kParamFade, 16 }, { kParamDrive1, 3.695f }, { kParamHighCut1, 6811 }, { kParamShape2, kShapeSoft },
+        { kParamDrive2, 0.3891f }, { kParamPeakFreq2, 2940 }, { kParamPeakGain2, 10.59f },
+        { kParamHighCut2, 18050 }, { kParamOutLowCut, 20 }, { kParamOutput, 4.047f },
+        { kParamPunchLevel, 2.449f }, { kParamPunchStart, 50 }, { kParamPunchEnd, 37.62f },
+        { kParamPunchDecay, 93.31f },
+        { -1, 0 } },
+      "body=0:0.223800004:0 0.00819700025:0.702199996:0 0.0819699988:0.836700022:0 "
+      "0.163900003:0.439999998:0 0.273200005:1:0 0.368900001:0.322299987:0 0.43720001:0.825699985:0 "
+      "0.505500019:0.620400012:0 0.587400019:0.674000025:0 0.696699977:0.609899998:0 "
+      "0.819700003:0.69660002:0 0.942600012:0.802999973:0 1:0.699999988:0|curve1=wave:0:1.54999995@0:0:0 "
+      "0.318500012:0:0 0.441399992:1:0 1:1:0|curve2=drive1:0:3.69000006,drive2:0:0.388999999@0:1:0 "
+      "0.300500005:1:0 0.441399992:0:0 1:0:0|curve3=tune:-12:12@0:0.5:0 0.0819699988:0.5:0 "
+      "0.123000003:0.480100006:0 0.204899997:0.300000012:0 0.409799993:0.5:0 1:0.5:0" },
+    // Raw reverse: the punch (266 Hz, whatever the note) through a folder, cut at 130 ms, is the kick; the body,
+    // silent until then, is the bass, clean below Sub split.  Hold ends at the top of the bass (Sustain holds it there);
+    // the body curve makes up for Decay
+    { "Raw reverse", {
+        { kParamClickLevel, 5.024f }, { kParamClickDecay, 3.365f }, { kParamClickTone, 5249 },
+        { kParamPitchStart, 100 }, { kParamPitchTime, 1 }, { kParamAttack, 0 }, { kParamHold, 340 }, { kParamDecay, 1500 },
+        { kParamLength, 1120 }, { kParamFade, 60 }, { kParamShape1, kShapeFold }, { kParamDrive1, 24.13f },
+        { kParamLowCut1, 16.69f }, { kParamPeakFreq1, 509.5f }, { kParamPeakGain1, -0.9574f },
+        { kParamHighCut1, 4861 }, { kParamSweepGain, 3.373f }, { kParamSweepStart, 2395 },
+        { kParamSweepEnd, 2395 }, { kParamSweepQ, 4.4f }, { kParamShape2, kShapeAsym }, { kParamDrive2, 18.04f },
+        { kParamLowCut2, 103.4f }, { kParamPeakFreq2, 655.7f }, { kParamPeakGain2, 18 }, { kParamHighCut2, 5698 },
+        { kParamShape3, kShapeSoft }, { kParamDrive3, 15.92f }, { kParamLowCut3, 95.63f },
+        { kParamPeakFreq3, 6074 }, { kParamPeakGain3, -9.944f }, { kParamHighCut3, 11630 },
+        { kParamOutLowCut, 20 }, { kParamOutput, -4 }, { kParamPunchLevel, 2.718f },
+        { kParamPunchStart, 1481 }, { kParamPunchEnd, 266 }, { kParamPunchTime, 3.046f },
+        { kParamPunchDecay, 500 }, { kParamSubSplit, 300 },
+        { -1, 0 } },
+      "body=0:0:0 0.123199999:0:0 0.196400002:0.923099995:0 0.303600013:1:0 0.321399987:0.998000026:0 "
+      "0.35710001:0.794200003:0 0.39289999:0.36590001:0 0.410699993:0.245000005:0 1:0:0|"
+      "curve1=drive1:0:24.1299992@0:0.854399979:0 0.00357099995:0.0790000036:0 0.0116100004:0.704900026:0 "
+      "0.0160700008:0.209600002:0 0.0232100002:0.86619997:0 0.0285700001:0.283800006:0 "
+      "0.0535699986:0.961099982:0 0.114299998:0.279700011:0 0.125:0:0 1:0:0|curve2=wave:0:1.47000003@0:1:0 "
+      "0.363599986:0.958299994:0 0.410699993:0:0 1:0:0|curve3=drive2:8.03499985:18.0400009,"
+      "punch_level:-60:2.71799994,sweep_gain:0:3.37299991,sub_dry:5.19999981:-60,"
+      "sub_wet:-2.09500003:-21.4400005@0:1:0 0.114299998:1:0 0.1241:0:0 1:0:0|"
+      "curve4=tune:-1:1@0:0.872200012:0 0.116099998:0.872200012:0 0.118699998:0.5:0 1:0.5:0" },
 };
 
 static const int kThumpstenPresetCount = sizeof(kThumpstenPresets) / sizeof(kThumpstenPresets[0]);
