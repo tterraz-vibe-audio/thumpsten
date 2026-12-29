@@ -2143,7 +2143,7 @@ int main()
             const double hit = rms(withIt, std::lround(0.0289 * len) + 48, std::lround(0.0289 * len) + 240);
             check(withIt != flat && dip < 0.3 * hit, fmt("Clap: hits drawn, dip %g, hit %g", dip, hit));
         }
-        check(withEnv == 3, fmt("factory presets with envelopes: %g (Clap, Zap reverse, Raw reverse)", withEnv));
+        check(withEnv == 4, fmt("factory presets with envelopes: %g (Clap, the three reverse)", withEnv));
     }
 
     // 29. punch wave Noise: the same every time, head + live tail == rendered (bit); its pitch

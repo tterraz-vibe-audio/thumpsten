@@ -564,6 +564,18 @@ static const ThumpstenPreset kThumpstenPresets[] = {
       "punch_level:-60:2.71799994,sweep_gain:0:3.37299991,sub_dry:5.19999981:-60,"
       "sub_wet:-2.09500003:-21.4400005@0:1:0 0.114299998:1:0 0.1241:0:0 1:0:0|"
       "curve4=tune:-1:1@0:0.872200012:0 0.116099998:0.872200012:0 0.118699998:0.5:0 1:0.5:0" },
+    // Euphoric until 105 ms, then a reverse bass as in the two above: the body dips, comes back as a triangle and saw
+    // with less drive; Hold ends at the top of the bass, Decay does the fall
+    { "Euphoric reverse", {
+        { kParamPitchStart, 2500 }, { kParamPitchTime, 18 }, { kParamPitchCurve, 85 },
+        { kParamHold, 340 }, { kParamDecay, 400 }, { kParamLength, 600 }, { kParamFade, 30 },
+        { kParamShape1, kShapeSoft }, { kParamDrive1, 18 }, { kParamPeakFreq1, 110 },
+        { kParamPeakGain1, 4 }, { kParamPeakQ1, 1 },
+        { kParamShape2, kShapeSoft }, { kParamDrive2, 9 }, { kParamPeakFreq2, 1200 },
+        { kParamPeakGain2, -6 }, { kParamPeakQ2, 1.2f }, { kParamHighCut2, 12000 },
+        { -1, 0 } },
+      "body=0:1:0 0.174999997:1:0 0.2333:0:0 0.400000006:1:0 1:1:0|curve1=drive1:18:6,drive2:9:3,"
+      "wave:0:1.5@0:0:0 0.174999997:0:0 0.2333:1:0 1:1:0" },
 };
 
 static const int kThumpstenPresetCount = sizeof(kThumpstenPresets) / sizeof(kThumpstenPresets[0]);
