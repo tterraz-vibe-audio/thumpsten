@@ -14,11 +14,16 @@
  *   bottom: the kick at NOTE (waveform and pitch, rendered here by the engine, at most every
  *           60 ms while a setting moves), the spectrum of its tail, NOTE, TEMPO (of the host or of the
  *           user), PLAY (the note in a loop, KickLoop.hpp; state "loop"), EXPORT WAV (file browser of DPF; 32-bit float, stereo if the kick is); the
- *           envelopes drawn on the kick (UserEnvelope.hpp; OUT volume of the output, S1-S3
- *           dry/wet of the stages, chosen at the left, the others drawn thin): drag a point,
+ *           envelopes drawn on the kick (UserEnvelope.hpp; OUT volume of the output, 1-6 free curves,
+ *           each moving settings of the kick, chosen in the panel above the plot; chosen at the left, the others
+ *           drawn thin; a click on the knob of a setting attached shows its curve): drag a point,
  *           drag the small diamond of a segment for its tension, double-click to add a point,
  *           double-click or right-click a point to remove it, double-click an end: flat; state
  *           "envelopes" (the plugin plays them), part of the presets and of the A / B sets;
+ *   EQ (small, in the frame of each stage; a click opens it): the equalizer of the stage in the place of the
+ *           kick (its low cut, its peak as bell 1, bells 2 to 4, its high cut), its response computed by the engine
+ *           (KickVoice::stageResponse); handles dragged on the curve, wheel: Q, right-click: off,
+ *           double-click: default, or a bell that is off brought there;
  *   PUNCH, wave WAV: the start of a WAV file instead of the oscillator (PunchSample.hpp; state
  *           "punch", part of the presets of the user and of the A / B sets whose wave is WAV); its
  *           waveform and name take the place of START and END, a click there loads another file;
@@ -35,7 +40,7 @@
  * Presets: drop-down list in the header (factory presets, then those saved by the user,
  * ThumpstenUserPresets.hpp); they hold the sound, not the way of playing.
  * Themes FORGE (dark, tungsten filament) and STEEL (light), a preference of the user
- * (ThumpstenPrefs.hpp).  RANDOM draws every setting of the sound (Clipper kept).
+ * (ThumpstenPrefs.hpp).  RANDOM draws every setting of the sound (Clipper kept, bells 2 to 4 off).
  */
 
 #include "DistrhoUI.hpp"
@@ -150,26 +155,36 @@ static const Rect kSecClick  = { 700, 68, 170, 262 };    // 3 CLICK
 static const Rect kSecSub    = { 880, 68, 130, 262 };    // 4 SUB
 static const Rect kSecMod    = { 1020, 68, 128, 262 };   // MOD
 static const Rect kSecPlay   = { 1158, 68, 332, 262 };   // PLAY
-static const Rect kSecStage[3] = { { 20, 340, 330, 272 }, { 630, 340, 330, 272 }, { 970, 340, 330, 272 } };   // 5, 7, 8
-static const Rect kSecSweep  = { 360, 340, 260, 272 };   // 6 SWEEP
-static const Rect kSecOut    = { 1310, 340, 180, 272 };  // 9 OUTPUT
-static const Rect kBottom    = { 20, 622, 1470, 206 };
-static const Rect kWave      = { 76, 640, 954, 156 };    // the kick: waveform and pitch
-static const Rect kSpec      = { 1102, 640, 226, 112 };  // spectrum of the tail
-static const Rect kNoteBox   = { 1354, 640, 124, 24 };
-static const Rect kTempoBox  = { 1354, 669, 124, 24 };
-static const Rect kAudition  = { 1354, 698, 124, 24 };   // PLAY (the note, in a loop)
-static const Rect kExport    = { 1354, 727, 124, 24 };   // EXPORT WAV
-static const Rect kEnvSel    = { 24, 742, 48, 59 };      // envelope edited: OUT, S1, S2, S3
+static const float kChainY = 340.0f, kChainH = 196.0f;   // second row: the chain, as low as the two rows of SWEEP allow
+static const Rect kSecStage[3] = { { 20, kChainY, 308, kChainH }, { 590, kChainY, 308, kChainH }, { 908, kChainY, 308, kChainH } };   // 5, 7, 8
+static const Rect kSecSweep  = { 338, kChainY, 242, kChainH };   // 6 SWEEP
+static const Rect kSecOut    = { 1226, kChainY, 264, kChainH };  // 9 OUTPUT
+static const Rect kBottom    = { 20, 546, 1470, 282 };
+static const Rect kViewTabs  = { 76, 550, 400, 18 };     // what the plot below shows: the kick, the equalizer of a stage
+static const Rect kWave      = { 76, 574, 954, 222 };    // the kick: waveform and pitch
+static const Rect kSpec      = { 1102, 564, 226, 188 };  // spectrum of the tail
+static const Rect kNoteBox   = { 1354, 564, 124, 24 };
+static const Rect kTempoBox  = { 1354, 593, 124, 24 };
+static const Rect kAudition  = { 1354, 622, 124, 24 };   // PLAY (the note, in a loop)
+static const Rect kExport    = { 1354, 651, 124, 24 };   // EXPORT WAV
+static const Rect kEnvSel    = { 24, 666, 48, 59 };      // envelope edited: OUT, curves 1 to 6 (view of the kick)
+static const Rect kTargetBox = { 486, 550, 250, 18 };    // what the curve edited moves; its panel opens above
+static const float kTargetRowH = 17.0f;
+static const Rect kTargetMenu = { 486, 546 - 40 - (kStageTargets + 1) * 17.0f, 1004, 36 + (kStageTargets + 1) * 17.0f };
+static const float kTargetGridW = 640.0f;                // the settings to attach; on the right, those attached
+static const int kLinkRows = kStageTargets;              // settings attached listed at most
 
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
 static const float kSubFaderY = 153.0f, kSubFaderR = 41.0f;   // faders of SUB: centre and half length
-static const float kRow2a = 452.0f, kRow2b = 550.0f;     // middle sections
+static const float kRow2 = 454.0f;                       // second row: DRIVE, OUTPUT
+static const float kRowSa = 398.0f, kRowSb = 478.0f;     // SWEEP
 static const float kRowPa = 180.0f, kRowPb = 266.0f;     // PUNCH, CLICK, MOD: under the selectors of PUNCH
-static const float kRowOa = 398.0f, kRowOb = 482.0f;     // OUTPUT
 
 // segmented selector of the shape of a stage, under its title
-static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 380, kSecStage[s].w - 28, 24 }; }
+static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 374, kSecStage[s].w - 28, 22 }; }
+
+// the response of the equalizer of a stage, right of its DRIVE; a click opens it in the place of the kick
+static Rect eqRect(const int s) { return { kSecStage[s].x + 102, 404, kSecStage[s].w - 116, 124 }; }
 
 static const Rect kPunchSource = { 444, 98, 94, 22 };   // OSC | WAV
 static const Rect kPunchWave  = { 444, 126, 232, 20 };  // SINE | TRI | SAW | SQR | NOISE, oscillator only
@@ -181,8 +196,8 @@ static const Rect kMode    = { 1172, 104, 134, 26 };     // RENDERED | LIVE
 static const Rect kSustain = { 1312, 104, 82, 26 };
 static const Rect kLegato  = { 1400, 104, 78, 26 };
 static const Rect kModTarget = { 1030, 98, 108, 22 };  // S1 | S2 | S3
-static const Rect kClipper = { 1362, 544, 116, 22 };    // OFF | SOFT | HARD
-static const float kMeterX = 1330.0f, kMeterY = 593.0f, kMeterW = 108.0f, kMeterH = 9.0f;
+static const Rect kClipper = { 1268, 374, 108, 22 };    // OFF | SOFT | HARD
+static const float kMeterX = 1388.0f, kMeterY = 388.0f, kMeterW = 62.0f, kMeterH = 9.0f;
 
 static const Rect kPreset  = { 790, 16, 230, 26 };     // drop-down box; the list opens below it
 static const Rect kAB      = { 1028, 17, 50, 24 };     // A | B
@@ -233,23 +248,8 @@ struct KnobDef {
 
 static const char* const kHelpDrive =
     "Gain into the shaper of the stage: more drive, more distortion and more harmonics.";
-static const char* const kHelpLowCut =
-    "High-pass after the shaper (12 dB/octave); minimum: off. Cutting the lows before the next stage "
-    "changes its grain (less mud, more crunch).";
-static const char* const kHelpHighCut =
-    "Low-pass after the shaper (12 dB/octave); maximum: off. Tames the fizz of the stage.";
-static const char* const kHelpPeakFreq = "Centre of the bell after the shaper (PEAK GAIN sets its level).";
-static const char* const kHelpPeakGain =
-    "Boost or cut of the bell, dB; 0: off. A boost before the next stage makes it distort more there.";
-static const char* const kHelpPeakQ = "Width of the bell: high values, narrow and resonant.";
 
-#define STAGE_KNOBS(n, x)                                                                            \
-    { kParamDrive##n,    (x) + 55.0f,  kRow2a, 22.0f, "DRIVE", kHelpDrive },                         \
-    { kParamLowCut##n,   (x) + 165.0f, kRow2a, 20.0f, "LOW CUT", kHelpLowCut },                      \
-    { kParamHighCut##n,  (x) + 275.0f, kRow2a, 20.0f, "HIGH CUT", kHelpHighCut },                    \
-    { kParamPeakFreq##n, (x) + 55.0f,  kRow2b, 20.0f, "PEAK FREQ", kHelpPeakFreq },                  \
-    { kParamPeakGain##n, (x) + 165.0f, kRow2b, 20.0f, "PEAK GAIN", kHelpPeakGain },                  \
-    { kParamPeakQ##n,    (x) + 275.0f, kRow2b, 20.0f, "PEAK Q", kHelpPeakQ }
+#define STAGE_KNOB(n, x) { kParamDrive##n, (x) + 52.0f, kRow2, 24.0f, "DRIVE", kHelpDrive }
 
 static const KnobDef kKnobs[] = {
     // 1 BODY
@@ -306,15 +306,15 @@ static const KnobDef kKnobs[] = {
     { kParamClickTone, 745.0f, kRowPb, 20.0f, "TONE",
       "Centre of the band-pass of the click: low, a thud; high, a tick." },
     // 9 OUTPUT
-    { kParamOutLowCut, 1355.0f, kRowOa, 18.0f, "LOW CUT",
+    { kParamOutLowCut, 1267.0f, kRow2, 18.0f, "LOW CUT",
       "High-pass at the output (12 dB/octave): removes the sub rumble and the DC of the asymmetric "
       "shaper." },
-    { kParamOutput, 1445.0f, kRowOa, 18.0f, "OUTPUT",
+    { kParamOutput, 1328.0f, kRow2, 18.0f, "OUTPUT",
       "Gain before the clipper. With CLIPPER on, the peaks above -3 dBFS are rounded to 0 dBFS." },
-    { kParamWidth, 1355.0f, kRowOb, 18.0f, "WIDTH",
+    { kParamWidth, 1389.0f, kRow2, 18.0f, "WIDTH",
       "Stereo: spreads the mids and highs between left and right, before the clipper. The lows stay in the "
       "centre; in mono, the kick sounds as without it. 0: off." },
-    { kParamWidthAbove, 1445.0f, kRowOb, 18.0f, "ABOVE",
+    { kParamWidthAbove, 1450.0f, kRow2, 18.0f, "ABOVE",
       "WIDTH spreads the sound above this frequency; below it, the kick stays in the centre." },
     // PLAY
     { kParamGlide, 1192.0f, 214.0f, 20.0f, "GLIDE",
@@ -335,21 +335,21 @@ static const KnobDef kKnobs[] = {
     { kParamModRate, 1084.0f, kRowPb, 20.0f, "RATE",
       "Speed of the modulation. It starts with the tail, from the same point at every note." },
     { kParamModDepth, 1084.0f, kRowPa, 20.0f, "DEPTH",
-      "Moves PEAK FREQ of the chosen stage up and down, by this many octaves each way: a long or held tail "
-      "keeps moving. Needs a PEAK GAIN on that stage (try +12 dB, with a stage after it). 0: off." },
+      "Moves bell 1 of the EQ of the chosen stage up and down, by this many octaves each way: a long or held tail "
+      "keeps moving. That bell needs a gain (try +12 dB, with a stage after it). 0: off." },
     // 5 STAGE 1, 7 STAGE 2, 8 STAGE 3
-    STAGE_KNOBS(1, 20.0f),
-    STAGE_KNOBS(2, 630.0f),
-    STAGE_KNOBS(3, 970.0f),
+    STAGE_KNOB(1, 20.0f),
+    STAGE_KNOB(2, 590.0f),
+    STAGE_KNOB(3, 908.0f),
     // 6 SWEEP
-    { kParamSweepGain, 410.0f, kRow2a, 20.0f, "GAIN",
+    { kParamSweepGain, 384.0f, kRowSa, 18.0f, "GAIN",
       "A resonant peak between stage 1 and stage 2, whose frequency falls from START to END: the "
       "screech of raw kicks, distorted by the next stages. 0: off." },
-    { kParamSweepStart, 490.0f, kRow2a, 20.0f, "START", "Frequency of the peak at the start of the kick." },
-    { kParamSweepEnd, 570.0f, kRow2a, 20.0f, "END", "Frequency the peak falls to." },
-    { kParamSweepTime, 450.0f, kRow2b, 20.0f, "TIME",
+    { kParamSweepStart, 459.0f, kRowSa, 18.0f, "START", "Frequency of the peak at the start of the kick." },
+    { kParamSweepEnd, 534.0f, kRowSa, 18.0f, "END", "Frequency the peak falls to." },
+    { kParamSweepTime, 422.0f, kRowSb, 18.0f, "TIME",
       "Time constant of the fall of the peak from START to END." },
-    { kParamSweepQ, 530.0f, kRow2b, 20.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
+    { kParamSweepQ, 497.0f, kRowSb, 18.0f, "Q", "Sharpness of the peak: high, a whistling resonance." },
     // 4 SUB
     { kParamSubDry, 912.0f, kSubFaderY, kSubFaderR, "DRY",
       "Clean low end: below SPLIT, the body without any distortion, added to the kick (0 dB: the level of the "
@@ -384,6 +384,7 @@ enum {
     kZoneClickStereo,
     kZonePunchFile, kZoneAllOn, kZoneTempo, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
+    kZoneEq1, kZoneEq2, kZoneEq3, kZoneEqPlot, kZoneView, kZoneTarget,
     kNumZones
 };
 
@@ -406,6 +407,11 @@ static const char* const kHelpBypass =
     "Bypasses this treatment, its settings kept. To listen only: heard from the next kick, followed "
     "by the display and EXPORT WAV, in no preset nor project.";
 
+static const char* const kHelpEq =
+    "Response of the filters of the stage, after its shaper: low cut, four bells, high cut. A click opens it below, in "
+    "the place of the kick, to move them; another click: the kick again. Cutting the lows before the next stage makes "
+    "its grain less muddy; cutting the highs tames the fizz.";
+
 static const Zone kZones[kNumZones] = {
     { shapeRect(0), "SHAPE 1", kHelpShape },
     { shapeRect(1), "SHAPE 2", kHelpShape },
@@ -423,12 +429,12 @@ static const Zone kZones[kNumZones] = {
     { kClipper, "CLIPPER",
       "Clipper at the output. SOFT: linear to -3 dBFS, then a rounded shoulder to 0 dBFS. HARD: linear to "
       "0 dBFS, then flat, louder and harsher. OFF: the level may go over 0 dBFS." },
-    { { kMeterX - 6, kMeterY - 16, 150, 26 }, "LEVEL", "Peak level at the output of the plugin, dBFS." },
+    { { kMeterX - 6, kMeterY - 16, 108, 26 }, "LEVEL", "Peak level at the output of the plugin, dBFS." },
     { kWave, "KICK",
       "The kick at NOTE, at the sample rate of the host: waveform and pitch of the oscillator (right "
       "scale, Hz). Dashed line: where the live tail starts (Live mode); dotted: end of HOLD. "
-      "Gold: the envelope chosen at the left (OUT: volume of the output, before the clipper; S1-S3: "
-      "dry/wet of a stage), from 0 (bottom) to 1 (top), across LENGTH, held with SUSTAIN. "
+      "Gold: the curve chosen at the left (OUT: volume of the output, before the clipper; 1 to 6: settings "
+      "of the kick, chosen above the plot, from their bottom to their top), across LENGTH, held with SUSTAIN. "
       "Drag a point (Shift: fine); drag a diamond: tension of the segment; double-click: add a point; "
       "double-click or right-click a point: remove it; double-click an end: flat." },
     { kSpec, "SPECTRUM OF THE TAIL",
@@ -454,7 +460,7 @@ static const Zone kZones[kNumZones] = {
       "of the project)." },
     { kRandom, "RANDOM",
       "Draws every setting of the sound at random over the travel of its knob (shapes: one of them); "
-      "CLIPPER and the way of playing are kept. To come back, copy to the other set (A>B) first." },
+      "bells 2 to 4 of the EQs are off, CLIPPER and the way of playing are kept. To come back, copy to the other set (A>B) first." },
     { kKeysBtn, "KEYS",
       "Shows or folds an on-screen keyboard (C0 to C5) under the window. A key sends its note as MIDI "
       "while held, louder the lower it is clicked; drag to go from key to key (legato in Live mode). "
@@ -474,11 +480,10 @@ static const Zone kZones[kNumZones] = {
       "Where the click enters. OUT: after the stages, clean. S1, S2, S3: into that stage, distorted by it and "
       "the next ones. CLIP: just before the clipper, untouched by the volume envelope and the LOW CUT." },
     { kModTarget, "MODULATION OF",
-      "Stage whose PEAK FREQ is moved by RATE and DEPTH during the tail." },
-    { { kEnvSel.x - 1, kEnvSel.y, kEnvSel.w + 2, kEnvSel.h }, "ENVELOPES",
-      "The envelope drawn on the kick: OUT, the volume of the output (before the clipper); S1, S2, "
-      "S3, the dry/wet of each distortion stage (top: the stage alone; bottom: its input, dry; "
-      "dim when the stage is OFF). The others that do something are drawn thin." },
+      "Stage whose EQ has its bell 1 moved by RATE and DEPTH during the tail." },
+    { { kEnvSel.x - 1, kEnvSel.y, kEnvSel.w + 2, kEnvSel.h }, "CURVES",
+      "The curve drawn on the kick: OUT, the volume of the output (before the clipper); 1 to 6, free curves, "
+      "moving settings of the kick (panel above the plot). A dot: it does something; those are drawn thin." },
     { kClickStereo, "CLICK: STEREO",
       "Two different noises, one on the left, one on the right: a wide click. Off: the same on both. A click into "
       "a stage makes the distortion wide with it." },
@@ -495,6 +500,22 @@ static const Zone kZones[kNumZones] = {
     { listenRect(thumpsten::kElementSweep), "SWEEP: BYPASS", kHelpBypass },
     { listenRect(thumpsten::kElementStage2), "STAGE 2: BYPASS", kHelpBypass },
     { listenRect(thumpsten::kElementStage3), "STAGE 3: BYPASS", kHelpBypass },
+    { eqRect(0), "STAGE 1: EQUALIZER", kHelpEq },
+    { eqRect(1), "STAGE 2: EQUALIZER", kHelpEq },
+    { eqRect(2), "STAGE 3: EQUALIZER", kHelpEq },
+    { kWave, "EQUALIZER",
+      "Response of the filters of the stage, after its shaper. Drag a point: frequency and gain (Shift: fine); "
+      "wheel on it: Q of the bell (Shift: fine); right-click: off; double-click: default. Double-click elsewhere: a bell "
+      "that is off comes there. L, H: the cuts, dragged sideways. MOD moves bell 1. The next stage distorts "
+      "more what is boosted here." },
+    { kViewTabs, "VIEW",
+      "What is shown below. KICK: the kick and its envelopes. EQ STAGE 1, 2, 3: the equalizer of a stage (a dot: one "
+      "of its filters is on), also opened by a click on the small one in its frame." },
+    { kTargetBox, "SETTINGS MOVED BY THE CURVE",
+      "The curve moves any number of settings, the same at every kick: those of the stages (dry/wet, drive, equalizer), "
+      "the body, punch, sweep, sub, modulation and output. Each "
+      "goes from its own value at the bottom of the curve to its own value at the top, set here (bottom above top: "
+      "inverted). The curve then replaces their knobs; a click on such a knob shows the curve." },
 };
 
 static const int kHoverZoneBase = 100;
@@ -673,6 +694,20 @@ protected:
 # ifdef THUMPSTEN_UI_DEMO_ENVSEL
             fEnvSel = THUMPSTEN_UI_DEMO_ENVSEL;
 # endif
+# ifdef THUMPSTEN_UI_DEMO_TARGETS
+            fTargetOpen = true;   // screenshots: the menu of the targets
+# endif
+        }
+#endif
+#ifdef THUMPSTEN_UI_DEMO_EQ
+        if (!fDemoEqDone)
+        {
+            fDemoEqDone = true;   // screenshots: equalizer of a stage (0 to 2), with bells on
+            showEq(THUMPSTEN_UI_DEMO_EQ);
+            fHover = THUMPSTEN_UI_DEMO;
+            eqPlaceBell(eqX(90.0f), eqY(6.0f));
+            eqPlaceBell(eqX(420.0f), eqY(-9.0f));
+            eqPlaceBell(eqX(3500.0f), eqY(8.0f));
         }
 #endif
 #ifdef THUMPSTEN_UI_DEMO_EXPORT
@@ -737,6 +772,8 @@ protected:
             drawKeyboard();
         if (fMenuOpen)
             drawPresetMenu();
+        else if (fTargetOpen)
+            drawTargetMenu();
         else if (fNaming)
             drawNamingHint();
         else if (fHover >= 0 && fDrag < 0 && fEdit < 0 && fKeyNote < 0)
@@ -769,6 +806,19 @@ protected:
                 repaint();
                 return true;
             }
+            if (ev.button == kMouseButtonLeft && fRangeDrag >= 0)
+            {
+                fRangeDrag = -1;
+                repaint();
+                return true;
+            }
+            if (ev.button == kMouseButtonLeft && fEqDrag >= 0)
+            {
+                eqGesture(fEqDrag, false);
+                fEqDrag = -1;
+                repaint();
+                return true;
+            }
             if (ev.button == kMouseButtonLeft && fDrag >= 0)
             {
                 editParameter(kKnobs[fDrag].param, false);
@@ -779,7 +829,7 @@ protected:
             return false;
         }
 
-        if (fEdit >= 0)
+        if (editing())
             commitEdit(true);
         if (fNaming)
             cancelNaming();
@@ -789,12 +839,32 @@ protected:
             menuClick(x, y, ev.button == kMouseButtonLeft);
             return true;
         }
+        if (fTargetOpen && targetPanelMouse(x, y, ev))
+            return true;
 
+        if (ev.button == kMouseButtonLeft && kViewTabs.contains(x, y))
+        {
+            showEq(static_cast<int>(segmentAt(kViewTabs, x, 1 + kStageCount)) - 1);
+            return true;
+        }
+        if (ev.button == kMouseButtonLeft && targetBoxShown() && kTargetBox.contains(x, y))
+        {
+            fTargetOpen = !fTargetOpen;
+            fHover = -1;
+            targetMotion(x, y);
+            repaint();
+            return true;
+        }
         const Rect envArea = { kWave.x - 8, kWave.y - 8, kWave.w + 16, kWave.h + 16 };
-        if (envArea.contains(x, y) && envelopeMouse(x, y, ev))
+        if (envArea.contains(x, y) && (fEqStage >= 0 ? eqMouse(x, y, ev) : envelopeMouse(x, y, ev)))
             return true;
 
         const int k = knobAt(x, y);
+        if (k >= 0 && attached(kKnobs[k].param))
+        {
+            showCurve(fEnvs.curveOf(kKnobs[k].param));   // moved by a curve: there it is
+            return true;
+        }
 
         if (ev.button == kMouseButtonRight)
         {
@@ -831,6 +901,12 @@ protected:
             if (shapeRect(st).contains(x, y))
             {
                 setOnce(kShapeParam[st], segmentAt(shapeRect(st), x, kShapeCount));
+                return true;
+            }
+        for (int st = 0; st < 3; ++st)
+            if (eqRect(st).contains(x, y))
+            {
+                showEq(st == fEqStage ? -1 : st);
                 return true;
             }
         if (kMode.contains(x, y)) { setOnce(kParamMode, segmentAt(kMode, x, 2)); return true; }
@@ -884,11 +960,11 @@ protected:
             return true;
         }
         if (kExport.contains(x, y)) { browseExport(); return true; }
-        if (kEnvSel.contains(x, y))
+        if (fEqStage < 0 && kEnvSel.contains(x, y))
         {
-            fEnvSel = std::min(thumpsten::kEnvCount - 1, std::max(0, static_cast<int>((y - kEnvSel.y) / 15.0f)));
-            fEnvHoverKind = kEnvNone;
-            repaint();
+            for (int e = 0; e < thumpsten::kEnvCount; ++e)
+                if (envSelRow(e).contains(x, y))
+                    showCurve(e);
             return true;
         }
 
@@ -937,6 +1013,20 @@ protected:
             return true;
         }
 
+        if (fRangeDrag >= 0)
+        {
+            fRangeNorm = std::fmin(std::fmax(fRangeNorm + (fLastY - y) / ((ev.mod & kModifierShift) ? 900.0f : 220.0f), 0.0f), 1.0f);
+            fLastY = y;
+            setRange(fRangeDrag, rangeFromNorm(thumpstenTarget(fRangeDrag / 2), fRangeNorm));
+            return true;
+        }
+        if (fTargetOpen && fEnvDragKind == kEnvNone && fKeyNote < 0)
+        {
+            targetMotion(x, y);
+            if (y < kBottom.y)
+                return true;   // the curve and the bottom of the window stay at hand
+        }
+
         if (fKeyNote >= 0)
         {
             // drag along the keyboard: the new note first, then the old one off (legato in Live)
@@ -951,6 +1041,20 @@ protected:
             return true;
         }
 
+        if (fEqDrag >= 0)
+        {
+            eqDrag(x, y, (ev.mod & kModifierShift) != 0);
+            return true;
+        }
+        if (fEqStage >= 0 && fDrag < 0)
+        {
+            const int band = eqHit(x, y);
+            if (band != fEqHover)
+            {
+                fEqHover = band;
+                repaint();
+            }
+        }
         if (fEnvDragKind != kEnvNone)
         {
             envelopeDrag(x, y, (ev.mod & kModifierShift) != 0);
@@ -958,7 +1062,7 @@ protected:
         }
         {
             int index = -1;
-            const int kind = fDrag < 0 ? envelopeHit(x, y, index) : kEnvNone;
+            const int kind = fDrag < 0 && fEqStage < 0 ? envelopeHit(x, y, index) : kEnvNone;
             if (kind != fEnvHoverKind || (kind != kEnvNone && index != fEnvHoverIndex))
             {
                 fEnvHoverKind = kind;
@@ -987,9 +1091,7 @@ protected:
         int h = knobAt(x, y);
         if (h < 0)
             for (int z = 0; z < kNumZones; ++z)
-                if (kZones[z].r.contains(x, y) && (z != kZonePunchFile || punchIsSample())
-                    && (z != kZonePunchWave || !punchIsSample())
-                    && (z != kZoneAllOn || fListen.any()))
+                if (kZones[z].r.contains(x, y) && zoneShown(z) && fEqHover < 0)
                 {
                     h = kHoverZoneBase + z;
                     break;
@@ -1018,6 +1120,16 @@ protected:
             }
             return true;
         }
+        if (fTargetOpen && y < kBottom.y)
+        {
+            const int range = rangeAt(x, y);
+            if (range >= 0 && d != 0.0f)
+            {
+                const int target = thumpstenTarget(range / 2);
+                setRange(range, rangeFromNorm(target, rangeToNorm(target, rangeValue(range)) + d * ((ev.mod & kModifierShift) ? 0.005f : 0.025f)));
+            }
+            return true;
+        }
         if (kPreset.contains(x, y) && !fNaming)
         {
             if (d != 0.0f)
@@ -1037,10 +1149,24 @@ protected:
                     setOnce(kShapeParam[st], clampValue(kShapeParam[st], std::round(fValues[kShapeParam[st]]) + (d > 0.0f ? -1.0f : 1.0f)));
                 return true;
             }
+        if (fEqStage >= 0)
+        {
+            const int band = eqHit(x, y);
+            if (band >= 0 && eqIsBell(band) && d != 0.0f)
+            {
+                const int q = eqParam(band) + 2;
+                if (attached(q))
+                    return true;
+                setOnce(q, fromNorm(q, toNorm(q, fValues[q]) + d * ((ev.mod & kModifierShift) ? 0.005f : 0.025f)));
+                return true;
+            }
+        }
         const int k = knobAt(x, y);
         if (k < 0)
             return false;
         const int p = kKnobs[k].param;
+        if (attached(p))
+            return true;
         if (p == kParamTempo)   // 1 BPM (Shift: 0.1)
         {
             setOnce(p, clampValue(p, fValues[p] + d * ((ev.mod & kModifierShift) ? 0.1f : 1.0f)));
@@ -1060,6 +1186,12 @@ protected:
             closeMenu();
             return true;
         }
+        if (fTargetOpen && !editing() && ev.press && ev.key == kKeyEscape)
+        {
+            fTargetOpen = false;
+            repaint();
+            return true;
+        }
         if (fNaming)
         {
             if (!ev.press)
@@ -1076,8 +1208,8 @@ protected:
             }
             return true;
         }
-        if (fEdit < 0 || !ev.press)
-            return fEdit >= 0;
+        if (!editing() || !ev.press)
+            return editing();
         if (ev.key == kKeyEnter)
             commitEdit(true);
         else if (ev.key == kKeyEscape)
@@ -1109,7 +1241,7 @@ protected:
             }
             return true;
         }
-        if (fEdit < 0)
+        if (!editing())
             return false;
         char c = static_cast<char>(ev.character);
         if (c == ',')
@@ -1363,8 +1495,7 @@ private:
 
     void setEnvelopes(thumpsten::KickEnvelopes e)
     {
-        for (thumpsten::UserEnvelope& x : e.e)
-            x.sanitize();
+        e.sanitize();
         if (e == fEnvs)
             return;
         fEnvs = e;
@@ -1381,13 +1512,471 @@ private:
         setEnvelopes(all);
     }
 
-    // a stage off: its wet envelope does nothing (drawn dim)
+    // a curve that moves nothing, or only settings of a stage off, or the frequency or the Q of a bell without gain:
+    // drawn dim
     bool envelopeActive(const int k) const
     {
-        return k == thumpsten::kEnvOutput || std::lround(fValues[kShapeParam[k - thumpsten::kEnvStage1]]) != kShapeOff;
+        if (k == thumpsten::kEnvOutput)
+            return true;
+        for (int i = 0; i < kTargetSlots; ++i)
+            if (fEnvs.link[i].curve == k && linkHeard(i))
+                return true;
+        return false;
     }
 
-    static Rect envSelRow(const int k) { return { kEnvSel.x, kEnvSel.y + 15.0f * k, kEnvSel.w, 14.0f }; }
+    bool linkHeard(const int slot) const
+    {
+        const int t = thumpstenTarget(slot);
+        if (slot >= kStageSlots)
+        {
+            if (fListen.removed(elementOf(t)) && !(t == kParamTune && !isOff(kParamSubDry)))   // the body also makes the sub
+                return false;
+            return needsMet(t);
+        }
+        const int shape = kShapeParam[slot / kStageTargets];
+        if (std::lround(fValues[shape]) == kShapeOff || fListen.removed(elementOf(shape)))
+            return false;
+        const int gain = gainOf(t);
+        return gain < 0 || gain == t || attached(gain) || std::fabs(fValues[gain]) > 1e-3f;
+    }
+
+    // a volume drawn, or a curve attached
+    bool curveOn(const int k) const { return k == thumpsten::kEnvOutput ? !fEnvs.e[k].flat() : fEnvs.linked(k); }
+
+    bool subOn() const { return !isOff(kParamSubDry) || attached(kParamSubWet) || std::fabs(fValues[kParamSubWet]) > 1e-3f; }
+
+    // the level or the gain without which a setting outside the stages does nothing is on
+    bool needsMet(const int p) const
+    {
+        switch (p)
+        {
+        case kParamPunchTone: return !isOff(kParamPunchLevel);
+        case kParamSweepEnd: case kParamSweepQ: return !isOff(kParamSweepGain);
+        case kParamSubSplit: return subOn();
+        case kParamModRate: return !isOff(kParamModDepth);
+        case kParamWidthAbove: return !isOff(kParamWidth);
+        default: return true;
+        }
+    }
+
+    // gain of the bell a parameter belongs to, -1: not of a bell
+    static int gainOf(const int p)
+    {
+        for (int s = 0; s < kStageCount; ++s)
+        {
+            const int peak = kShapeParam[s] + 3, bells = thumpstenBellParam(s, 0);
+            if (p >= peak && p < peak + kBellParams)
+                return peak + 1;
+            if (p >= bells && p < bells + kExtraBells * kBellParams)
+                return p - (p - bells) % kBellParams + 1;
+        }
+        return -1;
+    }
+
+    // OUT on the first row, the free curves two by two
+    static Rect envSelRow(const int k)
+    {
+        if (k == thumpsten::kEnvOutput)
+            return { kEnvSel.x, kEnvSel.y, kEnvSel.w, 14.0f };
+        const int i = k - thumpsten::kEnvCurve1;
+        return { kEnvSel.x + 25.0f * (i % 2), kEnvSel.y + 15.0f * (1 + i / 2), 23.0f, 14.0f };
+    }
+
+    // ---- free curves: what they are attached to
+
+    // a setting moved by a curve, not by its knob
+    bool attached(const int p) const { return fEnvs.curveOf(p) >= 0; }
+
+    // value of a setting at the position u of the kick (0 to 1)
+    float valueAt(const int p, const double u) const
+    {
+        if (!attached(p))
+            return fValues[p];
+        const thumpsten::CurveLink& l = fEnvs.link[thumpstenTargetSlot(p)];
+        return thumpstenCurveValue(p, fEnvs.e[l.curve].at(u), l.low, l.high);
+    }
+
+    void showCurve(const int k)
+    {
+        fEnvSel = k;
+        fTargetOpen = fTargetOpen && k != thumpsten::kEnvOutput;
+        showEq(-1);
+    }
+
+    // top: the value of the knob, so that a curve still flat at the top changes nothing; bottom: the far end of the
+    // knob (a gain: 0 dB, or its minimum from 0 dB)
+    thumpsten::CurveLink defaultLink(const int slot) const
+    {
+        const int t = thumpstenTarget(slot);
+        thumpsten::CurveLink l;
+        l.curve = fEnvSel;
+        if (thumpstenTargetIsWet(t))
+            return l;
+        const float lo = thumpstenTargetMin(t), hi = thumpstenTargetMax(t);
+        l.high = fValues[t];
+        if (gainOf(t) == t)
+            l.low = std::fabs(l.high) > 1e-3f ? 0.0f : lo;
+        else
+            l.low = rangeToNorm(t, l.high) > 0.02f ? lo : hi;
+        return l;
+    }
+
+    // a setting attached to the curve edited, or given back to its knob
+    void toggleLink(const int slot)
+    {
+        thumpsten::KickEnvelopes all = fEnvs;
+        all.link[slot] = all.link[slot].curve == fEnvSel ? thumpsten::CurveLink() : defaultLink(slot);
+        setEnvelopes(all);
+    }
+
+    void detachAll()
+    {
+        thumpsten::KickEnvelopes all = fEnvs;
+        for (thumpsten::CurveLink& l : all.link)
+            if (l.curve == fEnvSel)
+                l = thumpsten::CurveLink();
+        setEnvelopes(all);
+    }
+
+    // slots of the settings moved by the curve edited
+    std::vector<int> links() const
+    {
+        std::vector<int> v;
+        for (int i = 0; i < kTargetSlots; ++i)
+            if (fEnvs.link[i].curve == fEnvSel)
+                v.push_back(i);
+        return v;
+    }
+
+    // bottom and top of a setting attached: range = 2 slot (bottom) or 2 slot + 1 (top); norm: 0 to 1 over the
+    // travel of its knob
+    float rangeValue(const int range) const
+    {
+        const thumpsten::CurveLink& l = fEnvs.link[range / 2];
+        return range % 2 == 0 ? l.low : l.high;
+    }
+    void setRange(const int range, const float value)
+    {
+        thumpsten::KickEnvelopes all = fEnvs;
+        (range % 2 == 0 ? all.link[range / 2].low : all.link[range / 2].high) = value;
+        setEnvelopes(all);   // brought back within the range of the setting
+    }
+    static float rangeToNorm(const int target, const float v) { return thumpstenTargetIsWet(target) ? v : toNorm(target, v); }
+    static float rangeFromNorm(const int target, const float n)
+    {
+        return thumpstenTargetIsWet(target) ? std::fmin(std::fmax(n, 0.0f), 1.0f) : fromNorm(target, n);
+    }
+
+    static const char* targetLabel(const int slot)
+    {
+        static const char* const others[kOtherTargetCount] = {
+            "BODY WAVE", "BODY TUNE", "PUNCH LEVEL", "PUNCH TONE", "SWEEP GAIN", "SWEEP END", "SWEEP Q", "SUB DRY",
+            "SUB WET", "SUB SPLIT", "MOD DEPTH", "MOD RATE", "OUT LOW CUT", "OUTPUT", "WIDTH", "WIDTH ABOVE" };
+        if (slot >= kStageSlots)
+            return others[slot - kStageSlots];
+        static const char* const names[kStageTargets] = {
+            "DRY / WET", "DRIVE", "LOW CUT", "BELL 1 FREQ", "BELL 1 GAIN", "BELL 1 Q", "BELL 2 FREQ", "BELL 2 GAIN", "BELL 2 Q",
+            "BELL 3 FREQ", "BELL 3 GAIN", "BELL 3 Q", "BELL 4 FREQ", "BELL 4 GAIN", "BELL 4 Q", "HIGH CUT" };
+        return names[slot % kStageTargets];
+    }
+
+    static std::string slotText(const int slot)
+    {
+        if (slot >= kStageSlots)
+            return targetLabel(slot);
+        return "S" + std::to_string(slot / kStageTargets + 1) + " " + targetLabel(slot);
+    }
+
+    static void targetValueText(const int target, const float v, char* const buf, const size_t size)
+    {
+        if (thumpstenTargetIsWet(target))
+        {
+            std::snprintf(buf, size, "wet %.0f %%", 100.0f * v);
+            return;
+        }
+        const char* const unit = kThumpstenParams[target].unit;
+        if (target == kParamWave)
+        {
+            static const char* const names[kWaveCount] = { "sine", "tri", "saw", "sqr" };
+            const int a = std::min(2, static_cast<int>(v)), mix = static_cast<int>(std::lround(100.0f * (v - a)));
+            if (mix % 100 == 0)
+                std::snprintf(buf, size, "%s", names[a + mix / 100]);
+            else
+                std::snprintf(buf, size, "%s>%s %d%%", names[a], names[a + 1], mix);
+        }
+        else if ((target == kParamPunchLevel || target == kParamSubDry || target == kParamSubWet) && v <= kThumpstenParams[target].min + 1e-3f)
+            std::snprintf(buf, size, "off");
+        else if (target == kParamModRate || std::strcmp(unit, "oct") == 0 || std::strcmp(unit, "%") == 0)
+            std::snprintf(buf, size, "%.*f %s", unit[0] == '%' ? 0 : target == kParamModRate ? 1 : 2, v, unit);
+        else if (std::strcmp(unit, "st") == 0)
+            std::snprintf(buf, size, "%+.1f st", v);
+        else if (std::strcmp(unit, "Hz") == 0)
+            frequencyText(v, buf, size);
+        else
+            std::snprintf(buf, size, std::strcmp(unit, "dB") != 0 ? "Q %.2f" : kThumpstenParams[target].min < 0.0f ? "%+.1f dB" : "%.1f dB", v);
+    }
+
+    bool targetBoxShown() const { return fEqStage < 0 && fEnvSel != thumpsten::kEnvOutput; }
+
+    // panel, left: a row to detach all, then a column per stage and one for the rest of the kick; right: a row per setting attached, its bottom, its
+    // top, a cross
+    static Rect targetCell(const int column, const int i)
+    {
+        const float w = (kTargetGridW - 16.0f) / (kStageCount + 1);
+        return { kTargetMenu.x + 8.0f + column * w, kTargetMenu.y + 30.0f + kTargetRowH * (1 + i), w, kTargetRowH };
+    }
+    static Rect detachCell() { return { kTargetMenu.x + 8.0f, kTargetMenu.y + 6.0f, kTargetGridW - 16.0f, kTargetRowH }; }
+    static Rect linkRow(const int row)
+    {
+        return { kTargetMenu.x + kTargetGridW + 8.0f, kTargetMenu.y + 30.0f + kTargetRowH * (1 + row), kTargetMenu.w - kTargetGridW - 16.0f, kTargetRowH };
+    }
+    static Rect rangeCell(const int row, const int end)
+    {
+        const Rect r = linkRow(row);
+        return { r.x + 126.0f + 100.0f * end, r.y + 1.0f, 94.0f, r.h - 2.0f };
+    }
+
+    // slot under (x, y) on the left; kDetachAll; kNoHover: none
+    static int slotAt(const float x, const float y)
+    {
+        if (detachCell().contains(x, y))
+            return kDetachAll;
+        for (int i = 0; i < kTargetSlots; ++i)
+            if (targetCell(i / kStageTargets, i % kStageTargets).contains(x, y))
+                return i;
+        return kNoHover;
+    }
+
+    // bottom or top under (x, y), -1: none
+    int rangeAt(const float x, const float y) const
+    {
+        const std::vector<int> v = links();
+        for (int row = 0; row < std::min(kLinkRows, static_cast<int>(v.size())); ++row)
+            for (int end = 0; end < 2; ++end)
+                if (rangeCell(row, end).contains(x, y))
+                    return 2 * v[static_cast<size_t>(row)] + end;
+        return -1;
+    }
+
+    void targetMotion(const float x, const float y)
+    {
+        const int hover = slotAt(x, y), range = rangeAt(x, y);
+        if (hover == fTargetHover && range == fRangeHover)
+            return;
+        fTargetHover = hover;
+        fRangeHover = range;
+        repaint();
+    }
+
+    // a click while the panel is open: true if handled (the bottom of the window stays at hand)
+    bool targetPanelMouse(const float x, const float y, const MouseEvent& ev)
+    {
+        if (!kTargetMenu.contains(x, y))
+        {
+            if (y >= kBottom.y)
+                return false;
+            fTargetOpen = false;
+            repaint();
+            return true;
+        }
+        const int range = rangeAt(x, y);
+        if (range >= 0 && ev.button == kMouseButtonRight)
+        {
+            const int target = thumpstenTarget(range / 2);
+            const bool wet = thumpstenTargetIsWet(target);
+            const bool hz = !wet && target != kParamModRate && std::strcmp(kThumpstenParams[target].unit, "Hz") == 0;
+            std::snprintf(fEditText, sizeof(fEditText), wet || hz ? "%.0f" : "%.2f", wet ? 100.0f * rangeValue(range) : rangeValue(range));
+            fRangeEdit = range;
+            fEditFresh = true;
+            repaint();
+            return true;
+        }
+        if (ev.button != kMouseButtonLeft)
+            return true;
+        if (range >= 0)
+        {
+            const bool doubleClick = range == fRangeClick && ev.time - fRangeClickTime < 350;
+            fRangeClick = doubleClick ? -1 : range;
+            fRangeClickTime = ev.time;
+            if (doubleClick)
+            {
+                const thumpsten::CurveLink l = defaultLink(range / 2);
+                setRange(range, range % 2 == 0 ? l.low : l.high);
+                return true;
+            }
+            fRangeDrag = range;
+            fRangeNorm = rangeToNorm(thumpstenTarget(range / 2), rangeValue(range));
+            fLastY = y;
+            repaint();
+            return true;
+        }
+        const std::vector<int> v = links();
+        for (int row = 0; row < std::min(kLinkRows, static_cast<int>(v.size())); ++row)
+            if (crossRect(linkRow(row)).contains(x, y))
+            {
+                toggleLink(v[static_cast<size_t>(row)]);
+                return true;
+            }
+        const int slot = slotAt(x, y);
+        if (slot == kDetachAll)
+            detachAll();
+        else if (slot != kNoHover && (fEnvs.link[slot].curve < 0 || fEnvs.link[slot].curve == fEnvSel))
+            toggleLink(slot);
+        return true;
+    }
+
+    void drawTargetBox()
+    {
+        if (!targetBoxShown())
+            return;
+        const Rect& r = kTargetBox;
+        const std::vector<int> v = links();
+        const float cy = r.y + r.h * 0.5f;
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 5);
+        fillColor(fT->well);
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fTargetOpen || v.empty() ? fT->gold : fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        const std::string text = "CURVE " + std::to_string(fEnvSel) + " MOVES   "
+                               + (v.empty() ? std::string("nothing: choose") : v.size() == 1 ? slotText(v[0])
+                                                                             : std::to_string(v.size()) + " settings");
+        label(r.x + 10, cy, 8.5f, v.empty() ? fT->gold : fT->text, ALIGN_LEFT | ALIGN_MIDDLE, text.c_str(), 0.5f);
+        const float ax = r.x + r.w - 12, d = fTargetOpen ? -1.0f : 1.0f;
+        beginPath();
+        moveTo(ax - 4, cy + 2 * d);
+        lineTo(ax + 4, cy + 2 * d);
+        lineTo(ax, cy - 3 * d);
+        closePath();
+        fillColor(fT->dim);
+        fill();
+        if (v.empty())
+            return;
+        std::string b;
+        if (!envelopeActive(fEnvSel))
+            b = "not heard: stage or bell off";
+        else if (v.size() == 1)
+        {
+            char low[32], high[32];
+            targetValueText(thumpstenTarget(v[0]), fEnvs.link[v[0]].low, low, sizeof(low));
+            targetValueText(thumpstenTarget(v[0]), fEnvs.link[v[0]].high, high, sizeof(high));
+            b = std::string("bottom ") + low + ", top " + high;
+        }
+        else
+            for (size_t i = 0; i < v.size() && i < 3; ++i)
+                b += (i ? ", " : "") + slotText(v[i]) + (i == 2 && v.size() > 3 ? "..." : "");
+        label(r.x + r.w + 10, cy, 8.5f, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b.c_str(), 0.3f);
+    }
+
+    void drawTargetMenu()
+    {
+        const Rect& r = kTargetMenu;
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 6);
+        fillColor(Color(fT->tipBg.red, fT->tipBg.green, fT->tipBg.blue, 1.0f));   // opaque: it covers the knobs
+        fill();
+        strokeWidth(1.0f);
+        strokeColor(fT->tipEdge);
+        stroke();
+        beginPath();
+        moveTo(r.x + kTargetGridW + 0.5f, r.y + 8);
+        lineTo(r.x + kTargetGridW + 0.5f, r.y + r.h - 8);
+        strokeColor(fT->divider);
+        stroke();
+
+        // left: what can be moved; a dot: by this curve
+        const Rect all = detachCell();
+        if (fTargetHover == kDetachAll)
+            menuHighlight(all);
+        const std::vector<int> v = links();
+        label(all.x + 18, all.y + all.h * 0.5f, 9.5f, v.empty() ? fT->faint : fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
+              "DETACH ALL (the shape of the curve is kept)", 0.5f);
+        for (int s = 0; s <= kStageCount; ++s)
+        {
+            const Rect head = targetCell(s, -1);
+            label(head.x + 18, head.y + head.h * 0.5f, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE,
+                  s == kStageCount ? "REST OF THE KICK" : ("STAGE " + std::to_string(s + 1)).c_str(), 1.5f);
+        }
+        for (int i = 0; i < kTargetSlots; ++i)
+        {
+            const Rect c = targetCell(i / kStageTargets, i % kStageTargets);
+            const int owner = fEnvs.link[i].curve;
+            const bool mine = owner == fEnvSel, taken = owner >= 0 && !mine;
+            if (i == fTargetHover && !taken)
+                menuHighlight(c);
+            const float cy = c.y + c.h * 0.5f;
+            beginPath();
+            circle(c.x + 9, cy, 3.0f);
+            if (mine)
+            {
+                fillColor(fT->gold);
+                fill();
+            }
+            else if (!taken)
+            {
+                strokeWidth(1.0f);
+                strokeColor(fT->faint);
+                stroke();
+            }
+            label(c.x + 18, cy, 9.5f, taken ? fT->faint : mine ? fT->gold : fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
+                  targetLabel(i), 0.5f);
+            if (taken)
+                label(c.x + c.w - 10, cy, 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, ("curve " + std::to_string(owner)).c_str(), 0.3f);
+        }
+
+        // right: what is moved, from what to what
+        const Rect top = linkRow(-1);
+        const float ty = top.y + top.h * 0.5f;
+        label(top.x + 6, all.y + all.h * 0.5f, 9.5f, fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
+              ("MOVED BY CURVE " + std::to_string(fEnvSel)).c_str(), 0.5f);
+        if (v.empty())
+        {
+            label(top.x + 6, ty, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "Click settings on the left: as many as you like.", 0.3f);
+            return;
+        }
+        for (int end = 0; end < 2; ++end)
+            label(rangeCell(0, end).x + 47, ty, 9, fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, end == 0 ? "BOTTOM" : "TOP", 1.5f);
+        for (int row = 0; row < std::min(kLinkRows, static_cast<int>(v.size())); ++row)
+        {
+            const Rect c = linkRow(row);
+            const int slot = v[static_cast<size_t>(row)];
+            const float cy = c.y + c.h * 0.5f;
+            label(c.x + 6, cy, 9.5f, linkHeard(slot) ? fT->text : fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, slotText(slot).c_str(), 0.3f);
+            for (int end = 0; end < 2; ++end)
+            {
+                const Rect b = rangeCell(row, end);
+                const int range = 2 * slot + end;
+                const bool on = range == fRangeHover || range == fRangeDrag || range == fRangeEdit;
+                beginPath();
+                roundedRect(b.x, b.y, b.w, b.h, 3);
+                fillColor(fT->deepWell);
+                fill();
+                strokeWidth(1.0f);
+                strokeColor(on ? fT->gold : fT->panelEdge);
+                stroke();
+                char t[40];
+                if (range == fRangeEdit)
+                    std::snprintf(t, sizeof(t), "%s_", fEditText);
+                else
+                    targetValueText(thumpstenTarget(slot), rangeValue(range), t, sizeof(t));
+                label(b.x + b.w * 0.5f, cy, 9.5f, on ? fT->gold : fT->text, ALIGN_CENTER | ALIGN_MIDDLE, t);
+            }
+            const Rect x = crossRect(c);
+            beginPath();
+            for (const float d : { -3.0f, 3.0f })
+            {
+                moveTo(x.x + x.w * 0.5f - 3.0f, cy - d);
+                lineTo(x.x + x.w * 0.5f + 3.0f, cy + d);
+            }
+            strokeWidth(1.4f);
+            strokeColor(fT->dim);
+            stroke();
+        }
+        if (static_cast<int>(v.size()) > kLinkRows)
+            label(top.x + top.w - 6, all.y + all.h * 0.5f, 9, fT->dim, ALIGN_RIGHT | ALIGN_MIDDLE,
+                  ("and " + std::to_string(v.size() - kLinkRows) + " more").c_str(), 0.3f);
+    }
 
     bool envelopeShown() const { return fKick.size() >= 2 && fEnvLength > 0.0; }
     float envSpan() const   // width of the envelope, logical pixels
@@ -1467,7 +2056,7 @@ private:
         {
             fEnvClickKind = kEnvNone - 1;   // a third click is a new first one
             if (kind == kEnvPoint && (index == 0 || index == e.count - 1))
-                e = thumpsten::UserEnvelope();   // an end: flat
+                e = thumpsten::UserEnvelope();   // an end: flat, at the top
             else if (kind == kEnvPoint)
                 e.erase(index);
             else if (kind == kEnvTension)
@@ -1534,7 +2123,7 @@ private:
         // the other envelopes that do something, thin and faint
         for (int k = 0; k < thumpsten::kEnvCount; ++k)
         {
-            if (k == fEnvSel || fEnvs.e[k].flat())
+            if (k == fEnvSel || !curveOn(k))
                 continue;
             const std::vector<float> c = curve(fEnvs.e[k]);
             beginPath();
@@ -1549,7 +2138,7 @@ private:
         const Color line = envelopeActive(fEnvSel) ? fT->gold : fT->faint;
         const float top = envY(1.0);
         const std::vector<float> ys = curve(cur());
-        if (!cur().flat())
+        if (!cur().flat() && fEnvSel == thumpsten::kEnvOutput)
         {
             beginPath();
             moveTo(x0, top);
@@ -1603,11 +2192,23 @@ private:
         if (fEnvDragKind == kEnvPoint || (fEnvDragKind == kEnvNone && fEnvHoverKind == kEnvPoint))
         {
             const int i = fEnvDragKind == kEnvPoint ? fEnvDragIndex : fEnvHoverIndex;
-            char b[48];
+            char b[160];
             const double g = cur().g[i];
             const double ms = cur().u[i] * fEnvLength * 1000.0;
             if (fEnvSel != thumpsten::kEnvOutput)
-                std::snprintf(b, sizeof(b), "%.0f ms  wet %.0f %%", ms, 100.0 * g);
+            {
+                // the values there of the settings moved, three at most
+                const std::vector<int> moved = links();
+                std::string text;
+                for (size_t j = 0; j < moved.size() && j < 3; ++j)
+                {
+                    char v[32];
+                    const thumpsten::CurveLink& l = fEnvs.link[moved[j]];
+                    targetValueText(thumpstenTarget(moved[j]), thumpstenCurveValue(thumpstenTarget(moved[j]), g, l.low, l.high), v, sizeof(v));
+                    text += std::string("   ") + (moved.size() > 1 ? slotText(moved[j]) + " " : std::string()) + v;
+                }
+                std::snprintf(b, sizeof(b), "%.0f ms%s%s", ms, text.empty() ? "" : text.c_str(), moved.size() > 3 ? " ..." : "");
+            }
             else if (g > 0.0)
                 std::snprintf(b, sizeof(b), "%.0f ms  %.1f dB", ms, 20.0 * std::log10(g));
             else
@@ -1616,6 +2217,350 @@ private:
             label(lx, std::fmax(envY(g) - 10.0f, r.y + 8.0f), 9, line, ALIGN_LEFT | ALIGN_MIDDLE, b);
         }
         restore();
+    }
+
+    // ---- equalizer of a stage, in the place of the kick (kWave): 10 Hz to 20 kHz across, +-27 dB; bands:
+    // the low cut, the bells (the first: kParamPeakFreq1...), the high cut
+
+    enum { kEqLowCut = 0, kEqBell1, kEqHighCut = kEqBell1 + 1 + kExtraBells, kEqBands };
+
+    static bool eqIsBell(const int band) { return band > kEqLowCut && band < kEqHighCut; }
+
+    // parameter of the frequency of a band; bell: its gain, then its Q follow
+    int eqParam(const int band) const
+    {
+        const int shape = kShapeParam[fEqStage];   // then drive, low cut, peak freq, gain, Q, high cut
+        return band == kEqLowCut ? shape + 2 : band == kEqHighCut ? shape + 6
+             : band == kEqBell1 ? shape + 3 : thumpstenBellParam(fEqStage, band - kEqBell1 - 1);
+    }
+
+    bool eqBandOn(const int band) const
+    {
+        const int p = eqParam(band);
+        return eqIsBell(band) ? attached(p + 1) || std::fabs(fValues[p + 1]) > 1e-3f : attached(p) || !isOff(p);
+    }
+
+    // a filter of stage s is on
+    bool eqOn(const int s) const
+    {
+        const int shape = kShapeParam[s];
+        bool on = false;
+        for (const int p : { shape + 2, shape + 4, shape + 6 })
+            on = on || attached(p) || !isOff(p);
+        for (int b = 0; b < kExtraBells; ++b)
+            on = on || attached(thumpstenBellParam(s, b) + 1) || std::fabs(fValues[thumpstenBellParam(s, b) + 1]) > 1e-3f;
+        return on;
+    }
+
+    // heard: the stage is not off nor bypassed
+    bool eqHeard(const int stage) const
+    {
+        return fValues[kShapeParam[stage]] > 0.5f && !fListen.removed(elementOf(kShapeParam[stage]));
+    }
+
+    static constexpr float eqOctaves() { return 10.965784f; }   // log2(20000 / 10)
+    static float eqX(const float hz) { return kWave.x + kWave.w * std::log2(hz / 10.0f) / eqOctaves(); }
+    static float eqY(const float db) { return kWave.y + kWave.h * (0.5f - db / 54.0f); }
+
+    // where the kick starts, for the settings moved by a curve
+    void eqHandle(const int band, float& x, float& y) const
+    {
+        const int p = eqParam(band);
+        x = eqX(valueAt(p, 0.0));
+        y = eqY(eqIsBell(band) ? valueAt(p + 1, 0.0) : 0.0f);
+    }
+
+    // band whose handle is under (x, y), -1: none
+    int eqHit(const float x, const float y) const
+    {
+        int hit = -1;
+        float best = 10.0f * 10.0f;
+        for (int b = 0; b < kEqBands; ++b)
+        {
+            float hx, hy;
+            eqHandle(b, hx, hy);
+            const float d = (x - hx) * (x - hx) + (y - hy) * (y - hy);
+            if (d < best)
+            {
+                best = d;
+                hit = b;
+            }
+        }
+        return hit;
+    }
+
+    // stage: 0 to 2; -1: the kick again
+    void showEq(const int stage)
+    {
+        fEqStage = stage;
+        fTargetOpen = fTargetOpen && stage < 0;
+        fEqHover = -1;
+        fEqClickBand = -2;
+        fEnvHoverKind = kEnvNone;
+        fHover = -1;
+        repaint();
+    }
+
+    // start or end of a drag, for the host
+    void eqGesture(const int band, const bool start)
+    {
+        const int p = eqParam(band);
+        for (int j = 0; j < (eqIsBell(band) ? 2 : 1); ++j)
+            if (!attached(p + j))
+                editParameter(p + j, start);
+    }
+
+    // a click on the equalizer: true if handled
+    bool eqMouse(const float x, const float y, const MouseEvent& ev)
+    {
+        const int band = eqHit(x, y);
+        if (ev.button == kMouseButtonRight)
+        {
+            if (band < 0)
+                return false;
+            const int p = eqParam(band);
+            if (attached(eqIsBell(band) ? p + 1 : p))
+                return true;
+            if (eqIsBell(band))
+                setOnce(p + 1, 0.0f);
+            else
+                setOnce(p, band == kEqLowCut ? kThumpstenParams[p].min : kThumpstenParams[p].max);
+            return true;
+        }
+        if (ev.button != kMouseButtonLeft)
+            return false;
+        const bool doubleClick = band == fEqClickBand && ev.time - fEqClickTime < 350;
+        fEqClickBand = doubleClick ? -2 : band;   // a third click is a new first one
+        fEqClickTime = ev.time;
+        if (doubleClick || (band >= 0 && (ev.mod & kModifierControl)))
+        {
+            if (band < 0)
+                eqPlaceBell(x, y);
+            for (int j = 0; band >= 0 && j < (eqIsBell(band) ? kBellParams : 1); ++j)
+                if (!attached(eqParam(band) + j))
+                    setOnce(eqParam(band) + j, thumpstenStartValue(eqParam(band) + j));
+            return true;
+        }
+        if (band < 0)
+            return true;
+        fEqDrag = band;
+        fEqLastX = x;
+        fEqLastY = y;
+        eqHandle(band, fEqDragX, fEqDragY);
+        eqGesture(band, true);
+        repaint();
+        return true;
+    }
+
+    // the first bell that is off comes at the point
+    void eqPlaceBell(const float x, const float y)
+    {
+        for (int b = kEqBell1; b < kEqHighCut; ++b)
+            if (!eqBandOn(b) && !attached(eqParam(b)))
+            {
+                const int p = eqParam(b);
+                setOnce(p, eqFrequency(p, x));
+                setOnce(p + 1, eqGain(p + 1, y));
+                fEqHover = eqHit(x, y);
+                return;
+            }
+    }
+
+    static float eqFrequency(const int p, const float x)
+    {
+        return clampValue(p, 10.0f * std::exp2((x - kWave.x) / kWave.w * eqOctaves()));
+    }
+    static float eqGain(const int p, const float y)
+    {
+        const float db = clampValue(p, 54.0f * (0.5f - (y - kWave.y) / kWave.h));
+        return std::fabs(db) < 0.2f ? 0.0f : db;   // half a pixel: 0 dB, off
+    }
+
+    // dragging a handle; its unrounded position is followed: slow (Shift) moves add up
+    void eqDrag(const float x, const float y, const bool fine)
+    {
+        const float k = fine ? 0.2f : 1.0f;
+        fEqDragX = std::fmin(std::fmax(fEqDragX + (x - fEqLastX) * k, kWave.x), kWave.x + kWave.w);
+        fEqDragY = std::fmin(std::fmax(fEqDragY + (y - fEqLastY) * k, eqY(24.0f)), eqY(-24.0f));
+        fEqLastX = x;
+        fEqLastY = y;
+        const int p = eqParam(fEqDrag);
+        if (!attached(p))
+            changeValue(p, eqFrequency(p, fEqDragX));
+        if (eqIsBell(fEqDrag) && !attached(p + 1))
+            changeValue(p + 1, eqGain(p + 1, fEqDragY));
+    }
+
+    // a dot in the corner of a button: something is on behind it
+    void cornerDot(const Rect& r, const bool selected)
+    {
+        beginPath();
+        circle(r.x + r.w - 5, r.y + r.h * 0.5f, 1.8f);
+        fillColor(selected ? fT->onAccent : fT->gold);
+        fill();
+    }
+
+    // response of the filters of a stage, by those of the engine, over the ranges of the EQ view; step: pixels per point
+    void drawResponse(const Rect& r, const int stage, const int step, const float width)
+    {
+        const int cols = static_cast<int>(r.w) / step + 1;
+        const float dx = r.w / (cols - 1);
+        std::vector<double> hz(cols), db(cols);
+        for (int c = 0; c < cols; ++c)
+            hz[c] = 10.0 * std::exp2(c / static_cast<double>(cols - 1) * eqOctaves());
+        const auto responseAt = [&](const double u) {
+            float p[kParamCount];
+            for (int i = 0; i < kParamCount; ++i)
+                p[i] = valueAt(i, u);
+            thumpsten::KickVoice::stageResponse(p, stage, sampleRate(), hz.data(), db.data(), cols);
+        };
+        const auto curve = [&]() {
+            for (int c = 0; c < cols; ++c)
+            {
+                const float y = r.y + r.h * (0.5f - static_cast<float>(std::fmax(db[c], -60.0)) / 54.0f);
+                if (c == 0)
+                    moveTo(r.x, y);
+                else
+                    lineTo(r.x + c * dx, y);
+            }
+        };
+        const bool heard = eqHeard(stage);
+        const Color line = heard ? fT->gold : fT->faint;
+        save();
+        scissor(r.x, r.y, r.w, r.h);
+        // moved by free curves: the response later in the kick, fainter and fainter; then the one at its start
+        bool moves = false;
+        for (int i = 2; i < kStageTargets; ++i)   // after the dry/wet and the drive
+            moves = moves || fEnvs.link[stage * kStageTargets + i].curve >= 0;
+        for (int k = moves ? 4 : 0; k > 0; --k)
+        {
+            responseAt(0.25 * k);
+            beginPath();
+            curve();
+            strokeWidth(width * 0.67f);
+            strokeColor(Color(line, transparent(line), 0.35f + 0.13f * k));
+            stroke();
+        }
+        responseAt(0.0);
+        beginPath();
+        curve();
+        lineTo(r.x + r.w, r.y + 0.5f * r.h);
+        lineTo(r.x, r.y + 0.5f * r.h);
+        closePath();
+        if (heard)
+        {
+            fillColor(fT->waveFill);
+            fill();
+        }
+        beginPath();
+        curve();
+        lineJoin(ROUND);
+        strokeWidth(width);
+        strokeColor(line);
+        stroke();
+        restore();
+    }
+
+    // in the frame of a stage: its equalizer, small; a click opens it
+    void drawEqButton(const int stage)
+    {
+        const Rect r = eqRect(stage);
+        const bool open = stage == fEqStage;
+        plotFrame(r);
+        beginPath();
+        for (const float hz : { 100.0f, 1000.0f, 10000.0f })
+        {
+            const float x = r.x + r.w * std::log2(hz / 10.0f) / eqOctaves();
+            moveTo(x, r.y);
+            lineTo(x, r.y + r.h);
+        }
+        moveTo(r.x, r.y + 0.5f * r.h);
+        lineTo(r.x + r.w, r.y + 0.5f * r.h);
+        strokeWidth(1.0f);
+        strokeColor(fT->grid);
+        stroke();
+        drawResponse(r, stage, 2, 1.5f);
+        beginPath();
+        roundedRect(r.x, r.y, r.w, r.h, 3);
+        strokeWidth(open ? 1.6f : 1.0f);
+        strokeColor(open ? fT->hot : fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
+        stroke();
+        label(r.x + 7, r.y + 10, 9, open ? fT->hot : fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "EQ", 1);
+    }
+
+    void drawEq()
+    {
+        const Rect& r = kWave;
+        plotFrame(r);
+        static const float decades[] = { 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f };
+        beginPath();
+        for (const float hz : decades)
+        {
+            moveTo(eqX(hz) + 0.5f, r.y);
+            lineTo(eqX(hz) + 0.5f, r.y + r.h);
+        }
+        for (const float hz : decades)
+        {
+            char b[16];
+            std::snprintf(b, sizeof(b), hz >= 1000.0f ? "%gk" : "%g", hz >= 1000.0f ? hz / 1000.0f : hz);
+            label(eqX(hz), r.y + r.h + 9, 8, fT->faint, ALIGN_CENTER | ALIGN_MIDDLE, b);
+        }
+        label(r.x + r.w + 5, r.y + r.h + 9, 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, "Hz");
+        for (const float db : { -24.0f, -12.0f, 0.0f, 12.0f, 24.0f })
+        {
+            moveTo(r.x, eqY(db) + 0.5f);
+            lineTo(r.x + r.w, eqY(db) + 0.5f);
+        }
+        strokeWidth(1.0f);
+        strokeColor(fT->grid);
+        stroke();
+        for (const float db : { -24.0f, -12.0f, 0.0f, 12.0f, 24.0f })
+        {
+            char b[16];
+            std::snprintf(b, sizeof(b), db == 0.0f ? "0 dB" : "%+.0f", db);
+            label(r.x + r.w + 13, eqY(db), 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, b);
+        }
+
+        const bool heard = eqHeard(fEqStage);
+        const Color line = heard ? fT->gold : fT->faint;
+        drawResponse(r, fEqStage, 1, 1.8f);
+
+        const int shown = fEqDrag >= 0 ? fEqDrag : fEqHover;
+        static const char* const names[kEqBands] = { "L", "1", "2", "3", "4", "H" };
+        for (int b = 0; b < kEqBands; ++b)
+        {
+            float x, y;
+            eqHandle(b, x, y);
+            const bool on = eqBandOn(b) && heard;
+            beginPath();
+            circle(x, y, b == shown ? 8.5f : 7.0f);
+            fillColor(b == shown ? fT->hot : on ? line : fT->well);
+            fill();
+            strokeWidth(1.2f);
+            strokeColor(on || b == shown ? fT->well : fT->dim);
+            stroke();
+            label(x, y + 0.5f, 9, b == shown || on ? fT->plot : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, names[b]);
+        }
+        char t[160], f[24];
+        if (shown >= 0)
+        {
+            const int p = eqParam(shown);
+            frequencyText(valueAt(p, 0.0), f, sizeof(f));
+            if (eqIsBell(shown))
+                std::snprintf(t, sizeof(t), "BELL %s   %s   %+.1f dB   Q %.2f", names[shown], f, valueAt(p + 1, 0.0), valueAt(p + 2, 0.0));
+            else
+                std::snprintf(t, sizeof(t), "%s CUT   %s", shown == kEqLowCut ? "LOW" : "HIGH", eqBandOn(shown) ? f : "off");
+            for (int j = 0; j < (eqIsBell(shown) ? kBellParams : 1); ++j)
+                if (attached(p + j))
+                {
+                    const size_t n = std::strlen(t);
+                    std::snprintf(t + n, sizeof(t) - n, "%s curve %d", j > 0 && std::strstr(t, "moved") ? "," : "   (start of the kick) moved by", fEnvs.curveOf(p + j));
+                }
+        }
+        else
+            std::snprintf(t, sizeof(t), "%s", heard ? "" : fValues[kShapeParam[fEqStage]] > 0.5f
+                          ? "stage bypassed: its equalizer is not heard" : "stage OFF: its equalizer is not heard");
+        label(r.x + r.w * 0.5f, r.y + 9, 9.5f, shown >= 0 ? fT->text : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, t, 0.3f);
     }
 
     // ---- A / B: the active set is the live parameters, the other one is kept here
@@ -1764,6 +2709,8 @@ private:
             const ThumpstenParamInfo& q = kThumpstenParams[i];
             if (!thumpstenIsPresetParam(i) || i == kParamClipper)
                 values[i] = fValues[i];
+            else if (i >= kParamBells && i <= kParamBellsLast)
+                values[i] = q.def;   // the bells added to PEAK: off
             else if (q.integer)
             {
                 // no sample loaded: the punch is not the sample
@@ -2028,8 +2975,19 @@ private:
         return fEnvs != fPresetEnvs;
     }
 
+    bool editing() const { return fEdit >= 0 || fRangeEdit >= 0; }
+
     void commitEdit(const bool apply)
     {
+        if (fRangeEdit >= 0)
+        {
+            char* end = nullptr;
+            const float v = std::strtof(fEditText, &end);
+            if (apply && end != fEditText && std::isfinite(v))
+                setRange(fRangeEdit, thumpstenTargetIsWet(thumpstenTarget(fRangeEdit / 2)) ? 0.01f * v : v);   // typed in %
+            fRangeEdit = -1;
+            repaint();
+        }
         if (fEdit < 0)
             return;
         if (apply && fEditText[0] != '\0')
@@ -2096,9 +3054,11 @@ private:
             std::snprintf(buf, size, "%.2f s", ms / 1000.0);
     }
 
-    // the setting does nothing at this value
+    // the setting does nothing at this value (moved by a curve: it may do something)
     bool isOff(const int p) const
     {
+        if (attached(p))
+            return false;
         const float v = fValues[p];
         switch (p)
         {
@@ -2120,6 +3080,11 @@ private:
     {
         const float v = fValues[p];
         const char* const unit = kThumpstenParams[p].unit;
+        if (attached(p))
+        {
+            std::snprintf(buf, size, detail ? "moved by curve %d" : "curve %d", fEnvs.curveOf(p));
+            return;
+        }
         if (isOff(p))
         {
             std::snprintf(buf, size, "off");
@@ -2206,7 +3171,8 @@ private:
             return thumpsten::kElementSweep;
         static const int stages[3] = { thumpsten::kElementStage1, thumpsten::kElementStage2, thumpsten::kElementStage3 };
         for (int s = 0; s < 3; ++s)
-            if (p >= kShapeParam[s] && p < kShapeParam[s] + kStageParamCount)
+            if ((p >= kShapeParam[s] && p < kShapeParam[s] + kStageParamCount)
+                || (p >= thumpstenBellParam(s, 0) && p < thumpstenBellParam(s, kExtraBells)))
                 return stages[s];
         return -1;
     }
@@ -2224,13 +3190,11 @@ private:
         const bool sustain = live && fValues[kParamSustain] > 0.5f;
         for (int st = 0; st < 3; ++st)
         {
-            const int shape = kShapeParam[st];   // then drive, low cut, peak freq, gain, Q, high cut
+            const int shape = kShapeParam[st];
             if (p <= shape || p >= shape + kStageParamCount)
                 continue;
             if (fValues[shape] < 0.5f)
                 return false;   // stage off
-            if (p == shape + 3 || p == shape + 5)
-                return !isOff(shape + 4);   // peak freq and Q: only with a peak gain
             return true;
         }
         switch (p)
@@ -2241,21 +3205,15 @@ private:
         case kParamPunchEnd:
         case kParamPunchTime: return !punchIsSample() && !punchIsNoise() && !isOff(kParamPunchLevel);
         case kParamPunchDecay:
-        case kParamPunchShift:
-        case kParamPunchTone: return !isOff(kParamPunchLevel);
-        case kParamModRate: return !isOff(kParamModDepth);
-        case kParamSubSplit: return !isOff(kParamSubDry) || std::fabs(fValues[kParamSubWet]) > 1e-3f;
-        case kParamWidthAbove: return !isOff(kParamWidth);
+        case kParamPunchShift: return !isOff(kParamPunchLevel);
         case kParamSweepStart:
-        case kParamSweepEnd:
-        case kParamSweepTime:
-        case kParamSweepQ: return !isOff(kParamSweepGain);
+        case kParamSweepTime: return !isOff(kParamSweepGain);
         case kParamGlide:
         case kParamRelease: return sustain;
         case kParamGlideTime: return sustain && fValues[kParamGlide] != 0.0f;
         case kParamPortamento: return live && fValues[kParamLegato] > 0.5f;
         case kParamBend: return live;
-        default: return true;
+        default: return needsMet(p);
         }
     }
 
@@ -2298,8 +3256,8 @@ private:
         fill();
         label(cx, cy + 0.5f, 10, fT->onAccent, ALIGN_CENTER | ALIGN_MIDDLE, number);
         label(cx + 15, cy, 11, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, title, 2);
-        label(element < 0 ? r.x + r.w - 12 : listenRect(element).x - 8, cy, 9, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE,
-              subtitle, 0.5f);
+        label(element < 0 ? r.x + r.w - 12 : listenRect(element).x - 8, cy, 9, fT->faint,
+              ALIGN_RIGHT | ALIGN_MIDDLE, subtitle, 0.5f);
         if (element < 0)
             return;
         const Rect b = listenRect(element);
@@ -2548,6 +3506,21 @@ private:
                 drawKnob(k);
     }
 
+    // zones drawn now (some share their place)
+    bool zoneShown(const int z) const
+    {
+        switch (z)
+        {
+        case kZonePunchFile: return punchIsSample();
+        case kZonePunchWave: return !punchIsSample();
+        case kZoneAllOn: return fListen.any();
+        case kZoneWave: case kZoneEnvSel: return fEqStage < 0;
+        case kZoneEqPlot: return fEqStage >= 0;
+        case kZoneTarget: return targetBoxShown();
+        default: return true;
+        }
+    }
+
     // wave WAV: the sample is drawn in the place of START and END, SHIFT in that of TIME
     bool knobHidden(const int k) const
     {
@@ -2740,7 +3713,7 @@ private:
         drawKnobs(kParamModRate, kParamModDepth);
         // why nothing is heard
         const int shape = kShapeParam[target];
-        const char* const why = !on ? "" : fValues[shape] < 0.5f ? "this stage is off" : isOff(shape + 4) ? "its PEAK GAIN is 0" : "peak frequency";
+        const char* const why = !on ? "" : fValues[shape] < 0.5f ? "this stage is off" : isOff(shape + 4) ? "its EQ bell 1 is off" : "bell 1 of its EQ";
         label(kSecMod.x + kSecMod.w * 0.5f, kModTarget.y + kModTarget.h + 11, 9.5f, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, why, 0.3f);
     }
 
@@ -2802,24 +3775,13 @@ private:
         for (int s = 0; s < 3; ++s)
         {
             sectionTitle(kSecStage[s], numbers[s], titles[s], subs[s], stages[s]);
+            drawEqButton(s);
             segmented(shapeRect(s), kShapeLabels, kShapeCount,
                       static_cast<int>(std::lround(fValues[kShapeParam[s]])), 9);
-            drawKnobs(first[s], first[s] + kStageParamCount - 2);
+            drawKnobs(first[s], first[s]);
         }
         sectionTitle(kSecSweep, "6", "SWEEP", "resonant peak", thumpsten::kElementSweep);
         drawKnobs(kParamSweepGain, kParamSweepQ);
-        char b[96], f0[24], f1[24], t[24];
-        if (isOff(kParamSweepGain))
-            std::snprintf(b, sizeof(b), "off: stage 1 goes straight into stage 2");
-        else
-        {
-            frequencyText(fValues[kParamSweepStart], f0, sizeof(f0));
-            frequencyText(fValues[kParamSweepEnd], f1, sizeof(f1));
-            msText(fValues[kParamSweepTime], t, sizeof(t));
-            std::snprintf(b, sizeof(b), "%+.0f dB peak, %s to %s in %s", fValues[kParamSweepGain], f0, f1, t);
-        }
-        label(kSecSweep.x + kSecSweep.w * 0.5f, 392, 10, isOff(kParamSweepGain) ? fT->faint : fT->gold,
-              ALIGN_CENTER | ALIGN_MIDDLE, b, 0.3f);
         sectionTitle(kSecOut, "9", "OUTPUT", "");
         drawKnobs(kParamOutLowCut, kParamOutput);
         drawKnobs(kParamWidth, kParamWidthAbove);
@@ -2982,7 +3944,7 @@ private:
             label(k.cx, vy, 12, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, e);
         }
         else
-            label(k.cx, vy, 10.5f, active ? fT->gold : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, buf);
+            label(k.cx, vy, 10.5f, active || attached(p) ? fT->gold : fT->dim, ALIGN_CENTER | ALIGN_MIDDLE, buf);
     }
 
     // ------------------------------------------------------------------ the kick
@@ -3063,31 +4025,58 @@ private:
             fSpecDb[k] = static_cast<float>(10.0 * std::log10(std::fmax(std::norm(x[k]) / top, 1e-12)));
     }
 
-    void drawBottom()
+    // left column and plot: the equalizer of a stage
+    void drawEqView()
+    {
+        static const char* const stages[3] = { "STAGE 1", "STAGE 2", "STAGE 3" };
+        label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "EQ", 1);
+        label(kBottom.x + 6, kBottom.y + 34, 9, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, stages[fEqStage], 0.3f);
+        drawEq();
+    }
+
+    // left column and plot: the kick and its envelopes
+    void drawKickView()
     {
         label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "KICK", 1);
         char b[160];
         std::snprintf(b, sizeof(b), "%s", noteText().c_str());
         label(kBottom.x + 12, kBottom.y + 34, 12, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, b, 0.5f);
-        std::snprintf(b, sizeof(b), "%.1f Hz", thumpsten::midiToHz(fNote) * std::pow(2.0, fValues[kParamTune] / 12.0));
+        std::snprintf(b, sizeof(b), "%.1f Hz", thumpsten::midiToHz(fNote) * std::pow(2.0, valueAt(kParamTune, 1.0) / 12.0));   // at the end of the kick
         label(kBottom.x + 12, kBottom.y + 50, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, b);
         legend(kBottom.y + 80, fT->waveLine, "wave");
         legend(kBottom.y + 96, fT->pitch, "pitch");
-        legend(kBottom.y + 112, fT->gold, "env");
-        static const char* const names[thumpsten::kEnvCount] = { "OUT", "S1", "S2", "S3" };
+        legend(kBottom.y + 112, fT->gold, "curve");
+        static const char* const names[thumpsten::kEnvCount] = { "OUT", "1", "2", "3", "4", "5", "6" };
         for (int k = 0; k < thumpsten::kEnvCount; ++k)
         {
             button(envSelRow(k), k == fEnvSel, names[k], 8.5f);
-            if (!fEnvs.e[k].flat())   // a dot: this envelope does something
-            {
-                beginPath();
-                circle(kEnvSel.x + kEnvSel.w - 5, envSelRow(k).y + 7, 1.8f);
-                fillColor(k == fEnvSel ? fT->onAccent : fT->gold);
-                fill();
-            }
+            if (curveOn(k))   // this curve does something
+                cornerDot(envSelRow(k), k == fEnvSel);
         }
         drawWave();
+        drawTargetBox();
+    }
+
+    // the tabs above the plot, the same in both views
+    void drawViewTabs()
+    {
+        static const char* const names[1 + kStageCount] = { "KICK", "EQ STAGE 1", "EQ STAGE 2", "EQ STAGE 3" };
+        segmented(kViewTabs, names, 1 + kStageCount, fEqStage + 1, 8.5f);
+        const float w = kViewTabs.w / (1 + kStageCount);
+        for (int s = 0; s < kStageCount; ++s)
+            if (eqOn(s))
+                cornerDot({ kViewTabs.x + (s + 1) * w, kViewTabs.y, w - 4, kViewTabs.h }, s == fEqStage);
+    }
+
+    void drawBottom()
+    {
+        drawViewTabs();
+        if (fEqStage >= 0)
+            drawEqView();
+        else
+            drawKickView();
         drawSpectrum();
+        char b[160];
 
         // NOTE, TEMPO, PLAY, EXPORT
         beginPath();
@@ -3255,6 +4244,7 @@ private:
         for (int c = 0; c <= cols; c += 2)
         {
             const double t = static_cast<double>(c) / cols * total;
+            p[kParamTune] = valueAt(kParamTune, std::min(1.0, t / fEnvLength));
             const float y = py(thumpsten::KickVoice::oscillatorFrequency(p, hz, t));
             if (c == 0)
                 moveTo(r.x, y);
@@ -3496,7 +4486,7 @@ private:
         float p[kParamCount];
         for (int i = 0; i < kParamCount; ++i)
             p[i] = fValues[i];
-        const unsigned channels = thumpsten::KickVoice::stereo(p, fPunch.get(), fListen.mask()) ? 2 : 1;
+        const unsigned channels = thumpsten::KickVoice::stereo(p, fPunch.get(), fListen.mask(), &fEnvs) ? 2 : 1;
         std::vector<float> x;   // left and right interleaved
         for (unsigned c = 0; c < channels; ++c)
         {
@@ -3782,6 +4772,17 @@ private:
     int fEnvClickKind = kEnvNone, fEnvClickIndex = -1;
     uint fEnvClickTime = 0;
     float fEnvLastX = 0.0f, fEnvLastY = 0.0f;
+    // panel of the settings moved by a free curve
+    enum { kNoHover = -2, kDetachAll = -1 };
+    bool fTargetOpen = false;
+    int fTargetHover = kNoHover;
+    int fRangeHover = -1, fRangeDrag = -1, fRangeEdit = -1, fRangeClick = -1;   // bottom or top of a setting (rangeValue)
+    uint fRangeClickTime = 0;
+    float fRangeNorm = 0.0f;
+    // equalizer shown (stage 0 to 2; -1: the kick), its bands dragged, under the mouse, clicked
+    int fEqStage = -1, fEqDrag = -1, fEqHover = -1, fEqClickBand = -2;
+    uint fEqClickTime = 0;
+    float fEqLastX = 0.0f, fEqLastY = 0.0f, fEqDragX = 0.0f, fEqDragY = 0.0f;
     float fPeak = 0.0f;
     std::vector<float> fSpecDb;
     double fSpecBin = 1.0;
@@ -3833,6 +4834,9 @@ private:
 #endif
 #ifdef THUMPSTEN_UI_DEMO_EXPORT
     bool fDemoExportDone = false;
+#endif
+#ifdef THUMPSTEN_UI_DEMO_EQ
+    bool fDemoEqDone = false;
 #endif
 #ifdef THUMPSTEN_UI_DEMO_ENVELOPE
     bool fDemoEnvelopeDone = false;

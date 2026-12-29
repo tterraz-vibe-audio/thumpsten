@@ -147,7 +147,7 @@ boutons sans effet avec les autres réglages sont grisés.
   jeu actif dans l'autre. Les deux sont enregistrés avec le projet.
 \item \ctl{FORGE | STEEL} : thème sombre ou clair, gardé pour toutes les instances.
 \item \ctl{RANDOM} : tire au hasard tous les réglages du son sur la course de leur bouton
-  (\ctl{CLIPPER} et la façon de jouer sont gardés). Pour revenir en arrière, copiez d'abord vers
+  (\ctl{CLIPPER} et la façon de jouer sont gardés, les cloches 2 à 4 des égaliseurs coupées). Pour revenir en arrière, copiez d'abord vers
   l'autre jeu (\ctl{A>B}).
 \item \ctl{KEYS} : montre ou replie un clavier de C0 à C5 sous la fenêtre (la fenêtre grandit).
   Une touche envoie sa note tant qu'elle est tenue, plus fort quand on clique bas sur la touche ;
@@ -159,15 +159,13 @@ boutons sans effet avec les autres réglages sont grisés.
 \item \textbf{KICK} : le kick à \ctl{NOTE}, calculé par le moteur à la fréquence de l'hôte :
   forme d'onde (orange) et hauteur de l'oscillateur (bleu, échelle de droite en Hz). Pointillés :
   fin de \ctl{HOLD} ; tirets : début de la queue en direct (mode Live).
-\item \textbf{Enveloppes} (courbe dorée sur le kick), choisies par \ctl{OUT}, \ctl{S1}, \ctl{S2},
-  \ctl{S3} à gauche : \ctl{OUT} est le volume de la sortie, appliqué avant l'écrêteur ;
-  \ctl{S1} à \ctl{S3}, le dry/wet de chaque étage de distorsion (en haut : l'étage seul ; en bas :
-  son entrée, sans distorsion). De 0 (en bas) à 1 (en haut) sur toute la longueur du kick ; ce que
-  l'enveloppe retire est assombri ; les autres enveloppes actives sont tracées en fin, un point
+\item \textbf{Enveloppes} (courbe dorée sur le kick), choisies à gauche : \ctl{OUT} est le volume de la
+  sortie, appliqué avant l'écrêteur ; \ctl{1} à \ctl{6} sont des courbes libres (section~\ref{sec:courbes}).
+  Elles vont du début à la fin du kick ; les autres courbes actives sont tracées en fin, un point
   marque leur bouton. Glissez un point (\textsf{Maj} : fin ; les deux bouts ne bougent qu'en hauteur) ;
   glissez le petit losange d'un segment pour le courber (vers le haut : il se bombe vers le haut) ;
   double-cliquez pour ajouter un point ; double-clic ou clic droit sur un point : il est retiré ;
-  double-clic sur un bout : enveloppe plate ; double-clic sur un losange : segment droit.
+  double-clic sur un bout : courbe plate ; double-clic sur un losange : segment droit.
   Elles suivent \ctl{LENGTH} (les points sont en fraction de la longueur), se figent pendant
   \ctl{SUSTAIN} et font partie de vos préréglages et des jeux A/B.
 \item \textbf{TAIL SPECTRUM} : spectre des 200 premières ms de la queue, les harmoniques faites
@@ -182,6 +180,28 @@ boutons sans effet avec les autres réglages sont grisés.
 \item \ctl{EXPORT WAV} : écrit le kick à \ctl{NOTE} dans un fichier WAV (flottant 32 bits, stéréo si le kick l'est,
   fréquence de l'hôte, latence retirée).
 \end{itemize}
+
+\subsection{Les courbes libres}\label{sec:courbes}
+Une courbe libre est une automation intérieure au kick : elle repart du début à chaque note, se calcule d'avance
+avec lui (elle agit donc aussi en \ctl{RENDERED} et dans l'attaque), et s'enregistre avec le préréglage. Choisissez
+une courbe (\ctl{1} à \ctl{6}), puis ouvrez le panneau au-dessus du graphique (\ctl{CURVE 1 MOVES}) :
+\begin{itemize}
+\item à gauche, un clic attache un réglage à la courbe, ou le rend à son bouton ; autant de réglages que l'on veut.
+  Dans les trois étages : le dry/wet (100~\% : l'étage seul ; 0~\% : son entrée, sans distorsion), \ctl{DRIVE} et
+  tout l'égaliseur. Dans la dernière colonne, le reste du kick : la forme d'onde et la hauteur du corps, le niveau et
+  \ctl{TONE} du punch, le gain, la fréquence d'arrivée et le Q du \ctl{SWEEP}, le \ctl{SUB} (dry, wet, coupure),
+  \ctl{MOD} (profondeur, vitesse) et la sortie (\ctl{LOW CUT}, \ctl{OUTPUT}, \ctl{WIDTH}, \ctl{ABOVE}). Un réglage n'a qu'une courbe : ceux d'une autre courbe sont grisés ;
+\item à droite, chaque réglage attaché a sa valeur en bas de la courbe (\ctl{BOTTOM}) et sa valeur en haut
+  (\ctl{TOP}) : par exemple \ctl{DRIVE} de 12 à 20~dB et \ctl{HIGH CUT} de 8~kHz à 800~Hz avec la même courbe. Un bas
+  plus grand que le haut inverse le mouvement. Glisser (Maj : fin), molette, clic droit pour taper une valeur,
+  double-clic pour revenir au départ ; la croix détache.
+\end{itemize}
+Le haut est au départ la valeur du bouton : attacher un réglage à une courbe encore plate ne change pas le son. La
+courbe remplace ensuite le bouton, automation de l'hôte comprise : il affiche \ctl{curve 1}, et un clic dessus montre
+la courbe. Le panneau peut rester ouvert pendant qu'on dessine. Une courbe sur la hauteur du corps (\ctl{BODY TUNE})
+s'ajoute à la chute de \ctl{START} ; le punch étant bref, seul le début de sa courbe s'entend. Dans la vue \ctl{EQ}, la réponse est celle du début du
+kick ; les courbes de plus en plus pâles la montrent au quart, à la moitié, aux trois quarts et à la fin. Déplacer
+\ctl{DRIVE} pendant la queue peut faire vaciller sa hauteur.
 
 \subsection{Couper ou isoler une partie}
 \ctl{M} et \ctl{S}, dans les titres de \ctl{BODY} (le corps), de \ctl{PUNCH}, de \ctl{CLICK} et de \ctl{SUB}, coupent une
@@ -360,9 +380,9 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \end{tabularx}
 
 \medskip
-Pendant la queue, \ctl{PEAK FREQ} de l'étage choisi monte et descend de
+Pendant la queue, la cloche 1 de l'\ctl{EQ} de l'étage choisi monte et descend de
 \ctl{DEPTH} octaves : une queue longue ou tenue (\ctl{SUSTAIN}) reste vivante. Il faut un
-\ctl{PEAK GAIN} sur cet étage (par exemple $+12$\dB), et de préférence un étage actif après lui. Elle part
+gain à cette cloche (par exemple $+12$\dB), et de préférence un étage actif après lui. Elle part
 du même point à chaque note, dans les deux modes. Avec \ctl{WET} coupé dans \ctl{SUB}, le grave ne bouge pas.
 
 \subsection{5, 7, 8 STAGE 1, 2, 3 : la distorsion}
@@ -381,19 +401,27 @@ Chaque étage sature puis filtre. Le sélecteur choisit la forme :
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{DRIVE} & 0 -- 48\dB & 5 / 6 / 0\dB & gain avant la saturation \\
-\ctl{LOW CUT} & 10\,Hz -- 1\,kHz & off & passe-haut 12\dB/octave ; minimum : coupé \\
-\ctl{HIGH CUT} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & passe-bas 12\dB/octave ; maximum : coupé \\
-\ctl{PEAK FREQ} & 40\,Hz -- 10\,kHz & 120\,Hz / 1,5 / 3\,kHz & centre de la cloche \\
-\ctl{PEAK GAIN} & $\pm 24$\dB & off & gain de la cloche ; 0 : coupée \\
-\ctl{PEAK Q} & 0,3 -- 10 & 1 & largeur de la cloche (haut : étroite) \\ \bottomrule
+\ctl{EQ}, point \ctl{L} & 10\,Hz -- 1\,kHz & off & passe-haut 12\dB/octave ; minimum : coupé \\
+\ctl{EQ}, point \ctl{H} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & passe-bas 12\dB/octave ; maximum : coupé \\
+\ctl{EQ}, cloche 1 & 40\,Hz -- 10\,kHz & 120\,Hz / 1,5 / 3\,kHz & $\pm 24$\dB{} (défaut : coupée), Q 0,3 -- 10 \\
+\ctl{EQ}, cloches 2 à 4 & 20\,Hz -- 20\,kHz & 200 / 800\,Hz / 5\,kHz & $\pm 24$\dB{} (défaut : coupées), Q 0,3 -- 10 \\ \bottomrule
 \end{tabularx}
+
+\medskip
+\textbf{Égaliseur.} À côté de \ctl{DRIVE}, le graphique \ctl{EQ} montre la réponse de ses filtres, après la saturation ; un clic
+l'ouvre en grand, à la place du kick : le coupe-bas (\ctl{L}), quatre cloches et le coupe-haut (\ctl{H}). \ctl{MOD}
+fait bouger la cloche 1 ; l'hôte la nomme \emph{Peak}.
+Glissez un point pour régler fréquence et gain (Maj : fin) ; molette sur un point : Q ; clic droit : coupé ;
+double-clic : valeur par défaut ; double-clic ailleurs : une cloche encore coupée vient à cet endroit. Les
+onglets au-dessus du graphique passent du kick (\ctl{KICK}) à l'égaliseur d'un étage (\ctl{EQ STAGE 1} à
+\ctl{3}) et retour. Un point sur l'onglet signale qu'un filtre de l'étage agit. Un étage sur \ctl{OFF} est contourné, égaliseur compris.
 
 \medskip
 Formes par défaut : SOFT, OFF, OFF. Les filtres d'un étage décident de ce que l'étage suivant
 saturera : une bosse vers 110\,Hz dans l'étage~1 nourrit le corps, un creux vers 1\,kHz dans
-l'étage~2 enlève de la dureté, un \ctl{HIGH CUT} calme la « friture ». C'est la recette du kick
-hardstyle : distordre, égaliser, redistordre (figure~\ref{fig:spectres}). L'enveloppe dry/wet
-d'un étage (\ctl{S1} à \ctl{S3} sous le kick) dit quand on l'entend : par exemple un « tok » propre
+l'étage~2 enlève de la dureté, un coupe-haut calme la « friture ». C'est la recette du kick
+hardstyle : distordre, égaliser, redistordre (figure~\ref{fig:spectres}). Une courbe libre
+attachée au dry/wet d'un étage dit quand on l'entend : par exemple un « tok » propre
 puis une queue distordue. Avec des filtres actifs dans l'étage, un wet partiel adoucit leur effet.
 
 \begin{figure}[htbp]
@@ -611,8 +639,8 @@ L'échantillon WAV (48\,kHz au plus) est interpolé à la fréquence interne.
 
 \subsection{Étages, balayage, clic et sortie}
 Chaque étage applique sa forme à $\text{DRIVE}\times x$ (sorties dans $[-1, 1]$), puis un
-passe-haut, une cloche et un passe-bas (filtres biquadratiques de l'\emph{Audio EQ Cookbook}) ;
-son enveloppe dry/wet $w$ donne $x + w\,(\text{étage}(x) - x)$. Le
+passe-haut, jusqu'à quatre cloches et un passe-bas (filtres biquadratiques de l'\emph{Audio EQ Cookbook}) ;
+son dry/wet $w$ (une courbe libre) donne $x + w\,(\text{étage}(x) - x)$. Le
 balayage est une cloche dont la fréquence vaut $f_\text{end}\,(f_\text{start}/f_\text{end})^{e^{-t/\tau}}$.
 Le clic est un bruit blanc (graine fixe) sous une exponentielle, passé dans un passe-bande
 ($Q = 0{,}7$) à \ctl{TONE} et limité à 18\,kHz, mis à l'échelle pour que sa crête vaille

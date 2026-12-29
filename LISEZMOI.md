@@ -32,14 +32,14 @@ manuels, README).
   l'en-tête.
 - `plugin/PunchSample.hpp` : le punch tiré d'un fichier WAV (lecture, texte de l'état `punch`, table
   suréchantillonnée lue par le moteur ; en-tête du fichier).
-- `plugin/UserEnvelope.hpp` : les enveloppes dessinées par l'utilisateur (volume de la sortie,
-  dry/wet des étages ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
-- `tests/test_engine.cpp` : 648 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
+- `plugin/UserEnvelope.hpp` : les courbes dessinées par l'utilisateur (volume de la sortie,
+  six courbes libres ; points, tension, texte, `EnvelopeRunner` pour le moteur ; en-tête du fichier).
+- `tests/test_engine.cpp` : 1164 vérifications (liste en tête du fichier) ; `tests/bench_cpu.cpp` :
   coût par préréglage.
 - `plugin/KickPlayer.hpp` : le lecteur, hors DPF : notes MIDI → kicks (modes, legato, fondu de
   3 ms), cache des kicks par note rendu par un fil, échanges sans verrou (en-tête du fichier).
 - `plugin/ThumpstenPlugin.cpp`, `DistrhoPluginInfo.h`, `Makefile` : le greffon DPF (instrument,
-  `Instrument|Drum`, sortie stéréo = le même kick sur les deux canaux, sauf kick stéréo, latence déclarée, 72
+  `Instrument|Drum`, sortie stéréo = le même kick sur les deux canaux, sauf kick stéréo, latence déclarée, 99
   paramètres : ceux de `ThumpstenParams.hpp` dans le même ordre + niveau de sortie et réglages de PLAY).
 - `plugin/ThumpstenUI.cpp` : l'interface (en-tête du fichier ; § « Interface » ci-dessous) ;
   `ThumpstenPrefs.hpp` (thème, `thumpsten.conf`), `ThumpstenUserPresets.hpp` (préréglages de
@@ -76,7 +76,7 @@ par des demi-bandes FIR causaux (Kaiser β = 10, 31, 63 et 191 coefficients) : *
 Chaîne : sinus (ou Wave : triangle, dent de scie, carré, mélange de deux voisines ; ajout du 2026-12-08) dont la hauteur tombe de Pitch start à la note (+ Tune), courbe réglable entre une
 chute exponentielle en Hz et en octaves (Pitch curve) ; amplitude
 Attack (cosinus), Hold, Decay (exponentielle, -60 dB) ; **trois étages de distorsion** (Off, Soft
-tanh, Hard, Fold sinusoïdal, Asym tanh biaisé ; Drive ; puis coupe-bas, cloche, coupe-haut) ; entre
+tanh, Hard, Fold sinusoïdal, Asym tanh biaisé ; Drive ; puis coupe-bas, cloche, coupe-haut et trois autres cloches) ; entre
 les étages 1 et 2, une **cloche résonante balayée** (Sweep) ; **punch** (décision du 2026-12-02) :
 second oscillateur, sinus ou triangle, indépendant de la note (ni Tune, ni legato, glide, bend),
 hauteur Punch end × (Punch start / Punch end)^exp(−t / Punch time), niveau Punch level au départ puis
@@ -130,7 +130,8 @@ dur à 0 dBFS après la décimation (dépassement des filtres seulement).
     un cœur, préréglages d'usine) : proportionnel à Length, 14 ms à 450 ms, 58 ms à 2 s (machine au
     repos), environ 6 fois celui de 450 ms à 3 s. Cache du greffon : jusqu'à 16 kicks de 3 s,
     environ 9 Mo à 48 kHz, 37 Mo à 192 kHz.
-  - **Enveloppes dessinées** (`KickEnvelopes`) : **volume de la sortie** (demande de l'utilisateur
+  - **Enveloppes dessinées** (`KickEnvelopes` ; depuis le 2026-12-29 le dry/wet passe par les courbes libres, § « Pour
+    reprendre ») : **volume de la sortie** (demande de l'utilisateur
     du 2026-12-02 ; ses choix : avant le Clipper, temps en fraction de Length, gain 0 à 100 %, figée
     pendant le Sustain) et **dry/wet de chaque étage** (demande du même jour, à la place d'enveloppes
     de gain entre les étages : niveau prévisible ; x + w (étage(x) - x) autour de l'étage entier,
@@ -335,6 +336,56 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
 (README, installateur, page de l'organisation).
 
 ## Pour reprendre
+- **Égaliseur des étages** (2026-12-29, demande de l'utilisateur ; **non publié**, prochain numéro à donner) : trois
+  cloches de plus par étage (2 à 4 ; la 1 est PEAK), après la distorsion comme les autres filtres ; ses choix : trois
+  cloches et pas de plateaux, courbe à la place du kick dans le panneau du bas, position après la distorsion seulement.
+  Paramètres `eq<étage>_freq|gain|q<cloche>` (20 Hz-20 kHz, ±24 dB, Q 0,3-10), 27 en fin de liste
+  (`thumpstenBellParam`) ; 99 paramètres en tout ; **le rang de `tempo` et des sorties recule de 27** (automation de
+  `tempo` dans l'hôte ; à signaler dans les notes de la release). Gain 0 : contournée, kicks identiques au bit (352
+  rendus contre `HEAD` : 11 préréglages d'usine et 11 de l'utilisateur, 44,1 à 192 kHz, F1 et C2, tête, queue en direct
+  et automation, deux jeux d'options). Suivies par l'automation dans la queue ; MOD ne bouge que PEAK. Étage OFF ou BYP :
+  égaliseur contourné aussi. RANDOM les coupe (sinon trois cloches à ±24 dB au hasard par étage : tirages bien plus
+  extrêmes qu'avant). Coût, les neuf cloches allumées : +18 % (Euphoric), +19 % (Raw) du calcul d'un kick.
+  `-ffast-math` : appeler les cloches à la fin de `Stage::process` changeait l'arrondi de 96 rendus ; l'étage entier
+  passe donc par `processWithBells` quand une cloche est allumée.
+  Interface : petite courbe dans chaque étage (un clic ouvre la vue), onglets KICK | EQ STAGE 1 | 2 | 3
+  au-dessus du graphique, dans les deux vues (un sélecteur à la place de celui des enveloppes : jugé peu intuitif) ; points L, 1 à 4, H ; courbe par `KickVoice::stageResponse` (les filtres du moteur). Capture :
+  `-DTHUMPSTEN_UI_DEMO_EQ=<0..2>` (pose trois cloches). Tests 973 (section 30 : niveau mesuré = courbe à 0,05 dB) + 237,
+  contrôle CLAP, captures des deux thèmes vues. Manuels et README à jour (PDF recompilés, captures anciennes).
+  Restent : **gestes à la souris jamais essayés**, écoute, validateur VST3, `bin/windows/` et installateur (à la
+  release), captures.
+- **Boutons PEAK, LOW CUT et HIGH CUT retirés des étages** (2026-12-29, demandes de l'utilisateur ; non publié) : la vue
+  EQ les règle (cloche 1, points L et H ; paramètres `peak_freq1`, `low_cut1`… inchangés : préréglages, automation,
+  MOD). Un étage n'a plus que sa forme, DRIVE et la réponse de son EQ (`drawEqButton`, `drawResponse` commune avec la vue
+  EQ) ; un clic l'ouvre : le bouton EQ du titre a disparu.
+  Deuxième ligne resserrée (`kChainH` 196 au lieu de 272 ; sortie sur une rangée, sweep sur deux : une seule était « trop
+  compressée »), la hauteur gagnée va au graphique du bas (`kWave` 222 au lieu de 146). Essayée puis retirée à sa demande (« inutile ») : une petite vue de la
+  fréquence du sweep ; ne plus la proposer.
+- **Courbes libres** (2026-12-29, demandes de l'utilisateur ; **non publié**, avec l'égaliseur) : six courbes dessinées
+  sur le kick, à la place des trois enveloppes de dry/wet ; OUT reste à part. Chacune déplace **autant de réglages
+  que l'on veut** (`thumpstenTarget(slot)`, 64) : ceux des étages (dry/wet, DRIVE, LOW CUT, PEAK et cloches 2 à 4, HIGH
+  CUT) et 16 du reste du kick (WAVE, TUNE, niveau et TONE du punch, GAIN, END et Q du sweep, dry, wet et coupure du sub,
+  MOD, LOW CUT, OUTPUT, WIDTH et ABOVE de la sortie) ; écartés : les temps, les sélecteurs, le clic (fini en quelques
+  ms). Un élément éteint au bouton s'allume si sa courbe quitte l'arrêt (`highest`, `KickEnvelopes::range` ; WIDTH :
+  `stereo()` reçoit les courbes) ; muet : sa courbe est ignorée. Chaque
+  réglage entre **sa valeur en bas et sa valeur en haut** (`CurveLink` ; bas > haut : inversé ; son choix). Un réglage =
+  une courbe au plus. Automation intérieure au kick : pré-rendue, donc active en Rendered et dans l'attaque ; elle
+  remplace le bouton, automation de l'hôte comprise. Entre bas et haut : en rapport pour les fréquences et les Q,
+  linéaire sinon (`thumpstenCurveValue`). Moteur : `attachCurves`, `curveStep` (tous les 8 échantillons internes, sans
+  lissage) ; figée par le Sustain, étirée par Release ; étage OFF : ignorée.
+  Texte de l'état et des préréglages : `out=…|curve1=<cible>:<bas>:<haut>,<cible>:…@<enveloppe>` (cible sans valeurs :
+  toute sa plage) ; l'ancien `stage1=…` est lu comme une courbe attachée à `wet1` (un projet enregistré avec les
+  courbes, rouvert dans la 1.3.0, les perd). Kicks d'avant identiques au bit, avec et sans dry/wet dessiné (2 × 352
+  rendus, options de DPF).
+  Interface : sélecteur OUT | 1 à 6 ; panneau au-dessus du graphique (`drawTargetMenu` : à gauche les réglages à
+  attacher, à droite BOTTOM et TOP de chacun), qui reste ouvert pendant qu'on dessine. Un réglage attaché part avec
+  TOP = la valeur du bouton (courbe plate : son inchangé). Clic sur un bouton attaché = sa courbe ; vue EQ : réponse au
+  début du kick, puis au quart, à la moitié, aux trois quarts, à la fin (de plus en plus pâle).
+  Captures : `-DTHUMPSTEN_UI_DEMO_ENVELOPE='\"curve1=…\"'`, `_ENVSEL=<0..6>`, `_TARGETS` (panneau ouvert).
+  `moveOther` répète exprès les formules des initialisations : mises en commun, elles changent l'arrondi des kicks sans
+  courbe (`-ffast-math`, 80 rendus sur 352).
+  Tests 1164 (section 31) + 237. Coût mesuré (calcul d'un kick) : +17 à +21 % pour un réglage
+  déplacé, +42 à +59 % pour six, qu'ils partagent une courbe ou non. Restent : gestes à la souris, écoute.
 - **Release `v1.3.0` publiée** (2026-12-09, demande de l'utilisateur ; étiquette annotée `v1.3.0`, poussée ; même
   procédure ; fichiers `build/release/1.3.0/`, notes `notes-1.3.0.md`, non suivis ; release `v1.2.0` retirée, étiquette
   gardée ; seule release : `v1.3.0`). Contenu : préréglages d'usine Kick (à la place de Default, ouverture du greffon),

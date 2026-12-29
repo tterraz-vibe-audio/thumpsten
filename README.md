@@ -22,14 +22,14 @@ and a noise **click**.
   from there on), after the stages (clean) or just before the clipper. Or the start of a **WAV file** instead of the
   oscillator, kept in the project and in your presets.
 - **Three distortion stages**: Soft (tanh), Hard (clip), Fold (wave folder), Asym (even
-  harmonics), each with **Drive**, **Low cut**, a **peak** (frequency, gain, Q) and **High cut**:
-  distort, equalise, distort again.
+  harmonics), each with **Drive** and a **parametric EQ** (low cut, four bells, high cut) drawn and
+  edited on its response curve: distort, equalise, distort again.
 - **Sweep**: a resonant peak falling from **Start** to **End** between stages 1 and 2, the screech
   of raw kicks.
 - **Click**: a short band-passed noise burst, added after the stages or at any of the points of the punch.
 - **Sub**: below **Split**, one fader for the body without distortion (**Dry**), one for the distorted kick
   (**Wet**), for a clean low end under a hard drive.
-- **Modulation** of the tail: the peak frequency of a stage goes up and down, for long or held tails.
+- **Modulation** of the tail: bell 1 of the EQ of a stage goes up and down, for long or held tails.
 - **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
 - **Stereo**: **Width** of the mids and highs (the lows stay centred, and the mono sum too), a stereo click, stereo
   punch samples.
@@ -41,8 +41,10 @@ and a noise **click**.
   samples, to the bit, when nothing of that is used.
 - **Oversampling** to at least 352.8 kHz (8x at 44.1 and 48 kHz) and linear-phase half-band
   decimation: no audible aliasing from the saturations; 57 samples of latency at 48 kHz, reported to the host.
-- **Envelopes drawn on the kick**: the volume of the output and the dry/wet of each distortion
-  stage; points, tension of each segment, held by the sustain.
+- **Curves drawn on the kick**: the volume of the output, and six **free curves**, each moving any number of settings
+  (dry/wet, drive and EQ of the stages, wave and pitch of the body, punch, sweep, sub, modulation, output), each
+  setting between its own bottom and top values: an automation inside the kick, the same at every note, rendered in
+  advance and saved in the presets; points, tension of each segment, held by the sustain.
 - **Interface**: sections numbered in the order of the signal, the kick drawn with its pitch, the
   spectrum of its tail, **PLAY** (the chosen note in a loop, one kick per beat, at the **TEMPO** set
   from 40 to 400 BPM or at the host's tempo when it gives one; on the host's beats while it plays), **EXPORT WAV** (the kick at a note, to a file), an on-screen

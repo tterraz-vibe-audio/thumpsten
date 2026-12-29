@@ -144,7 +144,7 @@ the other settings are greyed out.
   the active set into the other. Both are saved with the project.
 \item \ctl{FORGE | STEEL}: dark or light theme, kept for all instances.
 \item \ctl{RANDOM}: draws every setting of the sound at random over the travel of its knob
-  (\ctl{CLIPPER} and the way of playing are kept). To come back, copy to the other set first
+  (\ctl{CLIPPER} and the way of playing are kept, bells 2 to 4 of the equalizers are off). To come back, copy to the other set first
   (\ctl{A>B}).
 \item \ctl{KEYS}: shows or folds a keyboard from C0 to C5 under the window (the window grows). A
   key sends its note while held, louder the lower it is clicked; dragging goes from key to key
@@ -156,14 +156,13 @@ the other settings are greyed out.
 \item \textbf{KICK}: the kick at \ctl{NOTE}, computed by the engine at the rate of the host:
   waveform (orange) and pitch of the oscillator (blue, right scale in Hz). Dotted: end of
   \ctl{HOLD}; dashed: start of the live tail (Live mode).
-\item \textbf{Envelopes} (gold curve on the kick), chosen with \ctl{OUT}, \ctl{S1}, \ctl{S2},
-  \ctl{S3} at the left: \ctl{OUT} is the volume of the output, applied before the clipper;
-  \ctl{S1} to \ctl{S3}, the dry/wet of each distortion stage (top: the stage alone; bottom: its
-  input, undistorted). From 0 (bottom) to 1 (top) across the whole kick; what the envelope takes off
-  is shaded; the other active envelopes are drawn thin, a dot marks their button. Drag a
+\item \textbf{Envelopes} (gold curve on the kick), chosen at the left: \ctl{OUT} is the volume of the
+  output, applied before the clipper; \ctl{1} to \ctl{6} are free curves (section~\ref{sec:curves}).
+  They run from the start to the end of the kick; the other active curves are drawn thin, a dot marks
+  their button. Drag a
   point (\textsf{Shift}: fine; the two ends only move up and down); drag the small diamond of a
   segment to bend it (up: it bows upwards); double-click to add a point; double-click or
-  right-click a point to remove it; double-click an end: flat envelope; double-click a diamond:
+  right-click a point to remove it; double-click an end: flat curve; double-click a diamond:
   straight segment. They follow \ctl{LENGTH} (the points are fractions of the length), freeze
   during \ctl{SUSTAIN} and are part of your presets and of the A/B sets.
 \item \textbf{TAIL SPECTRUM}: spectrum of the first 200\,ms of the tail, the harmonics made by the
@@ -177,6 +176,28 @@ the other settings are greyed out.
 \item \ctl{EXPORT WAV}: writes the kick at \ctl{NOTE} to a WAV file (32-bit float, stereo if the kick is, rate of
   the host, latency removed).
 \end{itemize}
+
+\subsection{The free curves}\label{sec:curves}
+A free curve is an automation inside the kick: it starts again at every note, is computed in advance with the kick
+(so it also acts in \ctl{RENDERED} mode and during the attack), and is saved with the preset. Choose a curve
+(\ctl{1} to \ctl{6}), then open the panel above the plot (\ctl{CURVE 1 MOVES}):
+\begin{itemize}
+\item on the left, a click attaches a setting to the curve, or gives it back to its knob; as many settings as you
+  like. In the three stages: the dry/wet (100\,\%: the stage alone; 0\,\%: its input, undistorted), \ctl{DRIVE} and the
+  whole equalizer. In the last column, the rest of the kick: the wave and the pitch of the body, the level and
+  \ctl{TONE} of the punch, the gain, the final frequency and the Q of the \ctl{SWEEP}, the \ctl{SUB} (dry, wet,
+  split), \ctl{MOD} (depth, rate) and the output (\ctl{LOW CUT}, \ctl{OUTPUT}, \ctl{WIDTH}, \ctl{ABOVE}). A setting has one curve only: those of another curve are greyed;
+\item on the right, each setting attached has its value at the bottom of the curve (\ctl{BOTTOM}) and its value at the
+  top (\ctl{TOP}): for instance \ctl{DRIVE} from 12 to 20\,dB and \ctl{HIGH CUT} from 8\,kHz to 800\,Hz with the same
+  curve. A bottom above the top inverts the movement. Drag (Shift: fine), wheel, right-click to type a value,
+  double-click for the starting value; the cross detaches.
+\end{itemize}
+The top starts at the value of the knob: attaching a setting to a curve still flat does not change the sound. The
+curve then replaces the knob, and its automation by the host: the knob shows \ctl{curve 1}, and a click on it shows the
+curve. The panel may stay open while you draw. A curve on the pitch of the body (\ctl{BODY TUNE}) adds to the fall
+from \ctl{START}; the punch being short, only the start of its curve is heard. In the \ctl{EQ} view, the response is that of the start of the kick;
+fainter and fainter lines show it at a quarter, a half, three quarters and the end. Moving \ctl{DRIVE} during the tail
+may make its pitch waver.
 
 \subsection{Mute, solo, bypass}
 \ctl{M} and \ctl{S} in the titles of \ctl{BODY}, \ctl{PUNCH}, \ctl{CLICK} and \ctl{SUB} mute a part of the
@@ -352,9 +373,9 @@ Knob & Range & Default & Role \\ \midrule
 \end{tabularx}
 
 \medskip
-During the tail, \ctl{PEAK FREQ} of the chosen stage goes up and down by
-\ctl{DEPTH} octaves: a long or held tail (\ctl{SUSTAIN}) keeps moving. That stage needs a
-\ctl{PEAK GAIN} ($+12$\dB for instance), and preferably an active stage after it. It starts from the same
+During the tail, bell 1 of the \ctl{EQ} of the chosen stage goes up and down by
+\ctl{DEPTH} octaves: a long or held tail (\ctl{SUSTAIN}) keeps moving. That bell needs a
+gain ($+12$\dB for instance), and preferably an active stage after it. It starts from the same
 point at every note, in both modes. With \ctl{WET} off in \ctl{SUB}, the low end does not move.
 
 \subsection{5, 7, 8 STAGE 1, 2, 3: the distortion}
@@ -373,19 +394,28 @@ Each stage saturates, then filters. The selector chooses the shape:
 \toprule
 Knob & Range & Default & Role \\ \midrule
 \ctl{DRIVE} & 0 -- 48\dB & 5 / 6 / 0\dB & gain before the saturation \\
-\ctl{LOW CUT} & 10\,Hz -- 1\,kHz & off & high-pass 12\dB/octave; minimum: off \\
-\ctl{HIGH CUT} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & low-pass 12\dB/octave; maximum: off \\
-\ctl{PEAK FREQ} & 40\,Hz -- 10\,kHz & 120\,Hz / 1.5 / 3\,kHz & centre of the bell \\
-\ctl{PEAK GAIN} & $\pm 24$\dB & off & gain of the bell; 0: off \\
-\ctl{PEAK Q} & 0.3 -- 10 & 1 & width of the bell (high: narrow) \\ \bottomrule
+\ctl{EQ}, point \ctl{L} & 10\,Hz -- 1\,kHz & off & high-pass 12\dB/octave; minimum: off \\
+\ctl{EQ}, point \ctl{H} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & low-pass 12\dB/octave; maximum: off \\
+\ctl{EQ}, bell 1 & 40\,Hz -- 10\,kHz & 120\,Hz / 1.5 / 3\,kHz & $\pm 24$\dB{} (default: off), Q 0.3 -- 10 \\
+\ctl{EQ}, bells 2 to 4 & 20\,Hz -- 20\,kHz & 200 / 800\,Hz / 5\,kHz & $\pm 24$\dB{} (default: off), Q 0.3 -- 10 \\ \bottomrule
 \end{tabularx}
+
+\medskip
+\textbf{Equalizer.} Beside \ctl{DRIVE}, the \ctl{EQ} plot shows the response of its filters, after the saturation; a click opens
+it large, in the place of the kick: the low cut (\ctl{L}), four bells and the high cut (\ctl{H}). \ctl{MOD} moves
+bell 1; the host calls it \emph{Peak}. Drag
+a point for its frequency and gain (Shift: fine); wheel on a point: Q; right-click: off; double-click: default;
+double-click elsewhere: a bell that is still off comes there. The tabs above the plot
+go from the kick (\ctl{KICK}) to the equalizer of a stage (\ctl{EQ STAGE 1} to \ctl{3}) and back. A dot on the
+tab tells that a filter of the stage is on. A stage
+set to \ctl{OFF} is bypassed, its equalizer too.
 
 \medskip
 Default shapes: SOFT, OFF, OFF. The filters of a stage decide what the next stage will saturate:
 a bump around 110\,Hz in stage~1 feeds the body, a dip around 1\,kHz in stage~2 takes some
-harshness away, a \ctl{HIGH CUT} tames the fizz. This is the recipe of the hardstyle kick:
-distort, equalise, distort again (figure~\ref{fig:spectra}). The dry/wet envelope of a stage
-(\ctl{S1} to \ctl{S3} under the kick) says when it is heard: for instance a clean tok, then a
+harshness away, a high cut tames the fizz. This is the recipe of the hardstyle kick:
+distort, equalise, distort again (figure~\ref{fig:spectra}). A free curve attached to the
+dry/wet of a stage says when it is heard: for instance a clean tok, then a
 distorted tail. With filters on in the stage, a partial wet softens their effect.
 
 \begin{figure}[htbp]
@@ -600,8 +630,8 @@ interpolated at the internal rate.
 
 \subsection{Stages, sweep, click and output}
 Each stage applies its shape to $\text{DRIVE}\times x$ (outputs within $[-1, 1]$), then a
-high-pass, a bell and a low-pass (biquad filters of the \emph{Audio EQ Cookbook}); its dry/wet
-envelope $w$ gives $x + w\,(\text{stage}(x) - x)$. The sweep is a
+high-pass, up to four bells and a low-pass (biquad filters of the \emph{Audio EQ Cookbook}); its dry/wet
+$w$ (a free curve) gives $x + w\,(\text{stage}(x) - x)$. The sweep is a
 bell of frequency $f_\text{end}\,(f_\text{start}/f_\text{end})^{e^{-t/\tau}}$. The click is white
 noise (fixed seed) under an exponential, through a band-pass ($Q = 0.7$) at \ctl{TONE} and limited
 to 18\,kHz, scaled so that its peak is \ctl{LEVEL}. At the output: second-order high-pass, gain,

@@ -99,7 +99,7 @@ public:
     void start(const float* const p, const double noteHz, const double fs, const KickEnvelopes& env,
                const PunchSample* const punch, const unsigned muted)
     {
-        fStereo = KickVoice::stereo(p, punch, muted);
+        fStereo = KickVoice::stereo(p, punch, muted, &env);
         each([&](KickVoice& v, const int channel) {
             v.setChannel(fStereo ? channel : 0);
             v.setEnvelopes(env);
@@ -319,13 +319,15 @@ public:
                     e.t[i] = fEnvShared[k][2][i].load(std::memory_order_relaxed);
                 }
             }
+            for (int i = 0; i < kTargetSlots; ++i)
+                env.attach(i, fLinkCurve[i].load(std::memory_order_relaxed), fLinkLow[i].load(std::memory_order_relaxed),
+                           fLinkHigh[i].load(std::memory_order_relaxed));
             const double fs = fSharedRate.load(std::memory_order_relaxed);
             const PunchSample* const punch = fPunch.load(std::memory_order_acquire);
             const unsigned muted = fMuted.load(std::memory_order_acquire);
             if (fGen.load(std::memory_order_acquire) != g)
                 return did;   // changed while copying: later
-            for (UserEnvelope& e : env.e)
-                e.sanitize();   // valid as given (no change when it was not torn)
+            env.sanitize();   // valid as given (no change when it was not torn)
             CachedKick* const k = new CachedKick;
             k->note = n;
             k->gen = g;
@@ -348,6 +350,12 @@ private:
     // copy of the envelopes read by the worker
     void shareEnvelopes()
     {
+        for (int i = 0; i < kTargetSlots; ++i)
+        {
+            fLinkCurve[i].store(fEnvs.link[i].curve, std::memory_order_relaxed);
+            fLinkLow[i].store(fEnvs.link[i].low, std::memory_order_relaxed);
+            fLinkHigh[i].store(fEnvs.link[i].high, std::memory_order_relaxed);
+        }
         for (int k = 0; k < kEnvCount; ++k)
         {
             const UserEnvelope& e = fEnvs.e[k];
@@ -747,7 +755,8 @@ private:
     // shared
     std::atomic<float> fShared[kParamCount];
     KickEnvelopes fEnvs;   // audio side
-    std::atomic<int> fEnvCount[kEnvCount];
+    std::atomic<int> fEnvCount[kEnvCount], fLinkCurve[kTargetSlots];
+    std::atomic<float> fLinkLow[kTargetSlots], fLinkHigh[kTargetSlots];
     std::atomic<float> fEnvShared[kEnvCount][3][UserEnvelope::kMaxPoints];   // u, g, t: for the worker
     std::atomic<const PunchSample*> fPunch { nullptr };
     std::atomic<unsigned> fMuted { 0 };

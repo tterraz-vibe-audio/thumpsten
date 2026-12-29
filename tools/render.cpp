@@ -11,7 +11,7 @@
  * legato to NOTE at MS (in Portamento; repeatable); -a symbol=value@MS: automation of a
  * parameter followed by the tail (drives, filters of the stages, out_low_cut, output;
  * repeatable).  Events before the start of the live tail apply at its start.  -e: envelopes,
- * "out=u:g:t u:g:t ...|stage1=..." (UserEnvelope.hpp, KickEnvelopes; one argument, quoted; a bare
+ * "out=u:g:t u:g:t ...|curve1=<target>@u:g:t ..." (UserEnvelope.hpp, KickEnvelopes; one argument, quoted; a bare
  * "u:g:t ..." is the output volume; without -e: those of the preset).  -w: the punch from a WAV
  * file (sets punch_source; give punch_level too).  -m: elements muted (Listening::toString, e.g.
  * 02000000: the punch alone).  Latency removed.
@@ -161,7 +161,7 @@ int main(int argc, char** argv)
                 const bool bare = std::strchr(v, '=') == nullptr;
                 if (bare ? !env.e[kEnvOutput].fromString(v) : !env.fromString(v))
                 {
-                    std::fprintf(stderr, "bad envelope: %s (\"out=u:g:t ...|stage1=...\")\n", v);
+                    std::fprintf(stderr, "bad envelope: %s (\"out=u:g:t ...|curve1=<target>@u:g:t ...\")\n", v);
                     return 1;
                 }
                 envGiven = true;
@@ -238,7 +238,7 @@ int main(int argc, char** argv)
         p[o.first] = o.second;
 
     const auto t0 = std::chrono::steady_clock::now();
-    const unsigned channels = KickVoice::stereo(p, punch.get(), listen.mask()) ? 2 : 1;
+    const unsigned channels = KickVoice::stereo(p, punch.get(), listen.mask(), &env) ? 2 : 1;
     RenderedKick rk;
     if (held >= 0.0 || !events.empty())
     {

@@ -8,6 +8,7 @@
 #ifndef THUMPSTEN_PARAMS_HPP_INCLUDED
 #define THUMPSTEN_PARAMS_HPP_INCLUDED
 
+#include <cmath>
 #include <cstring>
 
 // All values in physical units (dB, Hz, ms, semitones, %).
@@ -103,8 +104,24 @@ enum ThumpstenParam {
     kParamWidthAbove,      // Hz
     kParamClickStereo,     // 0/1: another noise on the right channel
     kParamSubWet,          // dB (minimum = off)
+    // equalizer of the stages: three more bells after the peak of each stage (bell 1), kBellParams each
+    // (frequency, Hz; gain, dB, 0 = off; Q), stage by stage: thumpstenBellParam()
+    kParamBells,
+    kParamBellsLast = kParamBells + 26,
     kParamCount
 };
+
+static const int kStageCount = 3;
+static const int kExtraBells = 3;    // bells 2 to 4 of a stage
+static const int kBellParams = 3;    // frequency, gain, Q
+
+// frequency of a bell added to a stage (bell: 0 to kExtraBells - 1); its gain and its Q follow
+static inline int thumpstenBellParam(const int stage, const int bell)
+{
+    return kParamBells + (stage * kExtraBells + bell) * kBellParams;
+}
+
+static_assert(kParamBellsLast - kParamBells + 1 == kStageCount * kExtraBells * kBellParams, "one value per bell setting");
 
 // the plugin adds those that are not of the kick: the engine, the player and the presets ignore them
 enum {
@@ -179,6 +196,12 @@ struct ThumpstenParamInfo {
     bool integer;
 };
 
+#define BELL(stage, bell, frequency)                                                                              \
+    { "eq" stage "_freq" bell, "EQ " stage " bell " bell " freq", "Hz",  20.0f, 20000.0f, frequency, false },     \
+    { "eq" stage "_gain" bell, "EQ " stage " bell " bell " gain", "dB", -24.0f,    24.0f,      0.0f, false },     \
+    { "eq" stage "_q" bell,    "EQ " stage " bell " bell " Q",    "",     0.3f,    10.0f,      1.0f, false }
+#define BELLS(stage) BELL(stage, "2", 200.0f), BELL(stage, "3", 800.0f), BELL(stage, "4", 5000.0f)
+
 static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "click_level",  "Click level",  "dB", -60.0f,     6.0f,   -12.0f, false },
     { "click_decay",  "Click decay",  "ms",   0.2f,    20.0f,     2.0f, false },
@@ -250,6 +273,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "width_above",  "Width above",  "Hz", 100.0f,  2000.0f,   300.0f, false },
     { "click_stereo", "Click stereo", "",     0.0f,     1.0f,     0.0f, true  },
     { "sub_wet",      "Sub wet",      "dB", -60.0f,    12.0f,     0.0f, false },
+    BELLS("1"), BELLS("2"), BELLS("3"),
     // not of the kick
     { "level",        "Output level", "dB", -60.0f,     6.0f,   -60.0f, false },
     { "tempo",        "Tempo",        "BPM", 40.0f,   400.0f,   150.0f, false },
@@ -257,7 +281,68 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "looping",      "Looping",      "",     0.0f,     1.0f,     0.0f, true  },
 };
 
+#undef BELLS
+#undef BELL
+
 enum ThumpstenMode { kModeRendered = 0, kModeLive };
+
+// ------------------------------------------------------------------------------------------------
+// Targets of the free curves drawn on the kick (UserEnvelope.hpp): the dry/wet of a stage (no knob of its
+// own), a parameter of a stage (its drive and all its equalizer), or one of kOtherTargets: the settings of the rest
+// of the kick that make sense while it plays (not the times, the selectors, nor the click, over in a few ms)
+enum { kTargetNone = -1, kTargetWet = kParamTotal };   // kTargetWet + stage
+static const int kStageTargets = 7 + kExtraBells * kBellParams;
+static const int kStageSlots = kStageCount * kStageTargets;
+static const int kOtherTargetCount = 16;
+static const int kTargetSlots = kStageSlots + kOtherTargetCount;
+
+static inline bool thumpstenTargetIsWet(const int target) { return target >= kTargetWet && target < kTargetWet + kStageCount; }
+
+// target of a slot, 0 to kTargetSlots - 1, stage by stage: wet, drive, low cut, peak (frequency, gain, Q), the other
+// bells, high cut; then the others
+static inline int thumpstenTarget(const int slot)
+{
+    static const int drive[kStageCount] = { kParamDrive1, kParamDrive2, kParamDrive3 };
+    static const int others[kOtherTargetCount] = {
+        kParamWave, kParamTune, kParamPunchLevel, kParamPunchTone, kParamSweepGain, kParamSweepEnd, kParamSweepQ,
+        kParamSubDry, kParamSubWet, kParamSubSplit, kParamModDepth, kParamModRate,
+        kParamOutLowCut, kParamOutput, kParamWidth, kParamWidthAbove };
+    if (slot >= kStageSlots)
+        return others[slot - kStageSlots];
+    const int stage = slot / kStageTargets, i = slot % kStageTargets;
+    return i == 0 ? kTargetWet + stage : i <= 5 ? drive[stage] + i - 1
+         : i == kStageTargets - 1 ? drive[stage] + 5 : thumpstenBellParam(stage, 0) + i - 6;
+}
+
+// slot of a target, -1: not a target
+static inline int thumpstenTargetSlot(const int target)
+{
+    for (int k = 0; k < kTargetSlots; ++k)
+        if (thumpstenTarget(k) == target)
+            return k;
+    return -1;
+}
+
+// in the texts (state, presets)
+static inline const char* thumpstenTargetSymbol(const int target)
+{
+    static const char* const wet[kStageCount] = { "wet1", "wet2", "wet3" };
+    return thumpstenTargetIsWet(target) ? wet[target - kTargetWet] : kThumpstenParams[target].symbol;
+}
+
+static inline float thumpstenTargetMin(const int target) { return thumpstenTargetIsWet(target) ? 0.0f : kThumpstenParams[target].min; }
+static inline float thumpstenTargetMax(const int target) { return thumpstenTargetIsWet(target) ? 1.0f : kThumpstenParams[target].max; }
+
+// value of a target at the position g of its curve, from low (0, the bottom) to high (1, the top): in ratios for
+// the frequencies and the Qs (the travel of their knobs), linear otherwise
+static inline float thumpstenCurveValue(const int target, const double g, const float low, const float high)
+{
+    if (g <= 0.0 || g >= 1.0)
+        return g <= 0.0 ? low : high;
+    const float lo = thumpstenTargetMin(target);
+    return static_cast<float>(lo > 0.0f && thumpstenTargetMax(target) / lo >= 20.0f
+                              ? low * std::pow(static_cast<double>(high) / low, g) : low + g * (static_cast<double>(high) - low));
+}
 
 static inline void thumpstenDefaults(float* const p)
 {

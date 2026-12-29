@@ -85,8 +85,10 @@ int main()
         e.e[thumpsten::kEnvOutput].insert(0.3f, 0.25f);
         e.e[thumpsten::kEnvOutput].t[0] = -0.4f;
         e.e[thumpsten::kEnvOutput].g[2] = 0.0f;
-        e.e[thumpsten::kEnvStage3].g[1] = 0.0f;
-        back.e[thumpsten::kEnvStage1].insert(0.5f, 0.5f);
+        e.attach(thumpstenTargetSlot(kParamDrive3), thumpsten::kEnvCurve1 + 2, 3.5f, 1.25f);
+        e.attach(thumpstenTargetSlot(kParamHighCut1), thumpsten::kEnvCurve1 + 2);
+        e.e[thumpsten::kEnvCurve1 + 2].g[1] = 0.0f;
+        back.e[thumpsten::kEnvCurve1].insert(0.5f, 0.5f);
         check(save("Shaped", a, e) && load("Shaped", r, &back) && back == e && sameValues(a, r),
               "envelope read back exactly");
         check(load("bright", r, &back) && back.flat(), "no envelope saved: flat");

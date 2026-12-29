@@ -243,7 +243,9 @@ int main()
         env.e[kEnvOutput].insert(0.4f, 0.3f);
         env.e[kEnvOutput].g[2] = 0.0f;
         env.e[kEnvOutput].t[1] = 0.5f;
-        env.e[kEnvStage2].g[0] = 0.0f;   // stage 2 comes in
+        env.attach(thumpstenTargetSlot(kTargetWet + 1), kEnvCurve1);
+        env.attach(thumpstenTargetSlot(kParamDrive1), kEnvCurve1, 20.0f, 6.0f);
+        env.e[kEnvCurve1].g[0] = 0.0f;   // stage 2 comes in
         renderKick(p, midiToHz(kNote), kFs, r, false, 0, &env);
         const long total = static_cast<long>(r.size()) + 3000;
         for (const bool cached : { false, true })

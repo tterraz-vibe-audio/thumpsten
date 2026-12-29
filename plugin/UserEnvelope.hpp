@@ -1,6 +1,6 @@
 /*
- * Thumpsten - envelopes drawn by the user on the view of the kick: the volume of the output and
- * the dry/wet of each distortion stage (KickEnvelopes); EnvelopeRunner follows one in the engine.
+ * Thumpsten - envelopes drawn by the user on the view of the kick: the volume of the output and free
+ * curves, attached to settings of the stages (KickEnvelopes); EnvelopeRunner follows one in the engine.
  *
  * Copyright (C) 2026 Thumpsten authors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -14,12 +14,18 @@
  * Text of an envelope: "u:g:t u:g:t ..." (t: tension of the segment that starts at the point;
  * that of the last point is 0), numbers in the classic locale, read back to the bit.  An invalid
  * text gives the flat envelope.
- * KickEnvelopes (plugin state, user presets, A / B): the volume of the output (g: gain) and the
- * wet part of stages 1, 2, 3 (g: 0 dry, 1 the stage alone; around the whole stage, shape and
- * filters); text "out=<envelope>|stage1=<envelope>|...", flat ones left out (empty: all flat).
+ * KickEnvelopes (plugin state, user presets, A / B): the volume of the output (g: gain) and kCurveCount free
+ * curves, each moving any number of targets (ThumpstenParams.hpp), each target from its own value at the bottom (g = 0)
+ * to its own value at the top (g = 1; the top may be the lower one: inverted): the wet part of a stage (0 dry, 1 the
+ * stage alone; around the whole stage, shape and filters), its drive or a setting of its equalizer, or one of
+ * the body, punch, sweep, sub, modulation and output; its knob is then replaced.  An automation inside the kick: the same at every note, rendered in advance with it.  Text
+ * "out=<envelope>|curve1=<target>:<bottom>:<top>,<target>:...@<envelope>|...", flat and unattached ones left out
+ * (empty: nothing drawn).
  */
 #ifndef THUMPSTEN_OUTPUT_ENVELOPE_HPP_INCLUDED
 #define THUMPSTEN_OUTPUT_ENVELOPE_HPP_INCLUDED
+
+#include "ThumpstenParams.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -191,46 +197,140 @@ struct UserEnvelope
     }
 };
 
-enum { kEnvOutput = 0, kEnvStage1, kEnvStage2, kEnvStage3, kEnvCount };
-static const char* const kEnvKeys[kEnvCount] = { "out", "stage1", "stage2", "stage3" };
+// the volume of the output, then the free curves
+enum { kCurveCount = 6 };
+enum { kEnvOutput = 0, kEnvCurve1, kEnvCount = kEnvCurve1 + kCurveCount };
+
+// what moves a target: a free curve (1 to kCurveCount, -1: none), its values at the bottom and at the top of it
+struct CurveLink
+{
+    int curve = -1;
+    float low = 0.0f, high = 1.0f;
+
+    bool operator==(const CurveLink& o) const { return curve == o.curve && low == o.low && high == o.high; }
+};
 
 struct KickEnvelopes
 {
     UserEnvelope e[kEnvCount];
+    CurveLink link[kTargetSlots];   // thumpstenTargetSlot(): one curve at most per target, any number of targets per curve
 
-    bool flat() const
+    void attach(const int slot, const int curve, const float low, const float high)
     {
-        for (const UserEnvelope& x : e)
-            if (!x.flat())
-                return false;
-        return true;
+        link[slot].curve = curve;
+        link[slot].low = low;
+        link[slot].high = high;
     }
+    void attach(const int slot, const int curve)   // over its whole range
+    {
+        attach(slot, curve, thumpstenTargetMin(thumpstenTarget(slot)), thumpstenTargetMax(thumpstenTarget(slot)));
+    }
+
+    // the curve that moves a target, -1: none
+    int curveOf(const int target) const
+    {
+        const int slot = thumpstenTargetSlot(target);
+        return slot < 0 ? -1 : link[slot].curve;
+    }
+
+    // lowest and highest value of a target during the kick: a segment stays between its two points; attached to
+    // no curve: nothing changed
+    void range(const int target, float& low, float& high) const
+    {
+        const int slot = thumpstenTargetSlot(target);
+        if (slot < 0 || link[slot].curve < 0)
+            return;
+        const CurveLink& l = link[slot];
+        const UserEnvelope& c = e[l.curve];
+        for (int i = 0; i < c.count; ++i)
+        {
+            const float v = thumpstenCurveValue(target, c.g[i], l.low, l.high);
+            low = i == 0 ? v : std::min(low, v);
+            high = i == 0 ? v : std::max(high, v);
+        }
+    }
+
+    bool linked(const int k) const
+    {
+        for (const CurveLink& l : link)
+            if (l.curve == k)
+                return true;
+        return false;
+    }
+
+    // as by default: nothing drawn nor attached
+    bool flat() const { return *this == KickEnvelopes(); }
 
     bool operator==(const KickEnvelopes& o) const
     {
         for (int k = 0; k < kEnvCount; ++k)
             if (e[k] != o.e[k])
                 return false;
+        for (int i = 0; i < kTargetSlots; ++i)
+            if (!(link[i] == o.link[i]))
+                return false;
         return true;
     }
     bool operator!=(const KickEnvelopes& o) const { return !(*this == o); }
 
-    std::string toString() const
+    // valid envelopes and links
+    void sanitize()
     {
-        std::string s;
-        for (int k = 0; k < kEnvCount; ++k)
-            if (!e[k].flat())
-                s += (s.empty() ? "" : "|") + std::string(kEnvKeys[k]) + "=" + e[k].toString();
-        return s;
+        for (UserEnvelope& x : e)
+            x.sanitize();
+        for (int i = 0; i < kTargetSlots; ++i)
+        {
+            CurveLink& l = link[i];
+            const float lo = thumpstenTargetMin(thumpstenTarget(i)), hi = thumpstenTargetMax(thumpstenTarget(i));
+            if (l.curve < kEnvCurve1 || l.curve >= kEnvCount)
+                l = CurveLink();
+            else
+            {
+                l.low = std::isfinite(l.low) ? std::min(hi, std::max(lo, l.low)) : lo;
+                l.high = std::isfinite(l.high) ? std::min(hi, std::max(lo, l.high)) : hi;
+            }
+        }
     }
 
-    // from toString(); unknown keys ignored; an invalid envelope: all flat (false)
+    std::string toString() const
+    {
+        std::ostringstream s;
+        s.imbue(std::locale::classic());
+        s.precision(9);   // floats read back to the bit
+        bool first = true;
+        if (!e[kEnvOutput].flat())
+        {
+            s << "out=" << e[kEnvOutput].toString();
+            first = false;
+        }
+        for (int k = kEnvCurve1; k < kEnvCount; ++k)
+        {
+            if (!linked(k) && e[k].flat())
+                continue;
+            s << (first ? "" : "|") << curveKey(k) << "=";
+            first = true;
+            for (int i = 0; i < kTargetSlots; ++i)
+                if (link[i].curve == k)
+                {
+                    s << (first ? "" : ",") << thumpstenTargetSymbol(thumpstenTarget(i)) << ":" << link[i].low << ":" << link[i].high;
+                    first = false;
+                }
+            s << "@" << e[k].toString();
+            first = false;
+        }
+        return s.str();
+    }
+
+    // from toString(); unknown keys and targets ignored; an invalid envelope: all flat (false).  A target without
+    // its two values: its whole range.  Before the free curves, "stage1=<envelope>" was the dry/wet of stage 1:
+    // read as the first curve left free, attached to it
     bool fromString(const char* const text)
     {
         *this = KickEnvelopes();
         if (text == nullptr)
             return true;
         KickEnvelopes r;
+        UserEnvelope wet[kStageCount];
         const std::string all(text);
         size_t a = 0;
         while (a < all.size())
@@ -243,13 +343,58 @@ struct KickEnvelopes
             const size_t eq = field.find('=');
             if (eq == std::string::npos)
                 return false;
-            for (int k = 0; k < kEnvCount; ++k)
-                if (field.compare(0, eq, kEnvKeys[k]) == 0 && eq == std::strlen(kEnvKeys[k])
-                    && !r.e[k].fromString(field.c_str() + eq + 1))
+            const std::string key = field.substr(0, eq), value = field.substr(eq + 1);
+            if (key == "out" && !r.e[kEnvOutput].fromString(value.c_str()))
+                return false;
+            for (int s = 0; s < kStageCount; ++s)
+                if (key == "stage" + std::to_string(s + 1) && !wet[s].fromString(value.c_str()))
                     return false;
+            for (int k = kEnvCurve1; k < kEnvCount; ++k)
+                if (key == curveKey(k))
+                {
+                    const size_t at = value.find('@');
+                    if (at == std::string::npos || !r.e[k].fromString(value.c_str() + at + 1))
+                        return false;
+                    r.readLinks(value.substr(0, at), k);
+                }
         }
+        for (int s = 0; s < kStageCount; ++s)
+            for (int k = kEnvCurve1; k < kEnvCount && !wet[s].flat(); ++k)
+                if (!r.linked(k) && r.e[k].flat())
+                {
+                    r.e[k] = wet[s];
+                    r.attach(thumpstenTargetSlot(kTargetWet + s), k);
+                    break;
+                }
+        r.sanitize();
         *this = r;
         return true;
+    }
+
+private:
+    static std::string curveKey(const int k) { return "curve" + std::to_string(k - kEnvCurve1 + 1); }
+
+    // "<target>:<low>:<high>,<target>,..."; a target already attached keeps its first curve
+    void readLinks(const std::string& text, const int curve)
+    {
+        std::istringstream list(text);
+        std::string item;
+        while (std::getline(list, item, ','))
+        {
+            const size_t colon = std::min(item.find(':'), item.size());
+            for (int i = 0; i < kTargetSlots; ++i)
+            {
+                if (link[i].curve >= 0 || item.compare(0, colon, thumpstenTargetSymbol(thumpstenTarget(i))) != 0)
+                    continue;
+                attach(i, curve);
+                std::istringstream in(item.substr(colon));
+                in.imbue(std::locale::classic());
+                char c1 = 0, c2 = 0;
+                float low, high;
+                if (in >> c1 >> low >> c2 >> high && c1 == ':' && c2 == ':')
+                    attach(i, curve, low, high);
+            }
+        }
     }
 };
 
@@ -266,10 +411,10 @@ struct EnvelopeRunner
     double ex = 1.0;   // exp(a v) of the current curved segment, at te = at
     long at = -2;
 
-    void setup(const UserEnvelope& env, const double scale)
+    // low, high: the values given at 0 and 1 (the segments keep the bow drawn, inverted or not)
+    void setup(const UserEnvelope& env, const double scale, const float low = 0.0f, const float high = 1.0f)
     {
         e = env;
-        on = !e.flat();
         seg = 0;
         for (int i = 0; i + 1 < e.count; ++i)
         {
@@ -277,6 +422,10 @@ struct EnvelopeRunner
             a[i] = e.steepness(i);
             k[i] = std::fabs(a[i]) < 1e-6 ? 0.0 : 1.0 / std::expm1(a[i]);
         }
+        if (low != 0.0f || high != 1.0f)
+            for (int i = 0; i < e.count; ++i)
+                e.g[i] = low + (high - low) * e.g[i];
+        on = !e.flat();
         steps(scale);
     }
 

@@ -47,7 +47,8 @@
  *     with it; earlier, its start is cut (0.5 ms fade-in).
  *     Added, as Punch route says, to the input of stage 1 (with the body), 2 (after the sweep) or 3,
  *     after stage 3 with the click, or just before the clipper (times Output; no low cut, no envelope)
- *   stage 1: shaper(Drive * x), then low cut, peak, high cut (RBJ biquads); Off: bypassed
+ *   stage 1: shaper(Drive * x), then low cut, peak, high cut, and the three other bells of its equalizer
+ *     (those whose gain is not 0) (RBJ biquads); Off: bypassed
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
  *     modulation of the tail (t, from tailStartSamples): the frequency of the peak of one stage times
@@ -65,7 +66,10 @@
  *   envelopes drawn by the user (KickEnvelopes, setEnvelopes), at te / Length (frozen with the
  *     sustain; after the note-off of a held tail, their rest is stretched like the rest of
  *     Length); flat: skipped (kicks identical to the bit): the volume of the output multiplies
- *     the signal before the clipper; the wet w of stage s mixes x + w (stage(x) - x)
+ *     the signal before the clipper; a free curve
+ *     attached to the dry/wet w of stage s mixes x + w (stage(x) - x); attached to the drive or to a filter
+ *     of a stage, it replaces the setting (every 8 internal samples, the coefficients as for the
+ *     automation below, without its smoothing; a stage off: ignored)
  *   Release (live, Sustain on, above its minimum): at the note-off of a held tail, the decay
  *     takes Release (time to -60 dB) instead of Decay, and the rest of Length and Fade are
  *     stretched by Release / Decay (the end of the kick stays where it was on the envelope); a
@@ -199,6 +203,15 @@ struct Biquad
         const double a = std::pow(10.0, gainDb / 40.0);
         const double w = 2.0 * M_PI * f / fs, c = std::cos(w), al = std::sin(w) / (2.0 * q);
         set(1.0 + al * a, -2.0 * c, 1.0 - al * a, 1.0 + al / a, -2.0 * c, 1.0 - al / a);
+    }
+
+    // power gain at the frequency f (1 if the filter is not set)
+    double power(const double f, const double fs) const
+    {
+        const double w = 2.0 * M_PI * f / fs, c1 = std::cos(w), s1 = std::sin(w), c2 = std::cos(2.0 * w), s2 = std::sin(2.0 * w);
+        const double nr = b0 + b1 * c1 + b2 * c2, ni = b1 * s1 + b2 * s2;
+        const double dr = 1.0 + a1 * c1 + a2 * c2, di = a1 * s1 + a2 * s2;
+        return (nr * nr + ni * ni) / (dr * dr + di * di);
     }
 };
 
@@ -417,7 +430,12 @@ static const int kLiveParams[] = {
     kParamDrive1, kParamLowCut1, kParamPeakFreq1, kParamPeakGain1, kParamPeakQ1, kParamHighCut1,
     kParamDrive2, kParamLowCut2, kParamPeakFreq2, kParamPeakGain2, kParamPeakQ2, kParamHighCut2,
     kParamDrive3, kParamLowCut3, kParamPeakFreq3, kParamPeakGain3, kParamPeakQ3, kParamHighCut3,
-    kParamOutLowCut, kParamOutput, kParamModRate, kParamModDepth };
+    kParamOutLowCut, kParamOutput, kParamModRate, kParamModDepth,
+    kParamBells,      kParamBells + 1,  kParamBells + 2,  kParamBells + 3,  kParamBells + 4,  kParamBells + 5,
+    kParamBells + 6,  kParamBells + 7,  kParamBells + 8,  kParamBells + 9,  kParamBells + 10, kParamBells + 11,
+    kParamBells + 12, kParamBells + 13, kParamBells + 14, kParamBells + 15, kParamBells + 16, kParamBells + 17,
+    kParamBells + 18, kParamBells + 19, kParamBells + 20, kParamBells + 21, kParamBells + 22, kParamBells + 23,
+    kParamBells + 24, kParamBells + 25, kParamBellsLast };
 
 class KickVoice
 {
@@ -492,6 +510,20 @@ public:
         return pitchBlend(p[kParamPitchStart], fe, g, p[kParamPitchCurve] * 0.01);
     }
 
+    // response of the filters of a stage (0 to 2; cuts and bells, as played, without the shaper nor the
+    // modulation), dB, at n frequencies (display, tests)
+    static void stageResponse(const float* const p, const int stage, const double fs, const double* const hz,
+                              double* const db, const int n)
+    {
+        static const int kFirst[3] = { kParamShape1, kParamShape2, kParamShape3 };
+        const double fi = fs * oversamplingFor(fs);
+        Stage s;
+        s.setup(p + kFirst[stage], fi);
+        s.setupBells(p + thumpstenBellParam(stage, 0), fi);
+        for (int i = 0; i < n; ++i)
+            db[i] = 10.0 * std::log10(std::max(1e-30, s.power(hz[i], fi)));
+    }
+
     // starts a note; p: kParamCount values (copied); noteHz: the MIDI note (Tune is added);
     // factor 0: oversamplingFor(fs).  The gate is open: release() closes it.
     THUMPSTEN_NOINLINE void start(const float* const p, const double noteHz, const double fs, unsigned factor = 0)
@@ -504,6 +536,7 @@ public:
         leaveOut(kElementStage2, kParamShape2, kShapeOff);
         leaveOut(kElementStage3, kParamShape3, kShapeOff);
         fNoBody = (fMuted & (1u << kElementBody)) != 0;
+        attachCurves();
         if (factor == 0)
             factor = oversamplingFor(fs);
         fFactor = factor;
@@ -513,7 +546,10 @@ public:
 
         static const int kFirst[3] = { kParamShape1, kParamShape2, kParamShape3 };
         for (int s = 0; s < 3; ++s)
+        {
             fStage[s].setup(fP + kFirst[s], fFi);
+            fStage[s].setupBells(fP + thumpstenBellParam(s, 0), fFi);
+        }
 
         fStartHz = fP[kParamPitchStart];
         fCurve = fP[kParamPitchCurve] * 0.01;
@@ -528,7 +564,7 @@ public:
         fLength = lengthSamples(fP, fs, factor) * static_cast<long>(factor);
         fFade = std::min(fLength, std::max(1L, std::lround(fP[kParamFade] * 1e-3 * fFi)));
 
-        fSweep = fP[kParamSweepGain] > 1e-3f;
+        fSweep = highest(kParamSweepGain) > 1e-3f;
         fSwEnd = fP[kParamSweepEnd];
         fSwRatio = std::log(fP[kParamSweepStart] / fSwEnd);
         fDsw = std::exp(-1.0 / (fP[kParamSweepTime] * 1e-3 * fFi));
@@ -555,9 +591,9 @@ public:
         fGlideStart = fGlideSt != 0.0 ? tailStartSamples(fP, noteHz, fs, factor) * static_cast<long>(factor) : 0;
 
         fI = 0; fTe = 0; fPhase = 0.0; fDecay = 1.0;
+        fWaveOn = highest(kParamWave) > 1e-4;   // a sine: as before, kicks identical to the bit
         {
             const double w = std::min(3.0, std::max(0.0, static_cast<double>(fP[kParamWave])));
-            fWaveOn = w > 1e-4;   // a sine: as before, kicks identical to the bit
             fWaveA = std::min(2, static_cast<int>(w));
             fWaveMix = w - fWaveA;
         }
@@ -566,22 +602,24 @@ public:
         fBendK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
         fNoteCur = fNoteTarget = fNoteStep = fShift = 0.0;
         fLiveChanged = false;
-        fLiveMoving = fP[kParamModDepth] > 0.0f;
+        fModOn = highest(kParamModDepth) > 0.0f;
+        fLiveMoving = fModOn;
         fLiveK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
         for (const int k : kLiveParams)
             fLive[k] = liveDomain(k, fP[k]);
         fModStage = static_cast<int>(std::lround(fP[kParamModTarget]));
         fModPhase = 0.0;
-        fModStart = fP[kParamModDepth] > 0.0f ? tailStartSamples(fP, noteHz, fs, factor) * static_cast<long>(factor) : 0;
+        fModStart = fModOn ? tailStartSamples(fP, noteHz, fs, factor) * static_cast<long>(factor) : 0;
         fF = 0.0; fDf = 0.0; fFNext = frequencyAt(0);
         fGate = true;
         fTailOut = 0;
         setupEnvelopes();
+        fLiveMoving = fLiveMoving || fLinks > 0;
         fActive = true;
     }
 
     void release() { fGate = false; }
-    // envelopes of the user (output volume, wet of the stages), for the next start() (flat by default)
+    // envelopes of the user (output volume, free curves), for the next start() (flat by default)
     void setEnvelopes(const KickEnvelopes& e) { fEnvs = e; }
     const KickEnvelopes& envelopes() const { return fEnvs; }
     // sample of the punch, for the next start(); kept alive by the caller while the voice (or a
@@ -593,12 +631,16 @@ public:
     void setChannel(const int channel) { fChannel = channel; }
 
     // the two channels differ
-    static bool stereo(const float* const p, const PunchSample* const punch, const unsigned muted)
+    static bool stereo(const float* const p, const PunchSample* const punch, const unsigned muted,
+                       const KickEnvelopes* const env = nullptr)
     {
+        float width = p[kParamWidth], least = width;
+        if (env != nullptr)
+            env->range(kParamWidth, least, width);
         const auto heard = [=](const int element, const int level) {
             return !(muted & (1u << element)) && p[level] > kThumpstenParams[level].min + 1e-3f;
         };
-        return p[kParamWidth] > 1e-3f || (p[kParamClickStereo] > 0.5f && heard(kElementClick, kParamClickLevel))
+        return width > 1e-3f || (p[kParamClickStereo] > 0.5f && heard(kElementClick, kParamClickLevel))
             || (punch != nullptr && punch->stereo() && std::lround(p[kParamPunchSource]) == kPunchSample
                 && heard(kElementPunch, kParamPunchLevel));
     }
@@ -620,7 +662,7 @@ public:
     void setLiveParams(const float* const p)
     {
         for (const int k : kLiveParams)
-            if (p[k] != fP[k])
+            if (p[k] != fP[k] && !fAttached[k])   // attached: the curve wins
             {
                 fP[k] = p[k];
                 fLiveMoving = fLiveChanged = true;
@@ -673,6 +715,8 @@ private:
         double gain = 1.0;
         Biquad low, peak, high;
         double h[3][2] = {};   // last two inputs of each filter (a filter switched on)
+        Biquad bell[kExtraBells];
+        bool bells = false;    // one of them is on
 
         // s: shape, drive, low cut, peak freq, peak gain, peak Q, high cut
         void setup(const float* const s, const double fi)
@@ -686,6 +730,54 @@ private:
                 peak.peak(s[3], s[4], s[5], fi);
             if (s[6] < kThumpstenParams[kParamHighCut1].max)
                 high.lowPass(s[6], M_SQRT1_2, fi);
+        }
+
+        // b: frequency, gain, Q of each bell
+        void setupBells(const float* const b, const double fi)
+        {
+            bells = false;
+            for (int j = 0; j < kExtraBells; ++j)
+            {
+                const float* const v = b + j * kBellParams;
+                bell[j] = Biquad();
+                if (std::fabs(v[1]) > 1e-3)
+                    bell[j].peak(v[0], v[1], v[2], fi);
+                bells = bells || bell[j].active;
+            }
+        }
+
+        // while playing: as update(), with the values of setupBells().  A bell switched on starts from a gain
+        // near 0 dB (smoothed): nearly the identity, no state to prepare; it stays on, at 0 dB when set back to off
+        void updateBells(const double* const b, const double fi)
+        {
+            for (int j = 0; j < kExtraBells; ++j)
+            {
+                const double* const v = b + j * kBellParams;
+                if (bell[j].active || std::fabs(v[1]) > 1e-3)
+                    bell[j].peak(v[0], v[1], v[2], fi);
+                bells = bells || bell[j].active;
+            }
+        }
+
+        // the stage, then its bells; apart and not inlined: the kicks without these bells keep their rounding
+        THUMPSTEN_NOINLINE double processWithBells(const double in)
+        {
+            double x = process(in);
+            if (shape == kShapeOff)
+                return x;
+            for (Biquad& b : bell)
+                if (b.active)
+                    x = b.process(x);
+            return x;
+        }
+
+        // power gain of the filters at a frequency
+        double power(const double hz, const double fi) const
+        {
+            double g = low.power(hz, fi) * peak.power(hz, fi) * high.power(hz, fi);
+            for (const Biquad& b : bell)
+                g *= b.power(hz, fi);
+            return g;
         }
 
         // while playing (automation): v = drive, low cut, peak freq, peak gain, peak Q, high cut;
@@ -750,18 +842,161 @@ private:
     // other kicks keep their rounding)
     THUMPSTEN_NOINLINE void liveStep()
     {
+        if (fLinks > 0)
+            curveStep();
         if (fLiveChanged)
             smoothStep();
-        const bool mod = fLive[kParamModDepth] > 0.0;
+        const bool mod = fLive[kParamModDepth] > 0.0 || (fModOn && fAttached[kParamModDepth]);
         if (mod && fI >= fModStart)
             modulate();
-        fLiveMoving = fLiveChanged || mod;
+        fLiveMoving = fLiveChanged || mod || fLinks > 0;
+    }
+
+    // the settings moved by the free curves, at their value at the start of the kick (before the stages are set
+    // up); those of a stage off, or of an element muted, are left out
+    void attachCurves()
+    {
+        std::fill(fAttached, fAttached + kParamCount, false);
+        fLinks = 0;
+        for (int i = 0; i < kTargetSlots; ++i)
+        {
+            const CurveLink& l = fEnvs.link[i];
+            const int t = thumpstenTarget(i);
+            if (l.curve < 0 || thumpstenTargetIsWet(t) || silent(i))
+                continue;
+            fAttached[t] = true;
+            fP[t] = thumpstenCurveValue(t, fEnvs.e[l.curve].g[0], l.low, l.high);
+            fLinkSlot[fLinks++] = i;
+        }
+    }
+
+    bool silent(const int slot) const
+    {
+        static const int shapes[3] = { kParamShape1, kParamShape2, kParamShape3 };
+        if (slot < kStageSlots)
+            return std::lround(fP[shapes[slot / kStageTargets]]) == kShapeOff;
+        const int t = thumpstenTarget(slot);
+        const int element = t == kParamPunchLevel || t == kParamPunchTone ? kElementPunch
+                          : t == kParamSweepGain || t == kParamSweepEnd || t == kParamSweepQ ? kElementSweep : -1;
+        return element >= 0 && (fMuted & (1u << element)) != 0;
+    }
+
+    // extreme values of a parameter during the kick, its curve included
+    float highest(const int k) const
+    {
+        float low = fP[k], high = low;
+        if (fAttached[k])
+            fEnvs.range(k, low, high);
+        return high;
+    }
+    float lowest(const int k) const
+    {
+        float low = fP[k], high = low;
+        if (fAttached[k])
+            fEnvs.range(k, low, high);
+        return low;
+    }
+
+    // the settings moved by the free curves, for the next 8 internal samples
+    THUMPSTEN_NOINLINE void curveStep()
+    {
+        bool stage[3] = { false, false, false }, bells[3] = { false, false, false };
+        double g[kEnvCount];
+        const double x = envelopePosition();
+        for (int k = kEnvCurve1; k < kEnvCount; ++k)
+            if (fCurveUsed[k])
+                g[k] = fCurveRun[k].gain(x, fTe);
+        for (int i = 0; i < fLinks; ++i)
+        {
+            const CurveLink& l = fEnvs.link[fLinkSlot[i]];
+            const int k = thumpstenTarget(fLinkSlot[i]);
+            const float v = thumpstenCurveValue(k, g[l.curve], l.low, l.high);
+            if (v == fP[k])
+                continue;
+            fP[k] = v;
+            fLive[k] = liveDomain(k, v);
+            if (fLinkSlot[i] < kStageSlots)
+                markStage(k, stage, bells);
+            else
+                moveOther(k, v);
+        }
+        updateStages(stage, bells);
+    }
+
+    // a setting outside the stages, moved by a curve; the states of the filters are kept.  The same formulas as in
+    // start() and the setups, written again here on purpose: shared, the coefficients of the kicks without curves
+    // are rounded otherwise (-ffast-math)
+    THUMPSTEN_NOINLINE void moveOther(const int k, const double v)
+    {
+        const float off = kThumpstenParams[kParamSubDry].min + 1e-3f;
+        switch (k)   // not here, read where they are used: gain and Q of the sweep, modulation
+        {
+        case kParamWave:
+            fWaveA = std::min(2, static_cast<int>(v));
+            fWaveMix = v - fWaveA;
+            break;
+        case kParamTune: fBase = fNoteHz * std::pow(2.0, v / 12.0); break;
+        case kParamPunchLevel: fPunchAmp = dbToGain(v); break;
+        case kParamPunchTone: fPunchLp.lowPass(std::min(0.45 * fFi, v), M_SQRT1_2, fFi); break;
+        case kParamSweepEnd:
+            fSwEnd = v;
+            fSwRatio = std::log(fP[kParamSweepStart] / fSwEnd);
+            break;
+        case kParamSubDry: fSubDry = v <= off || (fMuted & (1u << kElementSub)) ? 0.0 : dbToGain(v); break;
+        case kParamSubWet: fSubWet = v <= off ? 0.0 : dbToGain(v); break;
+        case kParamSubSplit:
+            for (int j = 0; j < 2; ++j)
+            {
+                fSubLow[j].lowPass(v, M_SQRT1_2, fFi);
+                fSubHigh[j].highPass(v, M_SQRT1_2, fFi);
+            }
+            break;
+        case kParamOutLowCut: fOutHp.highPass(v, M_SQRT1_2, fFi); break;
+        case kParamOutput: fGain = dbToGain(v); break;
+        case kParamWidth: fSide = v > 1e-3 ? -fChannel * M_SQRT1_2 * 0.01 * v : 0.0; break;
+        case kParamWidthAbove:
+            for (Biquad& b : fSideHigh)
+                b.highPass(v, M_SQRT1_2, fFi);
+            break;
+        default: break;
+        }
+    }
+
+    // the stage, or the bells of the stage, that a parameter belongs to
+    static void markStage(const int k, bool* const stage, bool* const bells)
+    {
+        if (k >= kParamBells && k <= kParamBellsLast)
+            bells[(k - kParamBells) / (kExtraBells * kBellParams)] = true;
+        else if (k < kParamOutLowCut)
+            stage[k < kParamShape2 ? 0 : k < kParamShape3 ? 1 : 2] = true;
+    }
+
+    // the stages marked, at the values of fLive
+    void updateStages(const bool* const stage, const bool* const bells)
+    {
+        static const int kFirst[3] = { kParamDrive1, kParamDrive2, kParamDrive3 };
+        double v[kExtraBells * kBellParams];
+        for (int s = 0; s < 3; ++s)
+        {
+            if (stage[s])
+            {
+                for (int j = 0; j < 6; ++j)
+                    v[j] = liveValue(kFirst[s] + j, fLive[kFirst[s] + j]);
+                fStage[s].update(v, fFi);
+            }
+            if (bells[s])
+            {
+                for (int j = 0; j < kExtraBells * kBellParams; ++j)
+                    v[j] = liveValue(thumpstenBellParam(s, 0) + j, fLive[thumpstenBellParam(s, 0) + j]);
+                fStage[s].updateBells(v, fFi);
+            }
+        }
     }
 
     // one step of the smoothing of the automated parameters
     void smoothStep()
     {
-        bool moving = false, stage[3] = { false, false, false }, out = false;
+        bool moving = false, stage[3] = { false, false, false }, bells[3] = { false, false, false }, out = false;
         for (const int k : kLiveParams)
         {
             const double target = liveDomain(k, fP[k]);
@@ -775,18 +1010,10 @@ private:
                 moving = true;
             if (k == kParamOutLowCut || k == kParamOutput)
                 out = true;
-            else if (k < kParamOutLowCut)
-                stage[k < kParamShape2 ? 0 : k < kParamShape3 ? 1 : 2] = true;
+            else
+                markStage(k, stage, bells);
         }
-        static const int kFirst[3] = { kParamDrive1, kParamDrive2, kParamDrive3 };
-        for (int s = 0; s < 3; ++s)
-            if (stage[s])
-            {
-                double v[6];
-                for (int j = 0; j < 6; ++j)
-                    v[j] = liveValue(kFirst[s] + j, fLive[kFirst[s] + j]);
-                fStage[s].update(v, fFi);
-            }
+        updateStages(stage, bells);
         if (out)
         {
             fOutHp.highPass(liveValue(kParamOutLowCut, fLive[kParamOutLowCut]), M_SQRT1_2, fFi);
@@ -863,7 +1090,8 @@ private:
     void setupSub()
     {
         const float off = kThumpstenParams[kParamSubDry].min + 1e-3f;
-        fSubOn = fP[kParamSubDry] > off || std::fabs(fP[kParamSubWet]) > 1e-3f;
+        fSubOn = highest(kParamSubDry) > off || std::fabs(highest(kParamSubWet)) > 1e-3f
+              || std::fabs(lowest(kParamSubWet)) > 1e-3f;
         if (!fSubOn)
             return;
         fSubDry = fP[kParamSubDry] <= off || (fMuted & (1u << kElementSub)) ? 0.0 : dbToGain(fP[kParamSubDry]);
@@ -887,9 +1115,10 @@ private:
 
     void setupWidth()
     {
-        fSide = fP[kParamWidth] > 1e-3f ? -fChannel * M_SQRT1_2 * 0.01 * fP[kParamWidth] : 0.0;
-        if (fSide == 0.0)
+        fWide = fChannel != 0 && highest(kParamWidth) > 1e-3f;
+        if (!fWide)
             return;
+        fSide = fP[kParamWidth] > 1e-3f ? -fChannel * M_SQRT1_2 * 0.01 * fP[kParamWidth] : 0.0;
         for (Biquad& b : fSideHigh)
         {
             b = Biquad();
@@ -916,7 +1145,7 @@ private:
     {
         if (fPunchSample != nullptr)
             fPunchSample = fPunchSample->channel(fChannel);
-        fPunchOn = fP[kParamPunchLevel] > kThumpstenParams[kParamPunchLevel].min + 1e-3f;
+        fPunchOn = highest(kParamPunchLevel) > kThumpstenParams[kParamPunchLevel].min + 1e-3f;
         fPunchWav = std::lround(fP[kParamPunchSource]) == kPunchSample;
         if (fPunchWav && fPunchSample == nullptr)
             fPunchOn = false;
@@ -964,7 +1193,7 @@ private:
             fPunchLen += fPunchDelay;
         }
         fPunchLp = Biquad();
-        if (fP[kParamPunchTone] < kThumpstenParams[kParamPunchTone].max)
+        if (lowest(kParamPunchTone) < kThumpstenParams[kParamPunchTone].max)
             fPunchLp.lowPass(std::min(0.45 * fFi, static_cast<double>(fP[kParamPunchTone])), M_SQRT1_2, fFi);
     }
 
@@ -1040,6 +1269,9 @@ private:
         fEnvScale = (1.0 - x) / static_cast<double>(fLength - fTe);
         for (EnvelopeRunner& r : fRun)
             r.steps(fEnvScale);
+        for (int k = kEnvCurve1; k < kEnvCount; ++k)
+            if (fCurveUsed[k])
+                fCurveRun[k].steps(fEnvScale);
     }
 
     void setupEnvelopes()
@@ -1048,10 +1280,20 @@ private:
         fEnvT0 = 0;
         fEnvScale = 1.0 / static_cast<double>(fLength);
         fEnvOn = false;
-        for (int k = 0; k < kEnvCount; ++k)
+        const UserEnvelope none;
+        for (int k = 0; k < 1 + kStageCount; ++k)
         {
-            fRun[k].setup(fEnvs.e[k], fEnvScale);
+            const CurveLink l = k == 0 ? CurveLink() : fEnvs.link[(k - 1) * kStageTargets];   // the wet of the stage
+            fRun[k].setup(k == 0 ? fEnvs.e[kEnvOutput] : l.curve < 0 ? none : fEnvs.e[l.curve], fEnvScale, l.low, l.high);
             fEnvOn = fEnvOn || fRun[k].on;
+        }
+        std::fill(fCurveUsed, fCurveUsed + kEnvCount, false);
+        for (int i = 0; i < fLinks; ++i)
+        {
+            const int k = fEnvs.link[fLinkSlot[i]].curve;
+            if (!fCurveUsed[k])
+                fCurveRun[k].setup(fEnvs.e[k], fEnvScale);
+            fCurveUsed[k] = true;
         }
     }
 
@@ -1061,8 +1303,8 @@ private:
     // stage s, mixed with its input by its wet envelope (x: position in the envelopes)
     double stage(const int s, const double in, const double x)
     {
-        const double y = fStage[s].process(in);
-        EnvelopeRunner& r = fRun[kEnvStage1 + s];
+        const double y = fStage[s].bells ? fStage[s].processWithBells(in) : fStage[s].process(in);
+        EnvelopeRunner& r = fRun[1 + s];
         return r.on ? in + r.gain(x, fTe) * (y - in) : y;
     }
 
@@ -1173,7 +1415,7 @@ private:
             x += fGain * click;
         if (punchNow && fPunchRoute == kIntoClipper)
             x += fGain * punch;
-        if (fSide != 0.0)
+        if (fWide)
             x = widen(x);
         if (fClipHard)
             x = std::max(-1.0, std::min(1.0, x));
@@ -1211,6 +1453,7 @@ private:
     double fLiveK = 0;
     bool fLiveMoving = false, fLiveChanged = false;   // liveStep() to call; parameters still smoothed
     int fModStage = 0;
+    bool fModOn = false;   // Mod depth above 0 at some time (its curve included)
     long fModStart = 0;
     double fModPhase = 0;   // cycles
     long fAttack = 0, fHold = 0, fLength = 0, fFade = 1;
@@ -1238,7 +1481,8 @@ private:
 
     static const int kSpread = 12;
     int fChannel = 0;
-    double fSide = 0;   // gain of the side signal, signed; 0: none
+    bool fWide = false;  // Width above 0 at some time, on one of two channels
+    double fSide = 0;    // gain of the side signal, signed
     Biquad fSideHigh[2], fSideSpread[kSpread];
 
     bool fSubOn = false;
@@ -1259,8 +1503,13 @@ private:
     long fPunchDelay = 0, fPunchFadeIn = 0;      // internal samples
 
     KickEnvelopes fEnvs;
-    EnvelopeRunner fRun[kEnvCount];
+    EnvelopeRunner fRun[1 + kStageCount];   // volume of the output, dry/wet of the stages
     bool fEnvOn = false;   // one of them is not flat
+    int fLinks = 0;        // parameters moved by the free curves: their slots (thumpstenTarget)
+    int fLinkSlot[kTargetSlots] = {};
+    EnvelopeRunner fCurveRun[kEnvCount];   // of the curves that move one
+    bool fCurveUsed[kEnvCount] = {};
+    bool fAttached[kParamCount] = {};
     double fEnvU0 = 0, fEnvScale = 0;
     long fEnvT0 = 0;
 
@@ -1322,7 +1571,7 @@ static inline void renderKickAndTail(const float* const p, const double noteHz, 
     float q[kParamCount];
     std::memcpy(q, p, sizeof(q));
     q[kParamMode] = kModeLive;
-    const bool stereo = KickVoice::stereo(p, punch, muted);
+    const bool stereo = KickVoice::stereo(p, punch, muted, env);
     r.right.clear();
     for (int c = 0; c < (stereo ? 2 : 1); ++c)
     {
