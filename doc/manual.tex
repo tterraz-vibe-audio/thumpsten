@@ -106,7 +106,8 @@ Thumpsten shows up as an instrument (\emph{Instrument|Drum}).
 if it is running (or PipeWire through its JACK library), ALSA otherwise.
 
 \paragraph{Standalone program.} It opens the same window as the plugin. The sound goes to the
-default device (WASAPI on Windows); the MIDI keyboards plugged in play the notes. Without a MIDI
+default device (WASAPI on Windows); the MIDI keyboards plugged in before it starts play the notes (with
+JACK, connect them to its \texttt{events-in} input). Without a MIDI
 keyboard, the \ctl{PLAY} button or the on-screen keyboard (\ctl{KEYS}) will do.
 
 % ==============================================================================================
@@ -177,7 +178,8 @@ the other settings are greyed out.
 \item \ctl{TEMPO} and \ctl{PLAY}, in the standalone program only: \ctl{PLAY} plays \ctl{NOTE} in a loop, one kick per
   beat, until the next click; \ctl{TEMPO} goes from 40 to 400 BPM (drag, wheel, or right-click to type it). When JACK
   gives a tempo, it is used and shown, greyed. In a music program, play MIDI notes or the on-screen keyboard
-  (\ctl{KEYS}).
+  (\ctl{KEYS}). Without JACK, the buttons of a MIDI keyboard that has a \emph{Mackie} port work too: play and stop for
+  \ctl{PLAY}, previous or next bank (or rewind and fast forward) for the preset.
 \end{itemize}
 
 \subsection{The free curves}\label{sec:curves}
@@ -528,7 +530,8 @@ same samples. In Live mode:
 \item \ctl{LEGATO}: a note played while another is held does not start a new kick; the tail moves
   to its pitch in \ctl{PORTAMENTO} (0: a jump). Releasing the last note goes back to the previous
   one still held.
-\item \ctl{BEND}: bends the tail (smoothed over 5\,ms), for automation; the head is not bent. A
+\item \ctl{BEND}: bends the tail (smoothed over 5\,ms), for automation; the \textbf{pitch wheel} of the MIDI keyboard
+  adds up to 12 semitones to it, without moving the knob. The head is not bent. A
   bend left non-zero bends the tail of every kick.
 \item \textbf{Automation}: \ctl{DRIVE} and the filters of the three stages, the output
   \ctl{LOW CUT} and \ctl{OUTPUT} follow the automation in the tail (smoothed over 5\,ms). The other
@@ -693,7 +696,7 @@ rate of the host (overshoot of the filters only).
 \item The head of the kick is not bent by \ctl{BEND} and does not follow the automation (it is
   pre-rendered).
 \item Monophonic: one kick at a time.
-\item The MIDI pitch wheel is not connected: use \ctl{BEND} with automation.
+\item The MIDI pitch wheel acts in Live mode only.
 \end{itemize}
 
 % ==============================================================================================

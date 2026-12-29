@@ -76,6 +76,15 @@ def main():
             ok = err < 1e-6
             failures += 0 if ok else 1
             print("mutes %s: largest gap to render %.1e %s" % (text, err, "" if ok else "FAIL"))
+        # pitch wheel (Live, key held): as much as Bend, at a block start (640 ms: 120 blocks of 256)
+        wheel = os.path.join(d, "wheel.wav")
+        for value, st in (("16383", "12"), ("0", "-12"), ("8192", "0")):
+            for path, a in ((out, ["-x", value + "@640"]), (wheel, ["bend=%s@640" % st])):
+                subprocess.run([HOST, PLUGIN, path, "-t", "1500", "mode=1", "sustain=1", "-n", "29@20", *a], check=True, stdout=subprocess.DEVNULL)
+            err = np.max(np.abs(read(out) - read(wheel)))
+            ok = err < 1e-6
+            failures += 0 if ok else 1
+            print("pitch wheel at %s: largest gap to Bend %s st %.1e %s" % (value, st, err, "" if ok else "FAIL"))
         # PLAY: its own tempo, the host stopped, the host playing (from the middle of a beat), a project
         notes = os.path.join(d, "notes.wav")
         for name, args, first, beat in (("own tempo", ["tempo=120"], 0, 500), ("host stopped", ["-T", "150"], 0, 400),

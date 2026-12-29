@@ -107,7 +107,8 @@ des greffons de votre logiciel de musique ; Thumpsten apparaît comme instrument
 prend JACK s'il tourne (ou PipeWire par sa bibliothèque JACK), sinon ALSA.
 
 \paragraph{Programme autonome.} Il ouvre la même fenêtre que le greffon. Le son sort par la carte
-par défaut (WASAPI sous Windows) ; les claviers MIDI branchés jouent les notes. Sans clavier MIDI,
+par défaut (WASAPI sous Windows) ; les claviers MIDI branchés avant de le lancer jouent les notes
+(avec JACK, reliez-les à son entrée \texttt{events-in}). Sans clavier MIDI,
 le bouton \ctl{PLAY} ou le clavier à l'écran (\ctl{KEYS}) suffisent.
 
 % ==============================================================================================
@@ -181,7 +182,8 @@ boutons sans effet avec les autres réglages sont grisés.
 \item \ctl{TEMPO} et \ctl{PLAY}, dans le programme autonome seulement : \ctl{PLAY} joue \ctl{NOTE} en boucle, un kick par
   temps, jusqu'au clic suivant ; \ctl{TEMPO} va de 40 à 400 BPM (glisser, molette, ou clic droit pour le taper). Si JACK
   donne un tempo, c'est lui qui est utilisé et affiché, grisé. Dans un logiciel de musique, jouez des notes MIDI ou le
-  clavier à l'écran (\ctl{KEYS}).
+  clavier à l'écran (\ctl{KEYS}). Sans JACK, les boutons d'un clavier MIDI doté d'un port \emph{Mackie} agissent aussi :
+  lecture et stop sur \ctl{PLAY}, banque précédente ou suivante (ou retour et avance rapides) sur le préréglage.
 \end{itemize}
 
 \subsection{Les courbes libres}\label{sec:courbes}
@@ -534,8 +536,8 @@ deux modes donnent les mêmes échantillons. En Live :
 \item \ctl{LEGATO} : une note jouée pendant qu'une autre est tenue ne relance pas de kick ; la
   queue glisse vers sa hauteur en \ctl{PORTAMENTO} (0 : saut). Relâcher la dernière note revient à
   la précédente encore tenue.
-\item \ctl{BEND} : courbe la queue (lissé en 5\,ms), pour l'automation ; la tête n'est pas
-  courbée. Un bend laissé non nul courbe la queue de chaque kick.
+\item \ctl{BEND} : courbe la queue (lissé en 5\,ms), pour l'automation ; la \textbf{molette de hauteur} du clavier
+  MIDI y ajoute jusqu'à 12 demi-tons, sans bouger le bouton. La tête n'est pas courbée. Un bend laissé non nul courbe la queue de chaque kick.
 \item \textbf{Automation} : \ctl{DRIVE} et les filtres des trois étages, le \ctl{LOW CUT} et
   l'\ctl{OUTPUT} de sortie, \ctl{RATE} et \ctl{DEPTH} de \ctl{MOD} suivent l'automation dans la queue (lissés en 5\,ms). Les autres
   réglages sont pris au début de chaque kick.
@@ -704,7 +706,7 @@ filtres seulement).
 \item La tête du kick n'est pas courbée par \ctl{BEND} et ne suit pas l'automation (elle est
   pré-rendue).
 \item Monophonique : un seul kick à la fois.
-\item La molette de hauteur MIDI n'est pas branchée : utilisez \ctl{BEND} en automation.
+\item La molette de hauteur MIDI n'agit qu'en Live.
 \end{itemize}
 
 % ==============================================================================================

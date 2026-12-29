@@ -462,6 +462,34 @@ int main()
             v.process(ref.data() + s, block);
         }
         check(same(y, ref), "bend and automation == voice");
+        // the pitch wheel, added to Bend; nothing in Rendered mode
+        std::vector<float> rendered[2];
+        for (int w = 0; w < 2; ++w)
+        {
+            KickPlayer pw;
+            pw.setRate(kFs);
+            setAll(pw, p);
+            pw.setParam(kParamMode, kModeRendered);
+            if (w)
+                pw.setWheel(-12.0f);
+            rendered[w] = play(pw, { { 0, KickPlayer::kNoteOn, kNote, 127 } }, total, block, [](long) {});
+        }
+        check(same(rendered[0], rendered[1]), "pitch wheel: nothing in Rendered mode");
+        std::vector<float> wheel[2];
+        for (int w = 0; w < 2; ++w)
+        {
+            KickPlayer pw;
+            pw.setRate(kFs);
+            setAll(pw, p);
+            pw.setParam(kParamBend, 5.0f);
+            wheel[w] = play(pw, { { 0, KickPlayer::kNoteOn, kNote, 127 } }, total, block, [&](long s) {
+                if (s == 128 * 100)
+                    w ? pw.setWheel(-12.0f) : pw.setParam(kParamBend, -7.0f);
+                if (s == 128 * 200)
+                    w ? pw.setWheel(0.0f) : pw.setParam(kParamBend, 5.0f);
+            });
+        }
+        check(same(wheel[0], wheel[1]) && !same(wheel[0], y), "pitch wheel == Bend moved as much, and back");
     }
 
     // 7. all sound off, all notes off

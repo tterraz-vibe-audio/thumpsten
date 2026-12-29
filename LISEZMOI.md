@@ -165,7 +165,8 @@ dur à 0 dBFS après la décimation (dépassement des filtres seulement).
   - **Bend** (paramètre, demi-tons ±24, `setBend`) : multiplie la fréquence par 2^(bend/12), lissé
     (constante de temps 5 ms, mis à jour tous les 8 échantillons internes) ; la tête pré-rendue n'est
     pas courbée (décision du 2026-12-02 : gardé ainsi ; un Bend non nul courbe la queue de chaque
-    kick, à remettre à 0 par l'utilisateur). Molette MIDI non branchée (décision).
+    kick, à remettre à 0 par l'utilisateur). Molette MIDI : ±12 demi-tons ajoutés à
+    Bend (`KickPlayer::setWheel`, 2026-12-29, à la demande de l'utilisateur ; ignorée auparavant), Live seulement ; CC 121 la remet à 0.
   - **Automation dans la queue** (`setLiveParams`) : Drive, Low cut, Peak freq/gain/Q, High cut des
     trois étages, Out low cut, Output ; valeurs lissées (5 ms ; fréquences en octaves, gains en dB),
     coefficients refaits tous les 8 échantillons internes pendant le mouvement (tous les 32, un bruit
@@ -208,7 +209,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   pendant moins de 1 ms (Hardcore, presque toute relance pendant un kick). Prix mesuré : la plus
   grande marche du kick qui s'éteint vaut jusqu'à 2,2 fois celles du kick à 48 kHz, 4,3 fois à
   96 kHz, 9,5 fois à 192 kHz (fondu plus court), juste avant l'attaque du nouveau kick ; à écouter.
-  Vélocité : gain v/127. CC 123 relâche, CC 120 éteint (même fondu). Molette ignorée (décision).
+  Vélocité : gain v/127. CC 123 relâche, CC 120 éteint (même fondu). Molette : voir Bend.
 - Préréglages d'usine (programmes de l'hôte) : le son seulement ; Mode, Sustain, Legato,
   Portamento, Bend gardés.
 - Paramètres à plage de rapport ≥ 20 (fréquences, Q, temps longs) en logarithmique ; formes et
@@ -227,8 +228,17 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   Après l'ajout ou le retrait d'une bibliothèque, effacer `build-linux/Distrho*_JACK.cpp.*` :
   `make` ne recompile pas ces objets de lui-même.
 - Vérifié : sous Wine, l'exe s'ouvre, sans erreur de son (JACK absent, WASAPI pris) ; sous Linux sans
-  serveur JACK, le programme s'ouvre par ALSA ; jeu réel non essayé (pas de son écouté, pas de
-  clavier MIDI).
+  serveur JACK, le programme s'ouvre par ALSA.
+- **Entrées MIDI sans JACK** (corrigé le 2026-12-29 ; défaut des versions publiées jusqu'à la 1.3.0) : DPF ne les ouvre que si
+  l'interface appelle `requestMIDI()`, fait au lancement (constructeur). Toutes celles présentes alors sont ouvertes ; clavier
+  branché après : relancer. Essai : notes par « Midi Through » (`aplaymidi`), sous Linux et par l'exe sous Wine ; Oxygen 61
+  abonné. Ses ports de commande (boutons de transport, éditeur) envoient aussi des notes, qui jouaient des
+  kicks : les ports HUI et Editor sont sautés, les notes d'un port Mackie reçoivent le statut 0xF5
+  (`patches/dpf-standalone-midi-ports.patch`) et deviennent des boutons (`plugin/Transport.hpp`, idée de l'utilisateur) : lecture 94 et
+  stop 93 pour PLAY, 46 / 47 (ou 91 / 92) pour le préréglage précédent / suivant ; enregistrement 95 sans effet. Relevé sur l'Oxygen 61. Sous
+  Windows, les ports secondaires s'appellent souvent « MIDIIN2 (…) » : non reconnus, à voir sur une vraie machine.
+  Une note jouée avant le lancement attend dans le clavier et arrive à l'ouverture du port : les notes des 0,3 premières
+  secondes sont ignorées, dans le programme autonome seulement (`fNotesIgnored`).
 
 ## Version mobile
 - Page web (moteur en WebAssembly, interface tactile), faite le 2026-12-04 (session 93) : **abandonnée** le

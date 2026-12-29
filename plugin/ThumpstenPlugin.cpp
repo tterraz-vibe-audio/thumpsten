@@ -229,6 +229,7 @@ protected:
         std::lock_guard<std::mutex> lock(fWorkerMutex);   // the worker is not inside the player
         fPlayer.setRate(getSampleRate());
         fLoop.reset();
+        fPlayer.setWheel(0.0f);
         fLevel = 0.0f;
         // standalone program: a note played before it started waits in the keyboard, sent as soon as its port is opened
         fNotesIgnored = std::strstr(getPluginFormatName(), "Standalone") != nullptr ? std::lround(0.3 * getSampleRate()) : 0;
@@ -279,6 +280,14 @@ protected:
                 continue;
             }
             const uint8_t status = m.data[0] & 0xF0;
+            if (status == 0xE0 && m.size > 2)   // 14 bits, 8192 at rest
+            {
+                const int w = (m.data[1] & 0x7F) + 128 * (m.data[2] & 0x7F) - 8192;
+                fPlayer.setWheel(kWheelRange * static_cast<float>(w) / (w > 0 ? 8191.0f : 8192.0f));
+                continue;
+            }
+            if (status == 0xB0 && m.size > 1 && m.data[1] == 121)   // reset of the controllers
+                fPlayer.setWheel(0.0f);
             KickPlayer::Event& e = fEvents[n];
             e.frame = std::min(m.frame, frames);
             e.note = m.size > 1 ? m.data[1] & 0x7F : 0;
@@ -307,6 +316,7 @@ protected:
 
 private:
     static const uint32_t kMaxEvents = 1024;
+    static constexpr float kWheelRange = 12.0f;   // pitch wheel: semitones at its ends
     static const uint32_t kMaxLoopEvents = 64;   // room kept for PLAY
 
     // the notes of PLAY added to the n events of the block; returns their number

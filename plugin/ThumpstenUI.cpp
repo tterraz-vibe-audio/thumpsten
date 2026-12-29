@@ -339,8 +339,8 @@ static const KnobDef kKnobs[] = {
       "Live mode with LEGATO: time of the move of the tail to a new note (linear in semitones; 0: a "
       "jump)." },
     { kParamBend, 1456.0f, 214.0f, 20.0f, "BEND",
-      "Live mode: bends the tail, in semitones (smoothed in 5 ms), for automation. The pre-rendered head "
-      "is not bent; a bend left on bends every new tail." },
+      "Live mode: bends the tail, in semitones (smoothed in 5 ms), for automation; the pitch wheel of a MIDI keyboard "
+      "adds up to 12 semitones. The pre-rendered head is not bent; a bend left on bends every new tail." },
     { kParamModRate, 1084.0f, kRowPb, 20.0f, "RATE",
       "Speed of the modulation. It starts with the tail, from the middle, at every note, and goes on while a note is held "
       "(SUSTAIN)." },

@@ -207,6 +207,9 @@ public:
 
     float param(const int i) const { return fP[i]; }
 
+    // audio thread: pitch wheel, semitones, added to Bend from the next block on (Live mode, like it)
+    void setWheel(const float semitones) { fWheel = semitones; }
+
     // audio thread (or the host's, never at the same time as process)
     void setEnvelopes(const KickEnvelopes& e)
     {
@@ -488,13 +491,15 @@ private:
             delete c;
     }
 
-    // Bend and automation, once per block, to the live tails
+    double bend() const { return fP[kParamBend] + fWheel; }
+
+    // Bend, wheel and automation, once per block, to the live tails
     void followSettings()
     {
         for (Voice& v : fVoice)
             if (v.on && v.live && v.liveMode)
             {
-                v.v.setBend(fP[kParamBend]);
+                v.v.setBend(bend());
                 v.v.setLiveParams(fP);
             }
     }
@@ -643,7 +648,7 @@ private:
         if (!v.liveMode)
             v.v.release();
         else
-            v.v.setBend(fP[kParamBend]);
+            v.v.setBend(bend());
     }
 
     // the buffer is played: the live tail takes over (Live mode) or the kick ends
@@ -662,7 +667,7 @@ private:
             v.v.release();
         if (v.pendingHz > 0.0)
             v.v.setNote(v.pendingHz);
-        v.v.setBend(fP[kParamBend]);
+        v.v.setBend(bend());
         v.v.setLiveParams(fP);
     }
 
@@ -741,6 +746,7 @@ private:
 
     // audio side
     float fP[kParamCount];
+    float fWheel = 0.0f;   // pitch wheel, semitones
     double fRate = 48000.0;
     int fFadeLen = 144;
     Voice fVoice[kVoices];

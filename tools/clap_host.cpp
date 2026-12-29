@@ -5,7 +5,7 @@
  *
  *   clap_host PLUGIN.clap out.wav [-r RATE] [-b BLOCK] [-t MS]
  *             [-n NOTE@MS[:VEL]] [-o NOTE@MS] [symbol=value[@MS] ...] [-w MS] [-p PUNCH.wav] [-m MUTES]
- *             [-l LOOP] [-T BPM[@BEAT]]
+ *             [-l LOOP] [-T BPM[@BEAT]] [-x WHEEL@MS]
  *   -n note-on (velocity 0-127, default 127), -o note-off, symbol=value@MS a parameter change
  *   (default at 0), -t length (default 1500 ms), -w sleep MS (real time) after the first block,
  *   so the plugin's thread renders the kicks (default 0: the first notes are played live), -p the
@@ -73,6 +73,7 @@ static bool writeWav(const char* const path, const std::vector<float>& x, const 
 struct EventList
 {
     std::vector<clap_event_note> notes;
+    std::vector<clap_event_midi> midi;
     std::vector<clap_event_param_value> params;
     std::vector<const clap_event_header*> order;
 
@@ -145,7 +146,7 @@ int main(int argc, char** argv)
     {
         const std::string a = argv[i];
         if ((a == "-r" || a == "-b" || a == "-t" || a == "-n" || a == "-o" || a == "-w" || a == "-p" || a == "-m"
-             || a == "-l" || a == "-T") && i + 1 < argc)
+             || a == "-l" || a == "-T" || a == "-x") && i + 1 < argc)
         {
             const char* const v = argv[++i];
             const char* const at = std::strchr(v, '@');
@@ -155,6 +156,8 @@ int main(int argc, char** argv)
             else if (a == "-w") waitMs = std::atof(v);
             else if (a == "-m") listen = v;
             else if (a == "-l") loop = v;
+            else if (a == "-x")   // pitch wheel, 0 to 16383 (8192: at rest)
+                evs.push_back({ at ? std::atof(at + 1) : 0.0, 3, std::atoi(v), 0.0 });
             else if (a == "-T")
             {
                 bpm = std::atof(v);
@@ -265,6 +268,7 @@ int main(int argc, char** argv)
         EventList list;
         list.notes.reserve(evs.size());
         list.params.reserve(evs.size());
+        list.midi.reserve(evs.size());
         for (; next < evs.size() && std::lround(evs[next].ms * 1e-3 * rate) < s + n; ++next)
         {
             const Ev& e = evs[next];
@@ -278,6 +282,16 @@ int main(int argc, char** argv)
                 p.value = e.value;
                 list.params.push_back(p);
                 list.order.push_back(&list.params.back().header);
+            }
+            else if (e.kind == 3)
+            {
+                clap_event_midi m {};
+                m.header = { sizeof(m), t, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0 };
+                m.data[0] = 0xE0;
+                m.data[1] = static_cast<uint8_t>(e.key & 0x7F);
+                m.data[2] = static_cast<uint8_t>(e.key >> 7);
+                list.midi.push_back(m);
+                list.order.push_back(&list.midi.back().header);
             }
             else
             {
