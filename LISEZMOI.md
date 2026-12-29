@@ -213,7 +213,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 - Préréglages d'usine (programmes de l'hôte) : le son seulement ; Mode, Sustain, Legato,
   Portamento, Bend gardés.
 - Paramètres à plage de rapport ≥ 20 (fréquences, Q, temps longs) en logarithmique ; formes et
-  Mode en listes ; Clipper, Sustain, Legato en booléens.
+  Mode, Clipper en listes ; Sustain, Legato en booléens.
 
 ## Programme autonome
 - `bin/windows/thumpsten.exe` (cible `jack` de DPF, dans `plugin/Makefile`) : un seul fichier,
@@ -248,15 +248,16 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 - 1510 × 840 logiques (1240 avant le PUNCH), redimensionnable (proportions gardées). Sections
   numérotées : en haut les sources, 1 BODY (WAVE, hauteur et enveloppe du corps), 2 PUNCH (sélecteurs OSC | WAV et
   S1 | S2 | S3 | OUT | CLIP, puis SINE | TRI | SAW | SQR en OSC, LEVEL, START, END, TIME, DECAY, TONE ; grisé quand LEVEL est au minimum), 3 CLICK,
-  4 SUB, puis MOD et PLAY (MODE RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE
+  4 SUB, puis MOD (MOVES, DEPTH, RATE) et PLAY (MODE RENDERED | LIVE, SUSTAIN, LEGATO, GLIDE, GLIDE
   TIME, PORTAMENTO, BEND : la façon de jouer, hors préréglages) ; au milieu la chaîne 5 STAGE 1 →
   6 SWEEP → 7 STAGE 2 → 8 STAGE 3 (forme en
-  sélecteur OFF | SOFT | HARD | FOLD | ASYM, six boutons) → 9 OUTPUT (CLIPPER, niveau de sortie) ; en bas le kick à NOTE (forme d'onde
+  sélecteur OFF | SOFT | HARD | FOLD | ASYM, DRIVE, PRE | POST et réponse de l'EQ, un clic l'ouvre) → 9 OUTPUT (CLIP SOFT | HARD,
+  niveau de sortie) ; en bas, onglets CURVES | EQ STAGE 1 | 2 | 3 : la réponse d'un EQ, ou le kick à NOTE et ses courbes (forme d'onde
   min/max remplie, hauteur de l'oscillateur en échelle log, fin de Hold en pointillé, début de la
-  queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, TEMPO, PLAY
-  (la note en boucle, un kick par temps : § « Pour reprendre »), EXPORT WAV (boîte
+  queue en direct en tirets en mode Live), le spectre des 200 premières ms de la queue, NOTE, EXPORT WAV (boîte
   d'enregistrement de DPF ; flottant 32 bits, stéréo si le kick l'est, fréquence de l'hôte, latence retirée ; nom
-  proposé « Thumpsten <préréglage> <note>.wav »).
+  proposé « Thumpsten <préréglage> <note>.wav »), et, dans le programme autonome seulement, TEMPO et PLAY (la note en
+  boucle, un kick par temps).
 - Le kick affiché est calculé par l'interface avec le moteur (`renderKick`, mêmes échantillons),
   au plus toutes les 60 ms pendant qu'un réglage bouge. Boutons sans effet grisés (étage OFF,
   fréquence et Q de cloche sans gain, balayage à 0, Glide et Release hors Live + Sustain, etc.).
@@ -265,13 +266,13 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
   Glide et Glide time).
 - **Enveloppes** dessinées sur le kick (courbe dorée ; 0 en bas, 1 en haut, comme une automation ;
   la longueur du kick en travers ; au-dessus de la courbe, ce qu'elle retire, assombri). Sélecteur
-  OUT | S1 | S2 | S3 dans la colonne de gauche (« env ») : l'enveloppe éditée ; un point sur celles
-  qui font quelque chose ; les autres tracées fines ; celle d'un étage OFF en gris. Gestes :
+  OUT | BODY | 1 à 6 | MOD dans la colonne de gauche : la courbe éditée ; un point sur celles
+  qui font quelque chose ; les autres tracées fines (courbes libres : § « Pour reprendre »). Gestes :
   glisser un point (Maj = fin ; les bouts ne bougent qu'en hauteur), glisser le losange d'un segment
   = tension (vers le haut : il se bombe vers le haut ; losange caché sur un segment plat ou de moins
   de 18 logiques), double-clic = point ajouté, double-clic ou clic droit sur un point = retiré,
   double-clic sur un bout = enveloppe plate, double-clic sur un losange = tension 0 ; date et gain
-  (dB, ou wet en % pour un étage) du point survolé. Une enveloppe changée compte dans le « * » du
+  du point survolé. Une enveloppe changée compte dans le « * » du
   préréglage.
 - En-tête : préréglages (usine puis utilisateur, sauvegarde, suppression, *), A | B et copie (état
   `ab` : `slot=<0|1>;env=<enveloppes>;other=<symbole>:<valeur>,...`, les réglages du son
@@ -540,7 +541,8 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   souffle) ; hybride d'après `drums/crash02.ogg` de LMMS (tête de 0,3 s en WAV du punch, queue de souffle ajustée sur
   son spectre et son niveau). Scripts et écoute des quatre sons gardés : `build/ecoute_909/` (non suivi ;
   `presets.py`, `save.cpp` réécrit les préréglages).
-- **PLAY en boucle, TEMPO** (2026-12-04, demande de l'utilisateur, **publié dans la 1.2.0**) :
+- **PLAY en boucle, TEMPO** (2026-12-04, demande de l'utilisateur, **publié dans la 1.2.0** ; boutons retirés du greffon à
+  la 1.4.0, le moteur de la boucle reste) :
   PLAY joue NOTE en boucle, un kick par noire, jusqu'au clic suivant (même fenêtre fermée) ; tempo réglable
   (40-400 BPM, 150 par défaut) ou celui de l'hôte s'il en donne un (affiché dans TEMPO, alors grisé ; pas de bouton HOST, décision). Hôte en lecture :
   kicks sur ses temps ; sinon premier kick immédiat. Touche tenue 3/4 de temps (Sustain entendu tenu puis relâché).
