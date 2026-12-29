@@ -327,12 +327,12 @@ décision de l'utilisateur** ; Raw est le plus fort, -4,0 LUFS sur 300 ms à F1,
 (F1 + 17 cents). Test « enveloppe tenue en Sustain » : Raw exclu (sa queue tenue varie d'elle-même d'environ 0,6 dB).
 **Raw plus agressif** (2026-12-29, choisi à l'écoute par l'utilisateur parmi `build/raw_agressif/`, non suivi : le 9a) : DRIVE 3 (Fold) sur la
 courbe 1, 5 dB pendant le punch, 11 dB dans la queue, passage de 25 à 45 ms ; attaque inchangée, queue environ 1 dB plus forte. Puis, à sa demande, HOLD 180 → 250 ms et LENGTH 498 → 700 ms (points de la courbe recalés). Le fader DRIVE 3
-ne bouge donc plus : BOTTOM (punch) et TOP (basse) de la courbe. À la prochaine release : capture `steel_raw_live.png` à refaire.
+ne bouge donc plus : BOTTOM (punch) et TOP (basse) de la courbe.
 **Clap** (2026-12-09) : préréglage de l'utilisateur, en fin de liste, avec son **enveloppe de volume** : les
 préréglages d'usine portent désormais des enveloppes (`ThumpstenPreset::envelopes`, texte de
 `KickEnvelopes::toString`, `nullptr` : à plat ; `thumpstenPresetEnvelopes`) reprises par `loadProgram`,
 l'interface (`applyPreset`, `programLoaded`) et `render` sans `-e` ; test 28 de `test_engine.cpp`.
-**Zap reverse, Raw reverse** (2026-12-29, demande de l'utilisateur, **après la 1.4.0, non publiés**) : en fin de liste,
+**Zap reverse, Raw reverse** (2026-12-29, demande de l'utilisateur, publiés en 1.5.0) : en fin de liste,
 deux kicks de référence reproduits d'après des mesures (`build/kicks_ref/LISEZMOI.md`, non suivi), retenus par l'utilisateur
 à l'écoute, arrondis à quatre chiffres (0,007 dB d'écart ; à trois, 0,6 dB sur Zap reverse). À jouer vers F1 ; le tok de Raw
 reverse (PUNCH, 266 Hz en F1) suit la note (`punch_track`). HOLD de Raw reverse finit au sommet de la basse (340 ms : le Sustain la tient là, -3 dB stables) ; la chute
@@ -343,8 +343,8 @@ retirés (moins de 10° à l'écran), aucun point de BODY entre 460 ms et la fin
 **Euphoric reverse** (même jour, même demande) : Euphoric à l'identique jusqu'à 105 ms, creux à 140 ms, basse triangle et scie au sommet
 de 240 à 340 ms (HOLD), 2 dB sous le kick ; posé d'après des mesures, à écouter.
 **Euphoric modifié** (même jour, même demande ; le reverse aussi, même début) : DRIVE 2 de 9 à 16 dB, punch en bruit blanc (-4 dB, 150 ms, vers OUT) ;
-niveau et grave inchangés, aigus de l'attaque +2 dB, de la queue +13 dB. Projets et préréglages enregistrés : inchangés. À la prochaine release :
-refaire aussi les figures (`doc/figures.py`, qui emploie Euphoric) et la capture `forge_euphoric.png`. À la prochaine release : PDF des manuels à recompiler.
+niveau et grave inchangés, aigus de l'attaque +2 dB, de la queue +13 dB. Projets et préréglages enregistrés : inchangés. Les figures
+des manuels (`doc/figures.py`) et la capture `forge_euphoric.png` emploient Euphoric : à refaire s'il change.
 `test_user_presets` lancé à la main écrit dans le vrai dossier des préréglages : toujours avec un `HOME` temporaire, comme `build.sh`.
 **Punch NOISE** (2026-12-09, demande de l'utilisateur) : 5e forme du punch (`punch_wave` 4, `kPunchNoise` ;
 plage du paramètre 0-3 → 0-4 : une automation enregistrée de `punch_wave` change de sens dans l'hôte) ; bruit
@@ -364,20 +364,19 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
 (README, installateur, page de l'organisation).
 
 ## Pour reprendre
-- **Punch qui suit la note** (2026-12-29, demande de l'utilisateur ; **après la 1.4.0, non publié**) : paramètre `punch_track` (0 par défaut), en fin
-  de liste (**le rang de `tempo` et des sorties recule encore de 1** : à signaler dans les notes de la release) ; bouton NOTE à droite des formes
+- **Punch qui suit la note** (2026-12-29, demande de l'utilisateur ; publié en 1.5.0) : paramètre `punch_track` (0 par défaut), en fin
+  de liste (**le rang de `tempo` et des sorties recule encore de 1** depuis la 1.4.0) ; bouton NOTE à droite des formes
   d'onde du punch. START et END sont alors ceux entendus en F1 (`kPunchTrackNote`), multipliés par note / F1 ; ni TUNE, ni glide, ni legato, ni bend ;
   sans effet sur NOISE et WAV (hauteur du sample : écartée). Coupé : kicks identiques au bit (84 rendus, 14 préréglages, 3 notes, 2 fréquences).
   Allumé dans Raw reverse, inchangé en F1. RANDOM le tire.
 - **Repère du sustain** (même jour, même demande) : la ligne pointillée de la fin de HOLD, sur le graphique CURVES, prend la couleur
   des courbes et se nomme « sustain » en Live avec SUSTAIN ; sinon elle reste sans nom (« hold » retiré à sa demande). « tail » a le même trait et le même nom sur fond (`marker`). Vu dans les deux thèmes (Xephyr) ; bouton NOTE essayé à la souris.
   Après un nouveau paramètre : recompiler `build/clap_host` avant `check_plugin.py` (`build.sh` le fait).
-- **RANDOM avec les réglages de la 1.4.0** (2026-12-29, demande de l'utilisateur ; **après la 1.4.0, non publié**) :
+- **RANDOM avec les réglages de la 1.4.0** (2026-12-29, demande de l'utilisateur ; publié en 1.5.0) :
   tire aussi les cloches 2 à 4, PRE | POST et DEPTH de MOD ; OUTPUT reste toujours à sa valeur par défaut (celle du
   double-clic, −1 dB : `thumpstenStartValue`). Clipper, façon de jouer, courbes et réglages attachés à MOD gardés : une
   courbe attachée à OUTPUT le déplace donc encore. 400 tirages rendus en F1, avant puis après : RMS médian −15,6 puis
-  −7,2 dB (surtout OUTPUT, qui descendait à −24 dB, et les cloches), aucun kick sous −30 dB de crête. Greffons de `bin/`
-  recompilés (numéro 1.4.0 inchangé), manuels recompilés, installateur non refait. À la prochaine release : nouveau numéro.
+  −7,2 dB (surtout OUTPUT, qui descendait à −24 dB, et les cloches), aucun kick sous −30 dB de crête.
 - **Release `v1.4.0` publiée** (2026-12-29, demande de l'utilisateur ; étiquette annotée sur `b475365`, poussée ; même
   procédure ; fichiers `build/release/1.4.0/`, notes `notes-1.4.0.md`, non suivis ; release `v1.3.0` retirée, étiquette
   gardée ; seule release : `v1.4.0`). Contenu : tout ce qui est daté du 2026-12-29 dans ce fichier. Étapes de `build.sh`
