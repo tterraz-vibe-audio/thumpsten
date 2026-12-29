@@ -345,6 +345,13 @@ de 240 à 340 ms (HOLD), 2 dB sous le kick ; posé d'après des mesures, à éco
 **Euphoric modifié** (même jour, même demande ; le reverse aussi, même début) : DRIVE 2 de 9 à 16 dB, punch en bruit blanc (-4 dB, 150 ms, vers OUT) ;
 niveau et grave inchangés, aigus de l'attaque +2 dB, de la queue +13 dB. Projets et préréglages enregistrés : inchangés. Les figures
 des manuels (`doc/figures.py`) et la capture `forge_euphoric.png` emploient Euphoric : à refaire s'il change.
+**Écrire un préréglage à courbes** (appris le 2026-12-29) :
+- HOLD finit au sommet de ce que le Sustain doit tenir (pour une basse inversée : la basse) : le temps des courbes s'y fige. L'échec du test
+  « envelope held with the sustain » signale ce défaut : corriger le préréglage, pas le test. DECAY part alors plus tôt : compenser dans BODY.
+- Les points sont des fractions de LENGTH : recaler ceux qui tombent à un instant précis quand LENGTH change (Raw : 25 et 45 ms).
+- Un réglage attaché à une courbe ne répond plus à son bouton : ne pas attacher ce que l'utilisateur voudra doser (faders de SUB).
+- Peu de points : l'utilisateur fait retirer ceux qui sont presque alignés.
+- Mettre à jour le nombre de préréglages à enveloppes (test 28), et les valeurs d'Euphoric recopiées dans `tools/check_plugin.py`.
 `test_user_presets` lancé à la main écrit dans le vrai dossier des préréglages : toujours avec un `HOME` temporaire, comme `build.sh`.
 **Punch NOISE** (2026-12-09, demande de l'utilisateur) : 5e forme du punch (`punch_wave` 4, `kPunchNoise` ;
 plage du paramètre 0-3 → 0-4 : une automation enregistrée de `punch_wave` change de sens dans l'hôte) ; bruit
@@ -352,7 +359,7 @@ blanc à son propre générateur (le clic inchangé), passe-bas de Butterworth d
 clic), gain sqrt(fi / 2 bande) : même niveau efficace à 44,1, 48, 96 kHz (test 29) ; START, END, TIME grisés.
 Kicks d'avant identiques au bit (77 rendus contre le moteur de `HEAD`). Écoute : `build/ecoute_punch_bruit/`.
 Euphoric, Hardcore, Tok, Clean sub (et Deep, Crunch : § « Pour reprendre ») : posés d'après des recettes, **pas réglés à
-l'oreille** (Euphoric : Curve 85 %, demande de l'utilisateur du 2026-12-02 ; PUNCH coupé partout) ; le Glide d'Euphoric (-1) et de l'ancien Raw (-3) ne joue plus qu'en Sustain (leur rendu a
+l'oreille** (Euphoric : Curve 85 %, demande de l'utilisateur du 2026-12-02 ; PUNCH coupé partout, sauf dans Euphoric depuis la 1.5.0) ; le Glide d'Euphoric (-1) et de l'ancien Raw (-3) ne joue plus qu'en Sustain (leur rendu a
 changé à l'étape 2a, les autres sont identiques au bit) (l'ancien Raw, Fold + balayage, était très chaotique : refait). À reprendre à l'étape 2, avec l'outil
 d'analyse sur des kicks de référence fournis par l'utilisateur.
 
@@ -370,7 +377,8 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   deux jeux d'options, contrôle CLAP, validateur 47/47 Linux et Windows, installateur et désinstallation sous Wine (préfixe neuf). Pas ouvert dans
   un vrai hôte. Captures faites sous Linux avec Xephyr (`../outils_essais/LISEZMOI.md`), sans passer par l'écran de l'utilisateur : cible `jack`,
   mêmes options qu'en 1.4.0 avec LIVE 1 aussi pour `forge_euphoric.png` et DRIVE 2 de 9 à 18. Suffixe de compilation neuf à chaque fois :
-  `dpf/build-demo-*` garde les objets Windows des anciennes captures.
+  `dpf/build-demo-*` garde les objets Windows des anciennes captures. Scripts hors dépôt : `../outils_essais/tests_thumpsten.sh` (tous les tests en
+  parallèle et la compilation Linux) et `capture_xephyr.sh`. Prochaine version : 1.5.1 pour un défaut, 1.6.0 pour un ajout ; idées dans `../../EN_ATTENTE.md`.
 - **Punch qui suit la note** (2026-12-29, demande de l'utilisateur ; publié en 1.5.0) : paramètre `punch_track` (0 par défaut), en fin
   de liste (**le rang de `tempo` et des sorties recule encore de 1** depuis la 1.4.0) ; bouton NOTE à droite des formes
   d'onde du punch. START et END sont alors ceux entendus en F1 (`kPunchTrackNote`), multipliés par note / F1 ; ni TUNE, ni glide, ni legato, ni bend ;
