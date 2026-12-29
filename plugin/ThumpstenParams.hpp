@@ -539,12 +539,12 @@ static const ThumpstenPreset kThumpstenPresets[] = {
       "0.318500012:0:0 0.441399992:1:0 1:1:0|curve2=drive1:0:3.69000006,drive2:0:0.388999999@0:1:0 "
       "0.300500005:1:0 0.441399992:0:0 1:0:0|curve3=tune:-12:12@0:0.5:0 0.0819699988:0.5:0 "
       "0.123000003:0.480100006:0 0.204899997:0.300000012:0 0.409799993:0.5:0 1:0.5:0" },
-    // Raw reverse: the punch (266 Hz, whatever the note) through a folder, cut at 130 ms, is the kick; the body,
-    // silent until then, is the bass, clean below Sub split.  Hold ends at the top of the bass (Sustain holds it there);
-    // the body curve makes up for Decay
+    // Raw reverse: the punch (266 Hz, whatever the note) through a folder, cut at 130 ms, is the kick, with the body falling
+    // under it for its lows; the body then rises: the bass, clean below Sub split.  Hold ends at the top of the bass
+    // (Sustain holds it there); the body curve makes up for Decay.  The faders of SUB are on no curve
     { "Raw reverse", {
         { kParamClickLevel, 5.024f }, { kParamClickDecay, 3.365f }, { kParamClickTone, 5249 },
-        { kParamPitchStart, 100 }, { kParamPitchTime, 1 }, { kParamAttack, 0 }, { kParamHold, 340 }, { kParamDecay, 1500 },
+        { kParamPitchStart, 200 }, { kParamPitchTime, 25 }, { kParamAttack, 0 }, { kParamHold, 340 }, { kParamDecay, 1500 },
         { kParamLength, 1120 }, { kParamFade, 60 }, { kParamShape1, kShapeFold }, { kParamDrive1, 24.13f },
         { kParamLowCut1, 16.69f }, { kParamPeakFreq1, 509.5f }, { kParamPeakGain1, -0.9574f },
         { kParamHighCut1, 4861 }, { kParamSweepGain, 3.373f }, { kParamSweepStart, 2395 },
@@ -554,17 +554,18 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPeakFreq3, 6074 }, { kParamPeakGain3, -9.944f }, { kParamHighCut3, 11630 },
         { kParamOutLowCut, 20 }, { kParamOutput, -4 }, { kParamPunchLevel, 2.718f },
         { kParamPunchStart, 1481 }, { kParamPunchEnd, 266 }, { kParamPunchTime, 3.046f },
-        { kParamPunchDecay, 500 }, { kParamSubSplit, 300 },
+        { kParamPunchDecay, 500 }, { kParamSubDry, 5.2f }, { kParamSubWet, -2.095f }, { kParamSubSplit, 300 },
+        { thumpstenBellParam(2, 0), 266 }, { thumpstenBellParam(2, 0) + 1, 4 },
         { -1, 0 } },
-      "body=0:0:0 0.123199999:0:0 0.196400002:0.923099995:0 0.303600013:1:0 0.321399987:0.998000026:0 "
-      "0.35710001:0.794200003:0 0.39289999:0.36590001:0 0.410699993:0.245000005:0 1:0:0|"
-      "curve1=drive1:0:24.1299992@0:0.854399979:0 0.00357099995:0.0790000036:0 0.0116100004:0.704900026:0 "
-      "0.0160700008:0.209600002:0 0.0232100002:0.86619997:0 0.0285700001:0.283800006:0 "
-      "0.0535699986:0.961099982:0 0.114299998:0.279700011:0 0.125:0:0 1:0:0|curve2=wave:0:1.47000003@0:1:0 "
-      "0.363599986:0.958299994:0 0.410699993:0:0 1:0:0|curve3=drive2:8.03499985:18.0400009,"
-      "punch_level:-60:2.71799994,sweep_gain:0:3.37299991,sub_dry:5.19999981:-60,"
-      "sub_wet:-2.09500003:-21.4400005@0:1:0 0.114299998:1:0 0.1241:0:0 1:0:0|"
-      "curve4=tune:-1:1@0:0.872200012:0 0.116099998:0.872200012:0 0.118699998:0.5:0 1:0.5:0" },
+      "body=0:0.699999988:0 0.123199999:0:0 0.196400002:0.923099995:0 0.303600013:1:0 "
+      "0.321399987:0.998000026:0 0.35710001:0.794200003:0 0.39289999:0.36590001:0 "
+      "0.410699993:0.245000005:0 1:0:0|curve1=drive1:0:24.1299992@0:0.854399979:0 "
+      "0.00357099995:0.0790000036:0 0.0116100004:0.704900026:0 0.0160700008:0.209600002:0 "
+      "0.0232100002:0.86619997:0 0.0285700001:0.283800006:0 0.0535699986:0.961099982:0 "
+      "0.114299998:0.279700011:0 0.125:0:0 1:0:0|curve2=wave:0:1.47000003@0:1:0 0.363599986:0.958299994:0 "
+      "0.410699993:0:0 1:0:0|curve3=drive2:8.03499985:18.0400009,punch_level:-60:2.71799994,"
+      "sweep_gain:0:3.37299991@0:1:0 0.114299998:1:0 0.1241:0:0 1:0:0|curve4=tune:-1:1@0:0.872200012:0 "
+      "0.116099998:0.872200012:0 0.118699998:0.5:0 1:0.5:0" },
     // Euphoric until 105 ms, then a reverse bass as in the two above: the body dips, comes back as a triangle and saw
     // with less drive; Hold ends at the top of the bass, Decay does the fall
     { "Euphoric reverse", {

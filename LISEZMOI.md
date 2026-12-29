@@ -334,7 +334,9 @@ deux kicks de référence reproduits d'après des mesures (`build/kicks_ref/LISE
 à l'écoute, arrondis à quatre chiffres (0,007 dB d'écart ; à trois, 0,6 dB sur Zap reverse). À jouer vers F1 ; le tok de Raw
 reverse (PUNCH, 266 Hz) ne suit pas la note. HOLD de Raw reverse finit au sommet de la basse (340 ms : le Sustain la tient là, -3 dB stables) ; la chute
 de DECAY (1500 ms) est compensée dans la courbe BODY. Retouches de l'utilisateur : OUTPUT -4 dB, points presque alignés des courbes
-retirés (moins de 10° à l'écran), aucun point de BODY entre 460 ms et la fin (sans la remontée de la basse vers 600 ms de la référence).
+retirés (moins de 10° à l'écran), aucun point de BODY entre 460 ms et la fin (sans la remontée de la basse vers 600 ms de la référence). DRY et WET de SUB détachés de la courbe 3
+(leurs faders ne bougeaient plus) ; du grave dans le tok : BODY de 0,7 à 0 sous le punch (200 Hz vers la note en 25 ms), cloche 2 de l'étage 3
+à 266 Hz, +4 dB (30-150 Hz : -44 à -11 dB ; basse inchangée).
 **Euphoric reverse** (même jour, même demande) : Euphoric à l'identique jusqu'à 105 ms, creux à 140 ms, basse triangle et scie au sommet
 de 240 à 340 ms (HOLD), 2 dB sous le kick ; posé d'après des mesures, à écouter.
 **Euphoric modifié** (même jour, même demande ; le reverse aussi, même début) : DRIVE 2 de 9 à 16 dB, punch en bruit blanc (-4 dB, 150 ms, vers OUT) ;
