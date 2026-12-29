@@ -13,7 +13,7 @@ programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme
 « Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 faite**
 (2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers
 (§ « Étape 3 ») ; **release GitHub `v1.0.0` publiée** (2026-12-02, dépôt passé public ; demande de
-l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04) et **`v1.2.0`** (2026-12-08) et **`v1.3.0`** (2026-12-09, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
+l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04) et **`v1.2.0`** (2026-12-08) et **`v1.3.0`** (2026-12-09) et **`v1.4.0`** (2026-12-29, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
 un vrai hôte. **Tout changement livré demande un nouveau numéro** (`getVersion`, installateur,
 manuels, README).
 
@@ -346,7 +346,18 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
 (README, installateur, page de l'organisation).
 
 ## Pour reprendre
-- **Égaliseur des étages** (2026-12-29, demande de l'utilisateur ; **non publié**, prochain numéro à donner) : trois
+- **Release `v1.4.0` publiée** (2026-12-29, demande de l'utilisateur ; étiquette annotée sur `b475365`, poussée ; même
+  procédure ; fichiers `build/release/1.4.0/`, notes `notes-1.4.0.md`, non suivis ; release `v1.3.0` retirée, étiquette
+  gardée ; seule release : `v1.4.0`). Contenu : tout ce qui est daté du 2026-12-29 dans ce fichier. Étapes de `build.sh`
+  lancées à part, en parallèle (sans avertissement ; tests 1210 + 239 en deux jeux d'options, contrôle CLAP), manuels
+  avant `makensis`, validateur 47/47 Linux et Windows. Captures : `forge_euphoric.png` (`UI_DEMO=-1`, thème 0,
+  préréglage 1, ENVSEL 1, ENVELOPE `curve1=drive2:6:18,eq2_gain2:0:9@0:0.2:0 0.15:1:-0.4 0.6:0.35:0.3 1:0.1:0`),
+  `steel_raw_live.png` (-1, 1, 2, LIVE 1, SUB -6, EQ 1). Pièges : `make` seul ne refait pas les `.ttl` du LV2, donc leur
+  numéro (`bash dpf/utils/generate-ttl.sh bin/linux`) ; `validate_vst3.sh` échoue sur le SDK de noise_padifier (cache
+  CMake à l'ancien chemin) : lancer ses validateurs déjà compilés (`build-linux/bin/Release/validator`,
+  `build-win/bin/validator.exe`) ; `uninstall.exe` lancé sous Wine depuis le dépôt reste sur place, depuis un autre
+  dossier tout part (1.3.0 et 1.4.0).
+- **Égaliseur des étages** (2026-12-29, demande de l'utilisateur ; publié en 1.4.0) : trois
   cloches de plus par étage (2 à 4 ; la 1 est PEAK), après la distorsion comme les autres filtres ; ses choix : trois
   cloches et pas de plateaux, courbe à la place du kick dans le panneau du bas, position après la distorsion seulement.
   Paramètres `eq<étage>_freq|gain|q<cloche>` (20 Hz-20 kHz, ±24 dB, Q 0,3-10), 27 en fin de liste
@@ -361,43 +372,42 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   Interface : petite courbe dans chaque étage (un clic ouvre la vue), onglets CURVES (KICK jusqu'au 2026-12-29) | EQ STAGE 1 | 2 | 3
   au-dessus du graphique, dans les deux vues (un sélecteur à la place de celui des enveloppes : jugé peu intuitif) ; points L, 1 à 4, H ; courbe par `KickVoice::stageResponse` (les filtres du moteur). Capture :
   `-DTHUMPSTEN_UI_DEMO_EQ=<0..2>` (pose trois cloches). Tests 973 (section 30 : niveau mesuré = courbe à 0,05 dB) + 237,
-  contrôle CLAP, captures des deux thèmes vues. Manuels et README à jour (PDF recompilés, captures anciennes).
-  Restent : **gestes à la souris jamais essayés**, écoute, validateur VST3, `bin/windows/` et installateur (à la
-  release), captures.
-- **Boutons PEAK, LOW CUT et HIGH CUT retirés des étages** (2026-12-29, demandes de l'utilisateur ; non publié) : la vue
+  contrôle CLAP, captures des deux thèmes vues. Manuels et README à jour (PDF recompilés).
+  Restent : gestes à la souris à essayer par l'utilisateur, écoute.
+- **Boutons PEAK, LOW CUT et HIGH CUT retirés des étages** (2026-12-29, demandes de l'utilisateur ; publié en 1.4.0) : la vue
   EQ les règle (cloche 1, points L et H ; paramètres `peak_freq1`, `low_cut1`… inchangés : préréglages, automation,
   MOD). Un étage n'a plus que sa forme, DRIVE et la réponse de son EQ (`drawEqButton`, `drawResponse` commune avec la vue
   EQ) ; un clic l'ouvre : le bouton EQ du titre a disparu.
   Deuxième ligne resserrée (`kChainH` 196 au lieu de 272 ; sortie sur une rangée, sweep sur deux : une seule était « trop
   compressée »), la hauteur gagnée va au graphique du bas (`kWave` 222 au lieu de 146). Essayée puis retirée à sa demande (« inutile ») : une petite vue de la
   fréquence du sweep ; ne plus la proposer.
-- **PLAY et TEMPO dans le programme autonome seulement** (2026-12-29, décision de l'utilisateur ; non publié) : retirés de
+- **PLAY et TEMPO dans le programme autonome seulement** (2026-12-29, décision de l'utilisateur ; publié en 1.4.0) : retirés de
   l'interface du greffon (`fStandalone`) ; EXPORT WAV passe juste sous NOTE. Le paramètre `tempo` reste dans la liste de
   l'hôte (rangs des paramètres) mais n'y sert plus. Capture de la vue du greffon : `-DTHUMPSTEN_UI_DEMO_PLUGIN`. Un arrêt de
   PLAY à la perte du focus avait été écrit et essayé dans Ardour (il marchait), puis abandonné pour ce retrait.
-- **Spectre derrière l'EQ** (2026-12-29, demande de l'utilisateur ; non publié) : queue du kick à la sortie de l'étage affiché, EQ
+- **Spectre derrière l'EQ** (2026-12-29, demande de l'utilisateur ; publié en 1.4.0) : queue du kick à la sortie de l'étage affiché, EQ
   compris, sans la suite (`computeStageSpectrum` : étages suivants OFF, sweep muet pour l'étage 1, sub, sortie et clipper neutres).
-- **MOD attaché à des réglages** (2026-12-29, idée de l'utilisateur ; non publié) : comme une courbe libre
+- **MOD attaché à des réglages** (2026-12-29, idée de l'utilisateur ; publié en 1.4.0) : comme une courbe libre
   (`CurveLink::curve == kEnvMod`, même panneau, BOTTOM et TOP), mais en sinus à RATE depuis la queue, autour du milieu,
   y compris pendant SUSTAIN (`oscillate`, `setupOscillator`). `mod_amount` (DEPTH, 0 à 100 %, en fin de liste : `tempo` recule de 31
   depuis la 1.3.0). Texte de l'état : `mod=<réglages>`. L'ancien MOD (`mod_target`, `mod_depth`, sans bouton) est encore joué
   pour les projets de la 1.3.0, au bit près ; préréglages et jeux A / B convertis à la lecture (`convertOldModulation`), un
   projet au clic sur le bouton de MOD (pas d'office : l'interface peut recevoir les paramètres avant les courbes).
-- **Courbe BODY** (même jour, demande de l'utilisateur ; non publié) : volume du corps avant les étages, à côté de OUT
+- **Courbe BODY** (même jour, demande de l'utilisateur ; publié en 1.4.0) : volume du corps avant les étages, à côté de OUT
   (`kEnvBody`, texte `body=`) ; multiplie l'amplitude du corps, donc aussi le DRY du SUB, ni le punch ni le clic.
   Derrière elle : l'enveloppe ATTACK/HOLD/DECAY en tirets (non modifiable là) et le volume obtenu en aplat (`drawBodyAmplitude`).
   Comparaison avec les kicks d'avant : **sans `-ffast-math`** (0 différence sur 132 rendus) ; avec, l'arrondi dépend de l'inlining
   du programme de mesure (3e-8 au plus) : ne pas courir après.
-- **EQ des étages PRE | POST** (2026-12-29, demande de l'utilisateur ; non publié) : paramètres `eq1_pre` à `eq3_pre`
+- **EQ des étages PRE | POST** (2026-12-29, demande de l'utilisateur ; publié en 1.4.0) : paramètres `eq1_pre` à `eq3_pre`
   (0 POST, par défaut ; 1 PRE), en fin de liste (le rang de `tempo` recule donc de 30 depuis la 1.3.0) ; tout l'EQ,
   coupures et cloches. `Stage::processPre`, à part : kicks d'avant identiques au bit. Pris au départ du kick (pas suivi
   dans la queue). Sélecteur sous DRIVE ; RANDOM laisse POST.
-- **Clipper toujours actif** (2026-12-29, demande de l'utilisateur ; non publié) : SOFT | HARD, plus de OFF. Une ancienne
+- **Clipper toujours actif** (2026-12-29, demande de l'utilisateur ; publié en 1.4.0) : SOFT | HARD, plus de OFF. Une ancienne
   valeur 0 (projet, préréglage, A / B) est lue HARD (`thumpstenAccept`) : mêmes échantillons si le kick restait sous
   0 dBFS. Aucun préréglage d'usine ni de l'utilisateur ne l'employait. Le moteur garde 0 pour les mesures (tests,
   `render clipper=0`, `doc/figures.py`). Une automation VST3 de `clipper` écrite avant change de sens (plage 1 à 2 au
   lieu de 0 à 2) : à signaler dans la release, avec le rang de `tempo`.
-- **Courbes libres** (2026-12-29, demandes de l'utilisateur ; **non publié**, avec l'égaliseur) : six courbes dessinées
+- **Courbes libres** (2026-12-29, demandes de l'utilisateur ; publié en 1.4.0, avec l'égaliseur) : six courbes dessinées
   sur le kick, à la place des trois enveloppes de dry/wet ; OUT reste à part. Chacune déplace **autant de réglages
   que l'on veut** (`thumpstenTarget(slot)`, 64) : ceux des étages (dry/wet, DRIVE, LOW CUT, PEAK et cloches 2 à 4, HIGH
   CUT) et 16 du reste du kick (WAVE, TUNE, niveau et TONE du punch, GAIN, END et Q du sweep, dry, wet et coupure du sub,
@@ -424,7 +434,7 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   déplacé, +42 à +59 % pour six, qu'ils partagent une courbe ou non. Restent : gestes à la souris, écoute.
 - **Release `v1.3.0` publiée** (2026-12-09, demande de l'utilisateur ; étiquette annotée `v1.3.0`, poussée ; même
   procédure ; fichiers `build/release/1.3.0/`, notes `notes-1.3.0.md`, non suivis ; release `v1.2.0` retirée, étiquette
-  gardée ; seule release : `v1.3.0`). Contenu : préréglages d'usine Kick (à la place de Default, ouverture du greffon),
+  gardée ; retirée à la 1.4.0). Contenu : préréglages d'usine Kick (à la place de Default, ouverture du greffon),
   Snare, Hihat, Clap (avec enveloppe), Raw refait, punch NOISE (§ « Préréglages »). `./build.sh` complet (sans
   avertissement ; tests 938 + 237 en deux jeux d'options, contrôle CLAP), validateur 47/47 Linux et Windows (SDK copié
   dans le brouillon), captures refaites (`build-demo-v13a`, `-v13b`, mêmes options qu'en 1.2.0), manuels recompilés
