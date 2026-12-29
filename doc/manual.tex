@@ -394,6 +394,7 @@ Each stage saturates, then filters. The selector chooses the shape:
 \toprule
 Knob & Range & Default & Role \\ \midrule
 \ctl{DRIVE} & 0 -- 48\dB & 5 / 6 / 0\dB & gain before the saturation \\
+\ctl{PRE | POST} & & POST & equalizer before \ctl{DRIVE} or after the saturation \\
 \ctl{EQ}, point \ctl{L} & 10\,Hz -- 1\,kHz & off & high-pass 12\dB/octave; minimum: off \\
 \ctl{EQ}, point \ctl{H} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & low-pass 12\dB/octave; maximum: off \\
 \ctl{EQ}, bell 1 & 40\,Hz -- 10\,kHz & 120\,Hz / 1.5 / 3\,kHz & $\pm 24$\dB{} (default: off), Q 0.3 -- 10 \\
@@ -401,9 +402,12 @@ Knob & Range & Default & Role \\ \midrule
 \end{tabularx}
 
 \medskip
-\textbf{Equalizer.} Beside \ctl{DRIVE}, the \ctl{EQ} plot shows the response of its filters, after the saturation; a click opens
+\textbf{Equalizer.} Beside \ctl{DRIVE}, the \ctl{EQ} plot shows the response of its filters; a click opens
 it large, in the place of the kick: the low cut (\ctl{L}), four bells and the high cut (\ctl{H}). \ctl{MOD} moves
-bell 1; the host calls it \emph{Peak}. Drag
+bell 1; the host calls it \emph{Peak}. Under \ctl{DRIVE}, \ctl{PRE | POST} places the whole equalizer of the stage:
+\ctl{POST} (default), after the saturation, it shapes the result and what the next stage will saturate; \ctl{PRE},
+before \ctl{DRIVE}, it shapes what the stage itself saturates: a bump there distorts more, and a high cut no longer
+removes the harmonics made by the stage. The change is heard from the next kick on. Drag
 a point for its frequency and gain (Shift: fine); wheel on a point: Q; right-click: off; double-click: default;
 double-click elsewhere: a bell that is still off comes there. The tabs above the plot
 go from the kick (\ctl{KICK}) to the equalizer of a stage (\ctl{EQ STAGE 1} to \ctl{3}) and back. A dot on the

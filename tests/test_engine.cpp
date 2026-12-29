@@ -2089,6 +2089,72 @@ int main()
         renderKick(q, midiToHz(29.0), fs, c, false);
         check(a == c, "bells at 0 dB: nothing changes (bit)");
 
+        // PRE: the equalizer of stage 2 before its drive == the same after a linear stage 1; not the same as POST
+        {
+            linear(p, 0);
+            p[kParamOutput] = -6.0f;
+            p[kParamShape2] = kShapeSoft;
+            p[kParamDrive2] = 18.0f;
+            const auto equalizer = [](float* const v, const int first, const int s) {   // cuts only: stage 1 stays linear
+                v[first + 2] = 60.0f; v[first + 3] = 400.0f; v[first + 4] = -8.0f; v[first + 5] = 2.0f; v[first + 6] = 6000.0f;
+                v[thumpstenBellParam(s, 1)] = 900.0f; v[thumpstenBellParam(s, 1) + 1] = -10.0f;
+            };
+            for (const float shape : { static_cast<float>(kShapeSoft), static_cast<float>(kShapeFold), static_cast<float>(kShapeAsym) })
+            {
+                p[kParamShape2] = shape;
+                std::vector<float> before, chain, after;
+                std::memcpy(q, p, sizeof(q));
+                q[kParamPitchStart] = 1500.0f; q[kParamPitchTime] = 60.0f; q[kParamAttack] = 5.0f;
+                float w[kParamCount];
+                std::memcpy(w, q, sizeof(w));
+                equalizer(q, kParamShape2, 1);
+                renderKick(q, 60.0, fs, after, true);
+                q[kParamEqPre2] = 1.0f;
+                renderKick(q, 60.0, fs, before, true);
+                equalizer(w, kParamShape1, 0);
+                renderKick(w, 60.0, fs, chain, true);
+                double gap = 0.0, far = 0.0;
+                for (size_t i = 0; i < before.size(); ++i)
+                {
+                    gap = std::max(gap, std::fabs(static_cast<double>(before[i]) - chain[i]));
+                    far = std::max(far, std::fabs(static_cast<double>(before[i]) - after[i]));
+                }
+                check(gap < 1e-3 && far > 0.05, fmt("EQ before the drive == after a linear stage: gap %g, against POST %g", gap, far));
+            }
+            // a stage off: nothing; no filter: PRE == POST; rendered == head and tail, with curves
+            thumpstenApplyPreset(2, p);
+            std::memcpy(q, p, sizeof(q));
+            for (int s = 0; s < kStageCount; ++s)
+            {
+                static const int shapes[3] = { kParamShape1, kParamShape2, kParamShape3 };
+                p[shapes[s]] = q[shapes[s]] = kShapeOff;
+                q[kParamEqPre1 + s] = 1.0f;
+            }
+            renderKick(p, midiToHz(29.0), fs, a, false);
+            renderKick(q, midiToHz(29.0), fs, c, false);
+            check(a == c, "EQ before the drive, stages off: nothing changes (bit)");
+            thumpstenApplyPreset(2, p);
+            p[kParamEqPre1] = p[kParamEqPre2] = p[kParamEqPre3] = 1.0f;
+            KickEnvelopes k;
+            k.attach(thumpstenTargetSlot(kParamHighCut1), 1, 800.0f, 20000.0f);
+            k.attach(thumpstenTargetSlot(thumpstenBellParam(1, 0) + 1), 1, 0.0f, 18.0f);
+            k.attach(thumpstenTargetSlot(kParamDrive3), 1, 30.0f, 3.0f);
+            k.e[1].g[1] = 0.1f;
+            renderKick(p, midiToHz(29.0), fs, a, false, 0, &k);
+            bool good = true;
+            for (const float y : a)
+                good = good && std::isfinite(y) && std::fabs(y) <= 1.0f;
+            RenderedKick rk;
+            renderKickAndTail(p, midiToHz(29.0), fs, rk, 0, &k);
+            std::vector<float> joined(rk.samples.begin(), rk.samples.begin() + rk.tailStart);
+            joined.resize(rk.samples.size());
+            KickVoice tail = rk.tail;
+            tail.release();
+            tail.process(joined.data() + rk.tailStart, static_cast<long>(joined.size()) - rk.tailStart);
+            check(good && a == joined, "EQ before the drive, with curves: head + tail == rendered (bit)");
+            thumpstenApplyPreset(2, p);
+        }
+
         double worst = 0.0;
         for (int s = 0; s < kStageCount; ++s)
         {

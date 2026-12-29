@@ -176,7 +176,8 @@ static const int kLinkRows = kStageTargets;              // settings attached li
 
 static const float kRow1a = 158.0f, kRow1b = 262.0f;     // knob centres, top sections
 static const float kSubFaderY = 153.0f, kSubFaderR = 41.0f;   // faders of SUB: centre and half length
-static const float kRow2 = 454.0f;                       // second row: DRIVE, OUTPUT
+static const float kRow2 = 454.0f;                       // second row: OUTPUT
+static const float kRowDrive = 438.0f;
 static const float kRowSa = 398.0f, kRowSb = 478.0f;     // SWEEP
 static const float kRowPa = 180.0f, kRowPb = 266.0f;     // PUNCH, CLICK, MOD: under the selectors of PUNCH
 
@@ -185,6 +186,10 @@ static Rect shapeRect(const int s) { return { kSecStage[s].x + 14, 374, kSecStag
 
 // the response of the equalizer of a stage, right of its DRIVE; a click opens it in the place of the kick
 static Rect eqRect(const int s) { return { kSecStage[s].x + 102, 404, kSecStage[s].w - 116, 124 }; }
+
+// the equalizer of a stage before or after its drive, under it
+static Rect eqPreRect(const int s) { return { kSecStage[s].x + 12, 510, 80, 17 }; }
+static const char* const kEqPreLabels[2] = { "PRE", "POST" };   // 1, 0
 
 static const Rect kPunchSource = { 444, 98, 94, 22 };   // OSC | WAV
 static const Rect kPunchWave  = { 444, 126, 232, 20 };  // SINE | TRI | SAW | SQR | NOISE, oscillator only
@@ -249,7 +254,7 @@ struct KnobDef {
 static const char* const kHelpDrive =
     "Gain into the shaper of the stage: more drive, more distortion and more harmonics.";
 
-#define STAGE_KNOB(n, x) { kParamDrive##n, (x) + 52.0f, kRow2, 24.0f, "DRIVE", kHelpDrive }
+#define STAGE_KNOB(n, x) { kParamDrive##n, (x) + 52.0f, kRowDrive, 24.0f, "DRIVE", kHelpDrive }
 
 static const KnobDef kKnobs[] = {
     // 1 BODY
@@ -384,7 +389,7 @@ enum {
     kZoneClickStereo,
     kZonePunchFile, kZoneAllOn, kZoneTempo, kZoneListen,   // kZoneListen: one per element (KickElement)
     kZoneListenLast = kZoneListen + thumpsten::kElementCount - 1,
-    kZoneEq1, kZoneEq2, kZoneEq3, kZoneEqPlot, kZoneView, kZoneTarget,
+    kZoneEq1, kZoneEq2, kZoneEq3, kZoneEqPlot, kZoneView, kZoneTarget, kZoneEqPre1, kZoneEqPre2, kZoneEqPre3,
     kNumZones
 };
 
@@ -408,9 +413,14 @@ static const char* const kHelpBypass =
     "by the display and EXPORT WAV, in no preset nor project.";
 
 static const char* const kHelpEq =
-    "Response of the filters of the stage, after its shaper: low cut, four bells, high cut. A click opens it below, in "
+    "Response of the filters of the stage: low cut, four bells, high cut. A click opens it below, in "
     "the place of the kick, to move them; another click: the kick again. Cutting the lows before the next stage makes "
     "its grain less muddy; cutting the highs tames the fizz.";
+
+static const char* const kHelpEqPre =
+    "Where the equalizer of the stage acts, cuts and bells together. PRE: before DRIVE, it shapes what the stage distorts "
+    "(a boost there: more distortion of these frequencies). POST: after the shaper, it shapes the result, and what the "
+    "next stage distorts. From the next kick on.";
 
 static const Zone kZones[kNumZones] = {
     { shapeRect(0), "SHAPE 1", kHelpShape },
@@ -504,10 +514,10 @@ static const Zone kZones[kNumZones] = {
     { eqRect(1), "STAGE 2: EQUALIZER", kHelpEq },
     { eqRect(2), "STAGE 3: EQUALIZER", kHelpEq },
     { kWave, "EQUALIZER",
-      "Response of the filters of the stage, after its shaper. Drag a point: frequency and gain (Shift: fine); "
+      "Response of the filters of the stage, before its DRIVE (PRE) or after its shaper (POST). Drag a point: frequency and gain (Shift: fine); "
       "wheel on it: Q of the bell (Shift: fine); right-click: off; double-click: default. Double-click elsewhere: a bell "
-      "that is off comes there. L, H: the cuts, dragged sideways. MOD moves bell 1. The next stage distorts "
-      "more what is boosted here." },
+      "that is off comes there. L, H: the cuts, dragged sideways. MOD moves bell 1. The distortion that "
+      "follows acts more on what is boosted here." },
     { kViewTabs, "VIEW",
       "What is shown below. KICK: the kick and its envelopes. EQ STAGE 1, 2, 3: the equalizer of a stage (a dot: one "
       "of its filters is on), also opened by a click on the small one in its frame." },
@@ -516,6 +526,9 @@ static const Zone kZones[kNumZones] = {
       "the body, punch, sweep, sub, modulation and output. Each "
       "goes from its own value at the bottom of the curve to its own value at the top, set here (bottom above top: "
       "inverted). The curve then replaces their knobs; a click on such a knob shows the curve." },
+    { eqPreRect(0), "EQ 1: PRE, POST", kHelpEqPre },
+    { eqPreRect(1), "EQ 2: PRE, POST", kHelpEqPre },
+    { eqPreRect(2), "EQ 3: PRE, POST", kHelpEqPre },
 };
 
 static const int kHoverZoneBase = 100;
@@ -901,6 +914,12 @@ protected:
             if (shapeRect(st).contains(x, y))
             {
                 setOnce(kShapeParam[st], segmentAt(shapeRect(st), x, kShapeCount));
+                return true;
+            }
+        for (int st = 0; st < 3; ++st)
+            if (eqPreRect(st).contains(x, y))
+            {
+                setOnce(kParamEqPre1 + st, segmentAt(eqPreRect(st), x, 2) < 0.5f ? 1.0f : 0.0f);
                 return true;
             }
         for (int st = 0; st < 3; ++st)
@@ -2708,8 +2727,8 @@ private:
             const ThumpstenParamInfo& q = kThumpstenParams[i];
             if (!thumpstenIsPresetParam(i) || i == kParamClipper)
                 values[i] = fValues[i];
-            else if (i >= kParamBells && i <= kParamBellsLast)
-                values[i] = q.def;   // the bells added to PEAK: off
+            else if (i >= kParamBells && i <= kParamEqPre3)
+                values[i] = q.def;   // the bells added to PEAK: off, the EQs after the shapers
             else if (q.integer)
             {
                 // no sample loaded: the punch is not the sample
@@ -3171,7 +3190,7 @@ private:
         static const int stages[3] = { thumpsten::kElementStage1, thumpsten::kElementStage2, thumpsten::kElementStage3 };
         for (int s = 0; s < 3; ++s)
             if ((p >= kShapeParam[s] && p < kShapeParam[s] + kStageParamCount)
-                || (p >= thumpstenBellParam(s, 0) && p < thumpstenBellParam(s, kExtraBells)))
+                || (p >= thumpstenBellParam(s, 0) && p < thumpstenBellParam(s, kExtraBells)) || p == kParamEqPre1 + s)
                 return stages[s];
         return -1;
     }
@@ -3778,6 +3797,7 @@ private:
             segmented(shapeRect(s), kShapeLabels, kShapeCount,
                       static_cast<int>(std::lround(fValues[kShapeParam[s]])), 9);
             drawKnobs(first[s], first[s]);
+            segmented(eqPreRect(s), kEqPreLabels, 2, fValues[kParamEqPre1 + s] > 0.5f ? 0 : 1, 8.5f);
         }
         sectionTitle(kSecSweep, "6", "SWEEP", "resonant peak", thumpsten::kElementSweep);
         drawKnobs(kParamSweepGain, kParamSweepQ);
@@ -4030,6 +4050,7 @@ private:
         static const char* const stages[3] = { "STAGE 1", "STAGE 2", "STAGE 3" };
         label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "EQ", 1);
         label(kBottom.x + 6, kBottom.y + 34, 9, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, stages[fEqStage], 0.3f);
+        label(kBottom.x + 6, kBottom.y + 50, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, fValues[kParamEqPre1 + fEqStage] > 0.5f ? "PRE" : "POST", 0.3f);
         drawEq();
     }
 

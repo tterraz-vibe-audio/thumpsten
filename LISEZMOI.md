@@ -361,6 +361,15 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   Deuxième ligne resserrée (`kChainH` 196 au lieu de 272 ; sortie sur une rangée, sweep sur deux : une seule était « trop
   compressée »), la hauteur gagnée va au graphique du bas (`kWave` 222 au lieu de 146). Essayée puis retirée à sa demande (« inutile ») : une petite vue de la
   fréquence du sweep ; ne plus la proposer.
+- **EQ des étages PRE | POST** (2026-12-29, demande de l'utilisateur ; non publié) : paramètres `eq1_pre` à `eq3_pre`
+  (0 POST, par défaut ; 1 PRE), en fin de liste (le rang de `tempo` recule donc de 30 depuis la 1.3.0) ; tout l'EQ,
+  coupures et cloches. `Stage::processPre`, à part : kicks d'avant identiques au bit. Pris au départ du kick (pas suivi
+  dans la queue). Sélecteur sous DRIVE ; RANDOM laisse POST.
+- **Clipper toujours actif** (2026-12-29, demande de l'utilisateur ; non publié) : SOFT | HARD, plus de OFF. Une ancienne
+  valeur 0 (projet, préréglage, A / B) est lue HARD (`thumpstenAccept`) : mêmes échantillons si le kick restait sous
+  0 dBFS. Aucun préréglage d'usine ni de l'utilisateur ne l'employait. Le moteur garde 0 pour les mesures (tests,
+  `render clipper=0`, `doc/figures.py`). Une automation VST3 de `clipper` écrite avant change de sens (plage 1 à 2 au
+  lieu de 0 à 2) : à signaler dans la release, avec le rang de `tempo`.
 - **Courbes libres** (2026-12-29, demandes de l'utilisateur ; **non publié**, avec l'égaliseur) : six courbes dessinées
   sur le kick, à la place des trois enveloppes de dry/wet ; OUT reste à part. Chacune déplace **autant de réglages
   que l'on veut** (`thumpstenTarget(slot)`, 64) : ceux des étages (dry/wet, DRIVE, LOW CUT, PEAK et cloches 2 à 4, HIGH

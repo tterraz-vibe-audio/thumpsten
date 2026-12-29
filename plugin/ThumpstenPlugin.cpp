@@ -105,6 +105,11 @@ protected:
         case kParamClickRoute:
             enumeration(p, kRouteNames, kRouteCount);
             break;
+        case kParamEqPre1:
+        case kParamEqPre2:
+        case kParamEqPre3:
+            enumeration(p, kEqPreNames, 2);
+            break;
         case kParamModTarget:
             enumeration(p, kModTargetNames, 3);
             break;

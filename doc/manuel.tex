@@ -401,6 +401,7 @@ Chaque étage sature puis filtre. Le sélecteur choisit la forme :
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{DRIVE} & 0 -- 48\dB & 5 / 6 / 0\dB & gain avant la saturation \\
+\ctl{PRE | POST} & & POST & égaliseur avant \ctl{DRIVE} ou après la saturation \\
 \ctl{EQ}, point \ctl{L} & 10\,Hz -- 1\,kHz & off & passe-haut 12\dB/octave ; minimum : coupé \\
 \ctl{EQ}, point \ctl{H} & 500\,Hz -- 20\,kHz & 9\,kHz / off / off & passe-bas 12\dB/octave ; maximum : coupé \\
 \ctl{EQ}, cloche 1 & 40\,Hz -- 10\,kHz & 120\,Hz / 1,5 / 3\,kHz & $\pm 24$\dB{} (défaut : coupée), Q 0,3 -- 10 \\
@@ -408,9 +409,12 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \end{tabularx}
 
 \medskip
-\textbf{Égaliseur.} À côté de \ctl{DRIVE}, le graphique \ctl{EQ} montre la réponse de ses filtres, après la saturation ; un clic
+\textbf{Égaliseur.} À côté de \ctl{DRIVE}, le graphique \ctl{EQ} montre la réponse de ses filtres ; un clic
 l'ouvre en grand, à la place du kick : le coupe-bas (\ctl{L}), quatre cloches et le coupe-haut (\ctl{H}). \ctl{MOD}
-fait bouger la cloche 1 ; l'hôte la nomme \emph{Peak}.
+fait bouger la cloche 1 ; l'hôte la nomme \emph{Peak}. Sous \ctl{DRIVE}, \ctl{PRE | POST} place tout l'égaliseur de
+l'étage : \ctl{POST} (par défaut), après la saturation, il façonne le résultat et ce que l'étage suivant saturera ;
+\ctl{PRE}, avant \ctl{DRIVE}, il façonne ce que l'étage lui-même sature : une bosse y distord davantage, et un
+coupe-haut n'enlève plus les harmoniques créées par l'étage. Le changement s'entend au kick suivant.
 Glissez un point pour régler fréquence et gain (Maj : fin) ; molette sur un point : Q ; clic droit : coupé ;
 double-clic : valeur par défaut ; double-clic ailleurs : une cloche encore coupée vient à cet endroit. Les
 onglets au-dessus du graphique passent du kick (\ctl{KICK}) à l'égaliseur d'un étage (\ctl{EQ STAGE 1} à

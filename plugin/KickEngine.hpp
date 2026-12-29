@@ -48,7 +48,8 @@
  *     Added, as Punch route says, to the input of stage 1 (with the body), 2 (after the sweep) or 3,
  *     after stage 3 with the click, or just before the clipper (times Output; no low cut, no envelope)
  *   stage 1: shaper(Drive * x), then low cut, peak, high cut, and the three other bells of its equalizer
- *     (those whose gain is not 0) (RBJ biquads); Off: bypassed
+ *     (those whose gain is not 0) (RBJ biquads); Off: bypassed.  EQ position Pre: all these filters first,
+ *     then shaper(Drive * x)
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
  *     modulation of the tail (t, from tailStartSamples): the frequency of the peak of one stage times
@@ -549,6 +550,7 @@ public:
         {
             fStage[s].setup(fP + kFirst[s], fFi);
             fStage[s].setupBells(fP + thumpstenBellParam(s, 0), fFi);
+            fStage[s].pre = fP[kParamEqPre1 + s] > 0.5f;
         }
 
         fStartHz = fP[kParamPitchStart];
@@ -717,6 +719,7 @@ private:
         double h[3][2] = {};   // last two inputs of each filter (a filter switched on)
         Biquad bell[kExtraBells];
         bool bells = false;    // one of them is on
+        bool pre = false;      // the filters before the drive and the shaper
 
         // s: shape, drive, low cut, peak freq, peak gain, peak Q, high cut
         void setup(const float* const s, const double fi)
@@ -769,6 +772,25 @@ private:
                 if (b.active)
                     x = b.process(x);
             return x;
+        }
+
+        // the filters, then the drive and the shaper (apart, as processWithBells)
+        THUMPSTEN_NOINLINE double processPre(double x)
+        {
+            if (shape == kShapeOff)
+                return x;
+            Biquad* const b[3] = { &low, &peak, &high };
+            for (int j = 0; j < 3; ++j)
+            {
+                h[j][1] = h[j][0];
+                h[j][0] = x;
+                if (b[j]->active)
+                    x = b[j]->process(x);
+            }
+            for (Biquad& f : bell)
+                if (f.active)
+                    x = f.process(x);
+            return shapeSample(shape, gain * x);
         }
 
         // power gain of the filters at a frequency
@@ -1303,7 +1325,7 @@ private:
     // stage s, mixed with its input by its wet envelope (x: position in the envelopes)
     double stage(const int s, const double in, const double x)
     {
-        const double y = fStage[s].bells ? fStage[s].processWithBells(in) : fStage[s].process(in);
+        const double y = fStage[s].pre ? fStage[s].processPre(in) : fStage[s].bells ? fStage[s].processWithBells(in) : fStage[s].process(in);
         EnvelopeRunner& r = fRun[1 + s];
         return r.on ? in + r.gain(x, fTe) * (y - in) : y;
     }

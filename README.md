@@ -22,7 +22,7 @@ and a noise **click**.
   from there on), after the stages (clean) or just before the clipper. Or the start of a **WAV file** instead of the
   oscillator, kept in the project and in your presets.
 - **Three distortion stages**: Soft (tanh), Hard (clip), Fold (wave folder), Asym (even
-  harmonics), each with **Drive** and a **parametric EQ** (low cut, four bells, high cut) drawn and
+  harmonics), each with **Drive** and a **parametric EQ** (low cut, four bells, high cut), before or after the distortion, drawn and
   edited on its response curve: distort, equalise, distort again.
 - **Sweep**: a resonant peak falling from **Start** to **End** between stages 1 and 2, the screech
   of raw kicks.

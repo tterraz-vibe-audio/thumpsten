@@ -108,6 +108,8 @@ enum ThumpstenParam {
     // (frequency, Hz; gain, dB, 0 = off; Q), stage by stage: thumpstenBellParam()
     kParamBells,
     kParamBellsLast = kParamBells + 26,
+    // equalizer of a stage (cuts and bells): 0 after its shaper, 1 before its drive
+    kParamEqPre1, kParamEqPre2, kParamEqPre3,
     kParamCount
 };
 
@@ -177,6 +179,8 @@ static const int kPunchWaveCount = kWaveCount + 1;
 static const char* const kPunchWaveNames[kPunchWaveCount] = { "Sine", "Triangle", "Saw", "Square", "Noise" };
 static const char* const kPunchSourceNames[kPunchSourceCount] = { "Oscillator", "Sample" };
 static const char* const kRouteNames[kRouteCount] = { "Stage 1", "Output", "Stage 2", "Stage 3", "Clipper" };
+
+static const char* const kEqPreNames[2] = { "Post", "Pre" };
 
 static const char* const kModTargetNames[3] = { "Stage 1", "Stage 2", "Stage 3" };
 
@@ -274,6 +278,9 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "click_stereo", "Click stereo", "",     0.0f,     1.0f,     0.0f, true  },
     { "sub_wet",      "Sub wet",      "dB", -60.0f,    12.0f,     0.0f, false },
     BELLS("1"), BELLS("2"), BELLS("3"),
+    { "eq1_pre",      "EQ 1 position", "",    0.0f,     1.0f,     0.0f, true  },
+    { "eq2_pre",      "EQ 2 position", "",    0.0f,     1.0f,     0.0f, true  },
+    { "eq3_pre",      "EQ 3 position", "",    0.0f,     1.0f,     0.0f, true  },
     // not of the kick
     { "level",        "Output level", "dB", -60.0f,     6.0f,   -60.0f, false },
     { "tempo",        "Tempo",        "BPM", 40.0f,   400.0f,   150.0f, false },
@@ -281,13 +288,6 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "looping",      "Looping",      "",     0.0f,     1.0f,     0.0f, true  },
 };
 
-#undef BELLS
-#undef BELL
-
-enum ThumpstenMode { kModeRendered = 0, kModeLive };
-
-// ------------------------------------------------------------------------------------------------
-// Targets of the free curves drawn on the kick (UserEnvelope.hpp): the dry/wet of a stage (no knob of its
 // a value read from a project or a preset, within the range of its parameter.  Until 1.3.0 the clipper had an OFF (0):
 // read as HARD, the same samples as long as the kick stays within 0 dBFS
 static inline float thumpstenAccept(const int i, const float v)
@@ -298,6 +298,13 @@ static inline float thumpstenAccept(const int i, const float v)
     return v < q.min ? q.min : v > q.max ? q.max : v;
 }
 
+#undef BELLS
+#undef BELL
+
+enum ThumpstenMode { kModeRendered = 0, kModeLive };
+
+// ------------------------------------------------------------------------------------------------
+// Targets of the free curves drawn on the kick (UserEnvelope.hpp): the dry/wet of a stage (no knob of its
 // own), a parameter of a stage (its drive and all its equalizer), or one of kOtherTargets: the settings of the rest
 // of the kick that make sense while it plays (not the times, the selectors, nor the click, over in a few ms)
 enum { kTargetNone = -1, kTargetWet = kParamTotal };   // kTargetWet + stage
