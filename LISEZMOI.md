@@ -13,7 +13,7 @@ programme autonome et clavier à l'écran repliable (2026-12-02, § « Programme
 « Interface ») ; **PUNCH** (2026-12-02, § « Moteur », « Interface ») ; **étape 3 faite**
 (2026-12-02) : version 1.0.0, installateur, manuels FR/EN, `README.md`, notice des tiers
 (§ « Étape 3 ») ; **release GitHub `v1.0.0` publiée** (2026-12-02, dépôt passé public ; demande de
-l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04) et **`v1.2.0`** (2026-12-08) et **`v1.3.0`** (2026-12-09) et **`v1.4.0`** (2026-12-29, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
+l'utilisateur avant l'écoute et le vrai hôte), puis **`v1.1.0`** (2026-12-04) et **`v1.2.0`** (2026-12-08) et **`v1.3.0`** (2026-12-09) et **`v1.4.0`** et **`v1.5.0`** (2026-12-29, § « Pour reprendre »). Restent les préréglages à l'oreille et l'essai dans
 un vrai hôte. **Tout changement livré demande un nouveau numéro** (`getVersion`, installateur,
 manuels, README).
 
@@ -364,6 +364,13 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
 (README, installateur, page de l'organisation).
 
 ## Pour reprendre
+- **Release `v1.5.0` publiée** (2026-12-29, demande de l'utilisateur ; étiquette annotée sur `9af9c1c`, poussée ; même procédure ; fichiers
+  `build/release/1.5.0/`, notes `notes-1.5.0.md`, non suivis ; release `v1.4.0` retirée, étiquette gardée ; seule release : `v1.5.0`). Contenu :
+  trois préréglages « reverse », Raw et Euphoric retouchés, bouton NOTE du punch, repères « tail » et « sustain », RANDOM étendu. Tests 1429 + 239 en
+  deux jeux d'options, contrôle CLAP, validateur 47/47 Linux et Windows, installateur et désinstallation sous Wine (préfixe neuf). Pas ouvert dans
+  un vrai hôte. Captures faites sous Linux avec Xephyr (`../outils_essais/LISEZMOI.md`), sans passer par l'écran de l'utilisateur : cible `jack`,
+  mêmes options qu'en 1.4.0 avec LIVE 1 aussi pour `forge_euphoric.png` et DRIVE 2 de 9 à 18. Suffixe de compilation neuf à chaque fois :
+  `dpf/build-demo-*` garde les objets Windows des anciennes captures.
 - **Punch qui suit la note** (2026-12-29, demande de l'utilisateur ; publié en 1.5.0) : paramètre `punch_track` (0 par défaut), en fin
   de liste (**le rang de `tempo` et des sorties recule encore de 1** depuis la 1.4.0) ; bouton NOTE à droite des formes
   d'onde du punch. START et END sont alors ceux entendus en F1 (`kPunchTrackNote`), multipliés par note / F1 ; ni TUNE, ni glide, ni legato, ni bend ;
