@@ -9,3 +9,5 @@ doc/*.aux
 doc/*.log
 doc/*.toc
 doc/*.out
+# kicks de référence de l'utilisateur, jamais publiés
+kicks/
