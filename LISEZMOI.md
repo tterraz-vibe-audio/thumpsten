@@ -336,7 +336,10 @@ reverse (PUNCH, 266 Hz) ne suit pas la note. HOLD de Raw reverse finit au sommet
 de DECAY (1500 ms) est compensée dans la courbe BODY. Retouches de l'utilisateur : OUTPUT -4 dB, points presque alignés des courbes
 retirés (moins de 10° à l'écran), aucun point de BODY entre 460 ms et la fin (sans la remontée de la basse vers 600 ms de la référence).
 **Euphoric reverse** (même jour, même demande) : Euphoric à l'identique jusqu'à 105 ms, creux à 140 ms, basse triangle et scie au sommet
-de 240 à 340 ms (HOLD), 2 dB sous le kick ; posé d'après des mesures, à écouter. À la prochaine release : PDF des manuels à recompiler.
+de 240 à 340 ms (HOLD), 2 dB sous le kick ; posé d'après des mesures, à écouter.
+**Euphoric modifié** (même jour, même demande ; le reverse aussi, même début) : DRIVE 2 de 9 à 16 dB, punch en bruit blanc (-4 dB, 150 ms, vers OUT) ;
+niveau et grave inchangés, aigus de l'attaque +2 dB, de la queue +13 dB. Projets et préréglages enregistrés : inchangés. À la prochaine release :
+refaire aussi les figures (`doc/figures.py`, qui emploie Euphoric) et la capture `forge_euphoric.png`. À la prochaine release : PDF des manuels à recompiler.
 `test_user_presets` lancé à la main écrit dans le vrai dossier des préréglages : toujours avec un `HOME` temporaire, comme `build.sh`.
 **Punch NOISE** (2026-12-09, demande de l'utilisateur) : 5e forme du punch (`punch_wave` 4, `kPunchNoise` ;
 plage du paramètre 0-3 → 0-4 : une automation enregistrée de `punch_wave` change de sens dans l'hôte) ; bruit

@@ -157,15 +157,17 @@ def fig_env():
 
 
 def fig_punch():
-    common = ["clipper=0", "punch_route=1", "punch_level=-6"]
+    # without the white noise of the preset: the punch of the figure is the sine
+    sine = ["punch_wave=0", "punch_decay=40"]
+    common = ["clipper=0", *sine, "punch_route=1", "punch_level=-6"]
     a, _ = render(["-p", "Euphoric", *common])
-    b, _ = render(["-p", "Euphoric", "clipper=0"])
+    b, _ = render(["-p", "Euphoric", "clipper=0", "punch_level=-60"])
     alone = a - b
     n = int(0.06 * FS)
     t = np.arange(n) / FS * 1e3
-    off, _ = render(["-p", "Euphoric"])
-    pre, _ = render(["-p", "Euphoric", "punch_level=-6"])
-    post, _ = render(["-p", "Euphoric", "punch_level=-6", "punch_route=1"])
+    off, _ = render(["-p", "Euphoric", "punch_level=-60"])
+    pre, _ = render(["-p", "Euphoric", *sine, "punch_level=-6", "punch_route=0"])
+    post, _ = render(["-p", "Euphoric", *sine, "punch_level=-6", "punch_route=1"])
     fig, axs = plt.subplots(4, 1, figsize=(6.6, 5.6), sharex=True)
     for ax, x, lab, col in ((axs[0], alone, T("punch_alone"), BLUE), (axs[1], off, T("kick_nopunch"), GREY),
                             (axs[2], pre, T("kick_pre"), ORANGE), (axs[3], post, T("kick_post"), RUST)):

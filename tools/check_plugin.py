@@ -35,8 +35,9 @@ def main():
         base = [f[0] + "=" + f[3] for f in (l.split() for l in listing.split("Shapes:")[0].splitlines()[1:])
                 if f[0] not in ("mode", "sustain", "legato", "portamento", "bend")]   # the way of playing
         euphoric = base + ["shape1=1", "drive1=18", "pitch_time=18", "pitch_curve=85", "hold=160", "decay=300", "peak_freq1=110",
-                    "peak_gain1=4", "shape2=1", "drive2=9", "peak_freq2=1200", "peak_gain2=-6",
-                    "peak_q2=1.2", "high_cut2=12000", "glide=-1"]
+                    "peak_gain1=4", "shape2=1", "drive2=16", "peak_freq2=1200", "peak_gain2=-6",
+                    "peak_q2=1.2", "high_cut2=12000", "glide=-1", "punch_level=-4", "punch_wave=4", "punch_route=1",
+                    "punch_decay=150"]
         for mode in ("0", "1"):
             out = os.path.join(d, "host.wav")
             # first note live (not rendered yet), the second from the cache (100 ms to render)

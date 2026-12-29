@@ -403,14 +403,15 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPunchStart, 900 }, { kParamPunchEnd, 180 }, { kParamPunchTime, 2 }, { kParamPunchDecay, 12 },
         { kParamPunchTone, 6000 },
         { -1, 0 } }, nullptr },
-    // clean pitched tail, marked tok, two soft stages, mids scooped
+    // clean pitched tail, marked tok, two soft stages, mids scooped; white noise (punch) over the attack
     { "Euphoric", {
         { kParamPitchStart, 2500 }, { kParamPitchTime, 18 }, { kParamPitchCurve, 85 }, { kParamGlide, -1 },
         { kParamHold, 160 }, { kParamDecay, 300 }, { kParamLength, 450 },
         { kParamShape1, kShapeSoft }, { kParamDrive1, 18 }, { kParamPeakFreq1, 110 },
         { kParamPeakGain1, 4 }, { kParamPeakQ1, 1 },
-        { kParamShape2, kShapeSoft }, { kParamDrive2, 9 }, { kParamPeakFreq2, 1200 },
+        { kParamShape2, kShapeSoft }, { kParamDrive2, 16 }, { kParamPeakFreq2, 1200 },
         { kParamPeakGain2, -6 }, { kParamPeakQ2, 1.2f }, { kParamHighCut2, 12000 },
+        { kParamPunchLevel, -4 }, { kParamPunchWave, kPunchNoise }, { kParamPunchRoute, kIntoOutput }, { kParamPunchDecay, 150 },
         { -1, 0 } }, nullptr },
     // the user's, by ear (2026-12-09): hard stage, then asym, then fold with a bump at 7 kHz (fizz);
     // a resonant sweep (24 dB, Q 8) near 400 Hz into stage 2; a saw punch into stage 1; the clean
@@ -571,10 +572,11 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamHold, 340 }, { kParamDecay, 400 }, { kParamLength, 600 }, { kParamFade, 30 },
         { kParamShape1, kShapeSoft }, { kParamDrive1, 18 }, { kParamPeakFreq1, 110 },
         { kParamPeakGain1, 4 }, { kParamPeakQ1, 1 },
-        { kParamShape2, kShapeSoft }, { kParamDrive2, 9 }, { kParamPeakFreq2, 1200 },
+        { kParamShape2, kShapeSoft }, { kParamDrive2, 16 }, { kParamPeakFreq2, 1200 },
         { kParamPeakGain2, -6 }, { kParamPeakQ2, 1.2f }, { kParamHighCut2, 12000 },
+        { kParamPunchLevel, -4 }, { kParamPunchWave, kPunchNoise }, { kParamPunchRoute, kIntoOutput }, { kParamPunchDecay, 150 },
         { -1, 0 } },
-      "body=0:1:0 0.174999997:1:0 0.2333:0:0 0.400000006:1:0 1:1:0|curve1=drive1:18:6,drive2:9:3,"
+      "body=0:1:0 0.174999997:1:0 0.2333:0:0 0.400000006:1:0 1:1:0|curve1=drive1:18:6,drive2:16:3,"
       "wave:0:1.5@0:0:0 0.174999997:0:0 0.2333:1:0 1:1:0" },
 };
 
