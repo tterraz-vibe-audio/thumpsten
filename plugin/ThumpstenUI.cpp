@@ -41,7 +41,7 @@
  * Presets: drop-down list in the header (factory presets, then those saved by the user,
  * ThumpstenUserPresets.hpp); they hold the sound, not the way of playing.
  * Themes FORGE (dark, tungsten filament) and STEEL (light), a preference of the user
- * (ThumpstenPrefs.hpp).  RANDOM draws every setting of the sound (Clipper kept, bells 2 to 4 off).
+ * (ThumpstenPrefs.hpp).  RANDOM draws every setting of the sound (Clipper kept, Output at its default).
  */
 
 #include "DistrhoUI.hpp"
@@ -474,8 +474,8 @@ static const Zone kZones[kNumZones] = {
       "FORGE: dark. STEEL: light. Kept for all instances and projects (a setting of this computer, not "
       "of the project)." },
     { kRandom, "RANDOM",
-      "Draws every setting of the sound at random over the travel of its knob (shapes: one of them); "
-      "bells 2 to 4 of the EQs are off, CLIPPER and the way of playing are kept. To come back, copy to the other set (A>B) first." },
+      "Draws every setting of the sound at random over the travel of its knob (shapes: one of them), the EQs of the "
+      "stages included; OUTPUT goes to its default, CLIPPER, the curves and the way of playing are kept. To come back, copy to the other set (A>B) first." },
     { kKeysBtn, "KEYS",
       "Shows or folds an on-screen keyboard (C0 to C5) under the window. A key sends its note as MIDI "
       "while held, louder the lower it is clicked; drag to go from key to key (legato in Live mode). "
@@ -2900,8 +2900,8 @@ private:
             const ThumpstenParamInfo& q = kThumpstenParams[i];
             if (!thumpstenIsPresetParam(i) || i == kParamClipper)
                 values[i] = fValues[i];
-            else if ((i >= kParamBells && i <= kParamModAmount) || i == kParamModTarget || i == kParamModDepth)
-                values[i] = q.def;   // the bells added to PEAK: off, the EQs after the shapers, no former modulation
+            else if (i == kParamOutput || i == kParamModTarget || i == kParamModDepth)
+                values[i] = thumpstenStartValue(i);   // the level is not drawn; no former modulation (it has no knob)
             else if (q.integer)
             {
                 // no sample loaded: the punch is not the sample

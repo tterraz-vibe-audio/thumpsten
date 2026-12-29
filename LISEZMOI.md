@@ -277,7 +277,7 @@ interpolée ; `tanhFast` = 1 − 2/(e^{2x}+1) (2,7 fois plus rapide que `std::ta
 - En-tête : préréglages (usine puis utilisateur, sauvegarde, suppression, *), A | B et copie (état
   `ab` : `slot=<0|1>;env=<enveloppes>;other=<symbole>:<valeur>,...`, les réglages du son
   seulement), thèmes FORGE
-  (sombre, orange de filament) | STEEL (clair), RANDOM (réglages du son, Clipper gardé). NOTE
+  (sombre, orange de filament) | STEEL (clair), RANDOM (réglages du son ; Clipper et courbes gardés, OUTPUT à sa valeur par défaut). NOTE
   enregistrée avec le projet (état `note`).
 - **Clavier à l'écran** (bouton KEYS de l'en-tête) : C0 à C5 sous la fenêtre, qui grandit de 108
   logiques (1510 × 948) et revient à 1510 × 840 replié (contraintes de taille refaites, largeur
@@ -347,6 +347,12 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
 (README, installateur, page de l'organisation).
 
 ## Pour reprendre
+- **RANDOM avec les réglages de la 1.4.0** (2026-12-29, demande de l'utilisateur ; **après la 1.4.0, non publié**) :
+  tire aussi les cloches 2 à 4, PRE | POST et DEPTH de MOD ; OUTPUT reste toujours à sa valeur par défaut (celle du
+  double-clic, −1 dB : `thumpstenStartValue`). Clipper, façon de jouer, courbes et réglages attachés à MOD gardés : une
+  courbe attachée à OUTPUT le déplace donc encore. 400 tirages rendus en F1, avant puis après : RMS médian −15,6 puis
+  −7,2 dB (surtout OUTPUT, qui descendait à −24 dB, et les cloches), aucun kick sous −30 dB de crête. Greffons de `bin/`
+  recompilés (numéro 1.4.0 inchangé), manuels recompilés, installateur non refait. À la prochaine release : nouveau numéro.
 - **Release `v1.4.0` publiée** (2026-12-29, demande de l'utilisateur ; étiquette annotée sur `b475365`, poussée ; même
   procédure ; fichiers `build/release/1.4.0/`, notes `notes-1.4.0.md`, non suivis ; release `v1.3.0` retirée, étiquette
   gardée ; seule release : `v1.4.0`). Contenu : tout ce qui est daté du 2026-12-29 dans ce fichier. Étapes de `build.sh`
@@ -366,8 +372,7 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   `tempo` dans l'hôte ; à signaler dans les notes de la release). Gain 0 : contournée, kicks identiques au bit (352
   rendus contre `HEAD` : 11 préréglages d'usine et 11 de l'utilisateur, 44,1 à 192 kHz, F1 et C2, tête, queue en direct
   et automation, deux jeux d'options). Suivies par l'automation dans la queue ; MOD ne bouge que PEAK. Étage OFF ou BYP :
-  égaliseur contourné aussi. RANDOM les coupe (sinon trois cloches à ±24 dB au hasard par étage : tirages bien plus
-  extrêmes qu'avant). Coût, les neuf cloches allumées : +18 % (Euphoric), +19 % (Raw) du calcul d'un kick.
+  égaliseur contourné aussi. RANDOM les coupait jusqu'à la 1.4.0 ; il les tire depuis (voir plus bas). Coût, les neuf cloches allumées : +18 % (Euphoric), +19 % (Raw) du calcul d'un kick.
   `-ffast-math` : appeler les cloches à la fin de `Stage::process` changeait l'arrondi de 96 rendus ; l'étage entier
   passe donc par `processWithBells` quand une cloche est allumée.
   Interface : petite courbe dans chaque étage (un clic ouvre la vue), onglets CURVES (KICK jusqu'au 2026-12-29) | EQ STAGE 1 | 2 | 3
@@ -402,7 +407,7 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
 - **EQ des étages PRE | POST** (2026-12-29, demande de l'utilisateur ; publié en 1.4.0) : paramètres `eq1_pre` à `eq3_pre`
   (0 POST, par défaut ; 1 PRE), en fin de liste (le rang de `tempo` recule donc de 30 depuis la 1.3.0) ; tout l'EQ,
   coupures et cloches. `Stage::processPre`, à part : kicks d'avant identiques au bit. Pris au départ du kick (pas suivi
-  dans la queue). Sélecteur sous DRIVE ; RANDOM laisse POST.
+  dans la queue). Sélecteur sous DRIVE ; RANDOM le tire (après la 1.4.0).
 - **Clipper toujours actif** (2026-12-29, demande de l'utilisateur ; publié en 1.4.0) : SOFT | HARD, plus de OFF. Une ancienne
   valeur 0 (projet, préréglage, A / B) est lue HARD (`thumpstenAccept`) : mêmes échantillons si le kick restait sous
   0 dBFS. Aucun préréglage d'usine ni de l'utilisateur ne l'employait. Le moteur garde 0 pour les mesures (tests,
