@@ -415,10 +415,11 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { -1, 0 } }, nullptr },
     // the user's, by ear (2026-12-09): hard stage, then asym, then fold with a bump at 7 kHz (fizz);
     // a resonant sweep (24 dB, Q 8) near 400 Hz into stage 2; a saw punch into stage 1; the clean
-    // low end of SUB under 120 Hz keeps the tail tuned
+    // low end of SUB under 120 Hz keeps the tail tuned.  2026-12-29, by ear too: the fold goes from 5
+    // to 11 dB between 25 and 45 ms (curve 1), a dirtier tail behind the same attack
     { "Raw", {
         { kParamPitchStart, 4000 }, { kParamPitchTime, 10 }, { kParamPitchCurve, 70 },
-        { kParamAttack, 0.3f }, { kParamHold, 180 }, { kParamDecay, 281.09402f }, { kParamLength, 498.20285f },
+        { kParamAttack, 0.3f }, { kParamHold, 250 }, { kParamDecay, 281.09402f }, { kParamLength, 700 },
         { kParamFade, 100 },
         { kParamShape1, kShapeHard }, { kParamDrive1, 36 }, { kParamPeakFreq1, 150 }, { kParamPeakGain1, 3 },
         { kParamSweepGain, 24 }, { kParamSweepStart, 322.9161f }, { kParamSweepEnd, 400 },
@@ -430,7 +431,8 @@ static const ThumpstenPreset kThumpstenPresets[] = {
         { kParamPunchLevel, -8 }, { kParamPunchWave, kWaveSaw }, { kParamPunchStart, 3000 }, { kParamPunchEnd, 300 },
         { kParamPunchTime, 4 }, { kParamPunchDecay, 30 },
         { kParamSubDry, -8.86412f }, { kParamSubWet, -1.5679455f },
-        { -1, 0 } }, nullptr },
+        { -1, 0 } },
+      "curve1=drive3:5:11@0:0:0 0.0357000008:0:0 0.0643000007:1:0 1:1:0" },
     // gabber: one very hot soft stage, a bright hard one, shorter
     { "Hardcore", {
         { kParamPitchStart, 1200 }, { kParamPitchTime, 35 }, { kParamPitchCurve, 40 },

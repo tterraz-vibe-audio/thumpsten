@@ -325,6 +325,9 @@ avant Euphoric ; manuels : colonne « Défaut » = Kick.
 l'utilisateur a retouché S4 et ses valeurs exactes sont reprises (OUTPUT +3,4 dB gardé : **sonie non égalisée,
 décision de l'utilisateur** ; Raw est le plus fort, -4,0 LUFS sur 300 ms à F1, médiane des autres -9,7) ; queue juste
 (F1 + 17 cents). Test « enveloppe tenue en Sustain » : Raw exclu (sa queue tenue varie d'elle-même d'environ 0,6 dB).
+**Raw plus agressif** (2026-12-29, choisi à l'écoute par l'utilisateur parmi `build/raw_agressif/`, non suivi : le 9a) : DRIVE 3 (Fold) sur la
+courbe 1, 5 dB pendant le punch, 11 dB dans la queue, passage de 25 à 45 ms ; attaque inchangée, queue environ 1 dB plus forte. Puis, à sa demande, HOLD 180 → 250 ms et LENGTH 498 → 700 ms (points de la courbe recalés). Le fader DRIVE 3
+ne bouge donc plus : BOTTOM (punch) et TOP (basse) de la courbe. À la prochaine release : capture `steel_raw_live.png` à refaire.
 **Clap** (2026-12-09) : préréglage de l'utilisateur, en fin de liste, avec son **enveloppe de volume** : les
 préréglages d'usine portent désormais des enveloppes (`ThumpstenPreset::envelopes`, texte de
 `KickEnvelopes::toString`, `nullptr` : à plat ; `thumpstenPresetEnvelopes`) reprises par `loadProgram`,
