@@ -21,8 +21,10 @@
  */
 
 #include "DistrhoPlugin.hpp"
+#include "DistrhoPluginUtils.hpp"
 #include "KickLoop.hpp"
 #include "KickPlayer.hpp"
+#include "Transport.hpp"
 
 #include <chrono>
 #include <condition_variable>
@@ -228,6 +230,8 @@ protected:
         fPlayer.setRate(getSampleRate());
         fLoop.reset();
         fLevel = 0.0f;
+        // standalone program: a note played before it started waits in the keyboard, sent as soon as its port is opened
+        fNotesIgnored = std::strstr(getPluginFormatName(), "Standalone") != nullptr ? std::lround(0.3 * getSampleRate()) : 0;
         // nothing plays and the cache is empty: the former samples of the punch can go
         std::lock_guard<std::mutex> next(fEnvMutex);
         const PunchSample* const used = fPunchPending ? fPunchNext : fPlayer.punchSample();
@@ -268,11 +272,19 @@ protected:
             const MidiEvent& m = midiEvents[i];
             if (m.size < 1 || m.size > MidiEvent::kDataSize)
                 continue;
+            if (m.data[0] == kButtonStatus)   // standalone program: buttons of the keyboard, for the interface
+            {
+                if (m.size > 2 && m.data[2] > 0 && fNotesIgnored == 0)
+                    buttonsPressed().fetch_or(buttonOf(m.data[1]), std::memory_order_relaxed);
+                continue;
+            }
             const uint8_t status = m.data[0] & 0xF0;
             KickPlayer::Event& e = fEvents[n];
             e.frame = std::min(m.frame, frames);
             e.note = m.size > 1 ? m.data[1] & 0x7F : 0;
             e.velocity = m.size > 2 ? m.data[2] & 0x7F : 0;
+            if (status == 0x90 && e.velocity > 0 && fNotesIgnored > 0)
+                continue;
             if (status == 0x90 && e.velocity > 0)
                 e.type = KickPlayer::kNoteOn;
             else if (status == 0x80 || status == 0x90)
@@ -285,6 +297,7 @@ protected:
                 continue;
             ++n;
         }
+        fNotesIgnored = std::max(0L, fNotesIgnored - static_cast<long>(frames));
         fPlayer.process(fEvents, loopEvents(static_cast<int>(n), frames), outputs[0], frames, outputs[1]);
 
         const float fall = std::exp(-static_cast<float>(frames) / (0.25f * static_cast<float>(getSampleRate())));
@@ -379,6 +392,7 @@ private:
     KickLoop fLoop;
     std::atomic<int> fLoopNote { -1 };    // PLAY: its note, -1 when stopped; setState -> run
     float fTempo = kThumpstenParams[kParamTempo].def, fHostTempo = 0.0f;
+    long fNotesIgnored = 0;   // samples left at the start during which the note-ons are dropped
     float fLevel = 0.0f, fLevelDb = -60.0f;
 
     std::thread fWorker;

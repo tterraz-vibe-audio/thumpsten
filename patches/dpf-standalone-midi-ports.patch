@@ -1,0 +1,35 @@
+diff --git a/distrho/src/jackbridge/RtAudioBridge.hpp b/distrho/src/jackbridge/RtAudioBridge.hpp
+index 926b379..749b2ac 100644
+--- a/distrho/src/jackbridge/RtAudioBridge.hpp
++++ b/distrho/src/jackbridge/RtAudioBridge.hpp
+@@ -228,7 +228,12 @@ struct RtAudioBridge : NativeBridge {
+         {
+             try {
+                 RtMidiIn midiIn(RtMidi::RTMIDI_API_TYPE, name.buffer());
+-                midiIn.setCallback(RtMidiCallback, this);
++                // ports of a keyboard for its transport buttons (Mackie Control: notes) or its editor: not played
++                const std::string portName(midiIn.getPortName(i));
++                const bool isMackie = portName.find("Mackie") != std::string::npos;
++                if (!isMackie && (portName.find("HUI") != std::string::npos || portName.find("Editor") != std::string::npos))
++                    continue;
++                midiIn.setCallback(isMackie ? RtMidiMackieCallback : RtMidiCallback, this);
+                 midiIn.openPort(i);
+                 midiIns.push_back(std::move(midiIn));
+             } catch (const RtMidiError& err) {
+@@ -435,6 +440,16 @@ struct RtAudioBridge : NativeBridge {
+             self->midiInBufferPending.writeByte(0);
+         self->midiInBufferPending.commitWrite("RtMidiCallback");
+     }
++
++    // the notes of a Mackie Control port get the status 0xF5 (undefined in MIDI), the rest is dropped
++    static void RtMidiMackieCallback(const double timestamp, std::vector<uchar>* const message, void* const userData)
++    {
++        if (message->size() != 3 || message->front() != 0x90)
++            return;
++        std::vector<uchar> button(*message);
++        button[0] = 0xF5;
++        RtMidiCallback(timestamp, &button, userData);
++    }
+    #endif
+ };
+ 

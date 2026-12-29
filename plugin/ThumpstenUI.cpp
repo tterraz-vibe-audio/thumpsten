@@ -45,11 +45,13 @@
  */
 
 #include "DistrhoUI.hpp"
+#include "DistrhoStandaloneUtils.hpp"
 #include "Application.hpp"
 #include "ThumpstenParams.hpp"
 #include "ThumpstenPrefs.hpp"
 #include "ThumpstenUserPresets.hpp"
 #include "KickEngine.hpp"
+#include "Transport.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -457,7 +459,7 @@ static const Zone kZones[kNumZones] = {
       "Note of the display, of EXPORT and of PLAY (standalone program). In a host, the MIDI note played sets the pitch. "
       "Click the left or right half, or the wheel: down or up a semitone." },
     { kAudition, "PLAY",
-      "Plays NOTE in a loop, one kick per beat, until the next click (even with the window closed). While the "
+      "Plays NOTE in a loop, one kick per beat, until the next click. PLAY and STOP of a MIDI keyboard work too (Mackie Control). While the "
       "host plays, the kicks are on its beats. A new NOTE is heard from the next beat." },
     { kExport, "EXPORT WAV",
       "Writes the kick at NOTE to a WAV file (32-bit float, stereo if the kick is, sample rate of the host, latency "
@@ -560,6 +562,9 @@ public:
         for (int i = 0; i < kParamTotal; ++i)
             fValues[i] = thumpstenStartValue(i);
         thumpstenApplyPreset(0, fPresetValues);
+        // without JACK, DPF opens the MIDI inputs (all those plugged in) only when asked to
+        if (fStandalone && supportsMIDI() && !isMIDIEnabled())
+            requestMIDI();
         loadSharedResources();
         fFont = findFont(NANOVG_DEJAVU_SANS_TTF);
 #ifdef THUMPSTEN_UI_DEMO_THEME
@@ -751,6 +756,8 @@ protected:
 #ifdef THUMPSTEN_UI_DEMO_LISTEN
         fListen.fromString(THUMPSTEN_UI_DEMO_LISTEN);   // screenshots (a string)
 #endif
+        if (fStandalone)
+            pressButtons(thumpsten::buttonsPressed().exchange(0, std::memory_order_relaxed));
         const auto now = std::chrono::steady_clock::now();
         // the kick: rendered again at most every 60 ms while a setting moves
         if (fKickDirty && now - fLastRender >= std::chrono::milliseconds(60))
@@ -1400,6 +1407,20 @@ private:
         fValues[kParamLooping] = on ? 1.0f : 0.0f;
         setState(kStateKeys[kStateLoop], on ? ("!" + std::to_string(fNote)).c_str() : "!");
         repaint();
+    }
+
+    // buttons of the MIDI keyboard (Transport.hpp)
+    void pressButtons(const unsigned pressed)
+    {
+        if ((pressed & (thumpsten::kButtonPrevious | thumpsten::kButtonNext)) != 0 && !fNaming)
+            stepPreset((pressed & thumpsten::kButtonNext) != 0 ? 1 : -1);
+        if ((pressed & thumpsten::kButtonStop) != 0)
+        {
+            if (looping())
+                setLooping(false);
+        }
+        else if ((pressed & thumpsten::kButtonPlay) != 0 && !looping())
+            setLooping(true);
     }
 
     // the host gives a tempo: PLAY follows it
