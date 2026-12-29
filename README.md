@@ -8,7 +8,7 @@ neighbours (rawstyle, hardcore, gabber). Each MIDI note plays a kick tuned to th
 by **three saturation stages** with filters in between, plus a **punch**, a **swept resonant peak**
 and a noise **click**.
 
-![Thumpsten, Forge theme, Euphoric preset](doc/captures/forge_euphoric.png)
+![Thumpsten, Forge theme, Euphoric preset, a free curve moving the drive and an equalizer band](doc/captures/forge_euphoric.png)
 
 ## Features
 
@@ -38,7 +38,7 @@ and a noise **click**.
 - **Rendered** mode: each kick computed once and replayed (almost no CPU; the kicks of the last 16
   notes are cached). **Live** mode: the head is replayed, the tail runs live: **Sustain** (the tail
   holds while the key is down) and its **Release**, **Glide** of the held tail, **Legato** with **Portamento**,
-  **Bend** and automation of the drives and filters while the tail sounds. Both modes give the same
+  **Bend** (and the pitch wheel, 12 semitones each way) and automation of the drives and filters while the tail sounds. Both modes give the same
   samples, to the bit, when nothing of that is used.
 - **Oversampling** to at least 352.8 kHz (8x at 44.1 and 48 kHz) and linear-phase half-band
   decimation: no audible aliasing from the saturations; 57 samples of latency at 48 kHz, reported to the host.
@@ -51,10 +51,10 @@ and a noise **click**.
   keyboard (**KEYS**); factory and user presets, **A/B** comparison, **RANDOM**, dark (Forge) and
   light (Steel) themes, tooltips everywhere, keyboard entry of values, resizable interface.
 - **Standalone program**: the same window plus **PLAY** (the chosen note in a loop, one kick per beat, at the **TEMPO**
-  set from 40 to 400 BPM), WASAPI audio and MIDI inputs on Windows, JACK or ALSA on
-  Linux.
+  set from 40 to 400 BPM), all the MIDI keyboards plugged in when it starts, and their play, stop and bank buttons
+  (Mackie Control); WASAPI on Windows, JACK or ALSA on Linux.
 
-![Steel theme, Raw preset, Live mode, dry/wet envelope of stage 2](doc/captures/steel_raw_live.png)
+![Steel theme, Raw preset, equalizer of stage 2 over the spectrum of its sound](doc/captures/steel_raw_live.png)
 
 ## Formats
 
@@ -65,7 +65,7 @@ and a noise **click**.
 
 ## Installation
 
-**Windows**: run `Thumpsten-1.3.0-setup.exe` (VST3, optional CLAP, standalone program and user
+**Windows**: run `Thumpsten-1.4.0-setup.exe` (VST3, optional CLAP, standalone program and user
 manuals). Manually: copy the `thumpsten.vst3` folder to `C:\Program Files\Common Files\VST3\` and
 `thumpsten.clap` to `C:\Program Files\Common Files\CLAP\`; `thumpsten.exe` runs from anywhere.
 
