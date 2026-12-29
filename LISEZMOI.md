@@ -348,7 +348,7 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   extrêmes qu'avant). Coût, les neuf cloches allumées : +18 % (Euphoric), +19 % (Raw) du calcul d'un kick.
   `-ffast-math` : appeler les cloches à la fin de `Stage::process` changeait l'arrondi de 96 rendus ; l'étage entier
   passe donc par `processWithBells` quand une cloche est allumée.
-  Interface : petite courbe dans chaque étage (un clic ouvre la vue), onglets KICK | EQ STAGE 1 | 2 | 3
+  Interface : petite courbe dans chaque étage (un clic ouvre la vue), onglets CURVES (KICK jusqu'au 2026-12-29) | EQ STAGE 1 | 2 | 3
   au-dessus du graphique, dans les deux vues (un sélecteur à la place de celui des enveloppes : jugé peu intuitif) ; points L, 1 à 4, H ; courbe par `KickVoice::stageResponse` (les filtres du moteur). Capture :
   `-DTHUMPSTEN_UI_DEMO_EQ=<0..2>` (pose trois cloches). Tests 973 (section 30 : niveau mesuré = courbe à 0,05 dB) + 237,
   contrôle CLAP, captures des deux thèmes vues. Manuels et README à jour (PDF recompilés, captures anciennes).
@@ -361,6 +361,19 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   Deuxième ligne resserrée (`kChainH` 196 au lieu de 272 ; sortie sur une rangée, sweep sur deux : une seule était « trop
   compressée »), la hauteur gagnée va au graphique du bas (`kWave` 222 au lieu de 146). Essayée puis retirée à sa demande (« inutile ») : une petite vue de la
   fréquence du sweep ; ne plus la proposer.
+- **Spectre derrière l'EQ** (2026-12-29, demande de l'utilisateur ; non publié) : queue du kick à la sortie de l'étage affiché, EQ
+  compris, sans la suite (`computeStageSpectrum` : étages suivants OFF, sweep muet pour l'étage 1, sub, sortie et clipper neutres).
+- **MOD attaché à des réglages** (2026-12-29, idée de l'utilisateur ; non publié) : comme une courbe libre
+  (`CurveLink::curve == kEnvMod`, même panneau, BOTTOM et TOP), mais en sinus à RATE depuis la queue, autour du milieu,
+  y compris pendant SUSTAIN (`oscillate`, `setupOscillator`). `mod_amount` (DEPTH, 0 à 100 %, en fin de liste : `tempo` recule de 31
+  depuis la 1.3.0). Texte de l'état : `mod=<réglages>`. L'ancien MOD (`mod_target`, `mod_depth`, sans bouton) est encore joué
+  pour les projets de la 1.3.0, au bit près ; préréglages et jeux A / B convertis à la lecture (`convertOldModulation`), un
+  projet au clic sur le bouton de MOD (pas d'office : l'interface peut recevoir les paramètres avant les courbes).
+- **Courbe BODY** (même jour, demande de l'utilisateur ; non publié) : volume du corps avant les étages, à côté de OUT
+  (`kEnvBody`, texte `body=`) ; multiplie l'amplitude du corps, donc aussi le DRY du SUB, ni le punch ni le clic.
+  Derrière elle : l'enveloppe ATTACK/HOLD/DECAY en tirets (non modifiable là) et le volume obtenu en aplat (`drawBodyAmplitude`).
+  Comparaison avec les kicks d'avant : **sans `-ffast-math`** (0 différence sur 132 rendus) ; avec, l'arrondi dépend de l'inlining
+  du programme de mesure (3e-8 au plus) : ne pas courir après.
 - **EQ des étages PRE | POST** (2026-12-29, demande de l'utilisateur ; non publié) : paramètres `eq1_pre` à `eq3_pre`
   (0 POST, par défaut ; 1 PRE), en fin de liste (le rang de `tempo` recule donc de 30 depuis la 1.3.0) ; tout l'EQ,
   coupures et cloches. `Stage::processPre`, à part : kicks d'avant identiques au bit. Pris au départ du kick (pas suivi

@@ -14,7 +14,7 @@
  * Text of an envelope: "u:g:t u:g:t ..." (t: tension of the segment that starts at the point;
  * that of the last point is 0), numbers in the classic locale, read back to the bit.  An invalid
  * text gives the flat envelope.
- * KickEnvelopes (plugin state, user presets, A / B): the volume of the output (g: gain) and kCurveCount free
+ * KickEnvelopes (plugin state, user presets, A / B): the volume of the output and that of the body (g: gain) and kCurveCount free
  * curves, each moving any number of targets (ThumpstenParams.hpp), each target from its own value at the bottom (g = 0)
  * to its own value at the top (g = 1; the top may be the lower one: inverted): the wet part of a stage (0 dry, 1 the
  * stage alone; around the whole stage, shape and filters), its drive or a setting of its equalizer, or one of
@@ -199,9 +199,12 @@ struct UserEnvelope
 
 // the volume of the output, then the free curves
 enum { kCurveCount = 6 };
-enum { kEnvOutput = 0, kEnvCurve1, kEnvCount = kEnvCurve1 + kCurveCount };
+enum { kEnvOutput = 0, kEnvCurve1, kEnvCurveEnd = kEnvCurve1 + kCurveCount, kEnvBody = kEnvCurveEnd, kEnvCount };
+// MOD moves settings as a free curve does, but nothing is drawn: it swings around the middle during the tail
+// (KickVoice::oscillate)
+enum { kEnvMod = kEnvCount };
 
-// what moves a target: a free curve (1 to kCurveCount, -1: none), its values at the bottom and at the top of it
+// what moves a target: a free curve (1 to kCurveCount), MOD (kEnvMod), nothing (-1), its values at the bottom and at the top of it
 struct CurveLink
 {
     int curve = -1;
@@ -241,6 +244,12 @@ struct KickEnvelopes
         if (slot < 0 || link[slot].curve < 0)
             return;
         const CurveLink& l = link[slot];
+        if (l.curve == kEnvMod)
+        {
+            low = std::min(l.low, l.high);
+            high = std::max(l.low, l.high);
+            return;
+        }
         const UserEnvelope& c = e[l.curve];
         for (int i = 0; i < c.count; ++i)
         {
@@ -248,6 +257,16 @@ struct KickEnvelopes
             low = i == 0 ? v : std::min(low, v);
             high = i == 0 ? v : std::max(high, v);
         }
+    }
+
+    // position of what moves a target at the start of the kick
+    double startOf(const int k) const { return k == kEnvMod ? 0.5 : e[k].g[0]; }
+
+    // MOD does not move itself
+    static bool attachable(const int slot, const int k)
+    {
+        const int t = thumpstenTarget(slot);
+        return k != kEnvMod || (t != kParamModRate && t != kParamModAmount);
     }
 
     bool linked(const int k) const
@@ -282,7 +301,7 @@ struct KickEnvelopes
         {
             CurveLink& l = link[i];
             const float lo = thumpstenTargetMin(thumpstenTarget(i)), hi = thumpstenTargetMax(thumpstenTarget(i));
-            if (l.curve < kEnvCurve1 || l.curve >= kEnvCount)
+            if (((l.curve < kEnvCurve1 || l.curve >= kEnvCurveEnd) && l.curve != kEnvMod) || !attachable(i, l.curve))
                 l = CurveLink();
             else
             {
@@ -303,20 +322,24 @@ struct KickEnvelopes
             s << "out=" << e[kEnvOutput].toString();
             first = false;
         }
-        for (int k = kEnvCurve1; k < kEnvCount; ++k)
+        if (!e[kEnvBody].flat())
+        {
+            s << (first ? "" : "|") << "body=" << e[kEnvBody].toString();
+            first = false;
+        }
+        for (int k = kEnvCurve1; k < kEnvCurveEnd; ++k)
         {
             if (!linked(k) && e[k].flat())
                 continue;
             s << (first ? "" : "|") << curveKey(k) << "=";
-            first = true;
-            for (int i = 0; i < kTargetSlots; ++i)
-                if (link[i].curve == k)
-                {
-                    s << (first ? "" : ",") << thumpstenTargetSymbol(thumpstenTarget(i)) << ":" << link[i].low << ":" << link[i].high;
-                    first = false;
-                }
+            writeLinks(s, k);
             s << "@" << e[k].toString();
             first = false;
+        }
+        if (linked(kEnvMod))
+        {
+            s << (first ? "" : "|") << "mod=";
+            writeLinks(s, kEnvMod);
         }
         return s.str();
     }
@@ -344,12 +367,16 @@ struct KickEnvelopes
             if (eq == std::string::npos)
                 return false;
             const std::string key = field.substr(0, eq), value = field.substr(eq + 1);
+            if (key == "body" && !r.e[kEnvBody].fromString(value.c_str()))
+                return false;
             if (key == "out" && !r.e[kEnvOutput].fromString(value.c_str()))
                 return false;
             for (int s = 0; s < kStageCount; ++s)
                 if (key == "stage" + std::to_string(s + 1) && !wet[s].fromString(value.c_str()))
                     return false;
-            for (int k = kEnvCurve1; k < kEnvCount; ++k)
+            if (key == "mod")
+                r.readLinks(value, kEnvMod);
+            for (int k = kEnvCurve1; k < kEnvCurveEnd; ++k)
                 if (key == curveKey(k))
                 {
                     const size_t at = value.find('@');
@@ -359,7 +386,7 @@ struct KickEnvelopes
                 }
         }
         for (int s = 0; s < kStageCount; ++s)
-            for (int k = kEnvCurve1; k < kEnvCount && !wet[s].flat(); ++k)
+            for (int k = kEnvCurve1; k < kEnvCurveEnd && !wet[s].flat(); ++k)
                 if (!r.linked(k) && r.e[k].flat())
                 {
                     r.e[k] = wet[s];
@@ -373,6 +400,17 @@ struct KickEnvelopes
 
 private:
     static std::string curveKey(const int k) { return "curve" + std::to_string(k - kEnvCurve1 + 1); }
+
+    void writeLinks(std::ostream& s, const int k) const
+    {
+        bool first = true;
+        for (int i = 0; i < kTargetSlots; ++i)
+            if (link[i].curve == k)
+            {
+                s << (first ? "" : ",") << thumpstenTargetSymbol(thumpstenTarget(i)) << ":" << link[i].low << ":" << link[i].high;
+                first = false;
+            }
+    }
 
     // "<target>:<low>:<high>,<target>,..."; a target already attached keeps its first curve
     void readLinks(const std::string& text, const int curve)
@@ -397,6 +435,22 @@ private:
         }
     }
 };
+
+// MOD until 1.3.0 (Mod target, Mod depth: bell 1 of a stage, so many octaves each way) as the same movement of a
+// setting attached to MOD; the frequency keeps its middle, a depth past the range of the knob is reduced
+static inline void convertOldModulation(float* const p, KickEnvelopes& e)
+{
+    if (!(p[kParamModDepth] > 1e-3f))
+        return;
+    static const int freq[kStageCount] = { kParamPeakFreq1, kParamPeakFreq2, kParamPeakFreq3 };
+    const int target = freq[std::min(kStageCount - 1, std::max(0, static_cast<int>(std::lround(p[kParamModTarget]))))];
+    const int slot = thumpstenTargetSlot(target);
+    const float f = p[target];
+    const float d = std::min(p[kParamModDepth], std::min(std::log2(f / thumpstenTargetMin(target)), std::log2(thumpstenTargetMax(target) / f)));
+    if (e.link[slot].curve < 0)
+        e.attach(slot, kEnvMod, f * std::exp2(-d), f * std::exp2(d));
+    p[kParamModDepth] = p[kParamModTarget] = 0.0f;
+}
 
 // one envelope in the engine: its gain at x (fraction of the length), sample after sample of the
 // envelope time te.  exp(a v) of a curved segment follows te by one product per sample (one
@@ -427,6 +481,13 @@ struct EnvelopeRunner
                 e.g[i] = low + (high - low) * e.g[i];
         on = !e.flat();
         steps(scale);
+    }
+
+    // a constant, whatever the position
+    void hold(const double v)
+    {
+        e.g[0] = e.g[1] = static_cast<float>(v);
+        on = true;
     }
 
     void steps(const double scale)

@@ -167,7 +167,7 @@ static const Rect kNoteBox   = { 1354, 564, 124, 24 };
 static const Rect kTempoBox  = { 1354, 593, 124, 24 };
 static const Rect kAudition  = { 1354, 622, 124, 24 };   // PLAY (the note, in a loop)
 static const Rect kExport    = { 1354, 651, 124, 24 };   // EXPORT WAV
-static const Rect kEnvSel    = { 24, 666, 48, 59 };      // envelope edited: OUT, curves 1 to 6 (view of the kick)
+static const Rect kEnvSel    = { 24, 666, 48, 89 };      // envelope edited: OUT, BODY, curves 1 to 6, MOD (view of the kick)
 static const Rect kTargetBox = { 486, 550, 250, 18 };    // what the curve edited moves; its panel opens above
 static const float kTargetRowH = 17.0f;
 static const Rect kTargetMenu = { 486, 546 - 40 - (kStageTargets + 1) * 17.0f, 1004, 36 + (kStageTargets + 1) * 17.0f };
@@ -200,7 +200,7 @@ static const Rect kPunchFile  = { 520, 144, 156, 72 };  // source WAV: the sampl
 static const Rect kMode    = { 1172, 104, 134, 26 };     // RENDERED | LIVE
 static const Rect kSustain = { 1312, 104, 82, 26 };
 static const Rect kLegato  = { 1400, 104, 78, 26 };
-static const Rect kModTarget = { 1030, 98, 108, 22 };  // S1 | S2 | S3
+static const Rect kModBox = { 1030, 98, 108, 22 };     // what MOD moves; opens the panel
 static const Rect kClipper = { 1268, 374, 108, 22 };    // SOFT | HARD
 static const float kMeterX = 1388.0f, kMeterY = 388.0f, kMeterW = 62.0f, kMeterH = 9.0f;
 
@@ -338,10 +338,11 @@ static const KnobDef kKnobs[] = {
       "Live mode: bends the tail, in semitones (smoothed in 5 ms), for automation. The pre-rendered head "
       "is not bent; a bend left on bends every new tail." },
     { kParamModRate, 1084.0f, kRowPb, 20.0f, "RATE",
-      "Speed of the modulation. It starts with the tail, from the same point at every note." },
-    { kParamModDepth, 1084.0f, kRowPa, 20.0f, "DEPTH",
-      "Moves bell 1 of the EQ of the chosen stage up and down, by this many octaves each way: a long or held tail "
-      "keeps moving. That bell needs a gain (try +12 dB, with a stage after it). 0: off." },
+      "Speed of the modulation. It starts with the tail, from the middle, at every note, and goes on while a note is held "
+      "(SUSTAIN)." },
+    { kParamModAmount, 1084.0f, kRowPa, 20.0f, "DEPTH",
+      "How far the settings moved by MOD swing around their middle: 100 %, from their BOTTOM to their TOP; 0 %, they "
+      "stay in the middle. A free curve can move it: a movement that comes in little by little." },
     // 5 STAGE 1, 7 STAGE 2, 8 STAGE 3
     STAGE_KNOB(1, 20.0f),
     STAGE_KNOB(2, 590.0f),
@@ -440,11 +441,11 @@ static const Zone kZones[kNumZones] = {
       "Clipper at the output, always on. SOFT: linear to -3 dBFS, then a rounded shoulder to 0 dBFS. HARD: linear to "
       "0 dBFS, then flat, louder and harsher." },
     { { kMeterX - 6, kMeterY - 16, 108, 26 }, "LEVEL", "Peak level at the output of the plugin, dBFS." },
-    { kWave, "KICK",
+    { kWave, "KICK AND CURVES",
       "The kick at NOTE, at the sample rate of the host: waveform and pitch of the oscillator (right "
       "scale, Hz). Dashed line: where the live tail starts (Live mode); dotted: end of HOLD. "
-      "Gold: the curve chosen at the left (OUT: volume of the output, before the clipper; 1 to 6: settings "
-      "of the kick, chosen above the plot, from their bottom to their top), across LENGTH, held with SUSTAIN. "
+      "Gold: the curve chosen at the left (OUT, BODY: a volume; 1 to 6 and MOD: the settings chosen above the plot, from their "
+      "BOTTOM to their TOP), across LENGTH, held with SUSTAIN. "
       "Drag a point (Shift: fine); drag a diamond: tension of the segment; double-click: add a point; "
       "double-click or right-click a point: remove it; double-click an end: flat." },
     { kSpec, "SPECTRUM OF THE TAIL",
@@ -485,15 +486,19 @@ static const Zone kZones[kNumZones] = {
     { kPunchRoute, "PUNCH INTO",
       "Where the punch enters. S1, S2, S3: into that stage, distorted by it and the next ones (S2: after "
       "the sweep). OUT: after the stages, clean, like the click. CLIP: just before the clipper, untouched "
-      "by the volume envelope and the LOW CUT." },
+      "by the OUT curve and the LOW CUT." },
     { kClickRoute, "CLICK INTO",
       "Where the click enters. OUT: after the stages, clean. S1, S2, S3: into that stage, distorted by it and "
-      "the next ones. CLIP: just before the clipper, untouched by the volume envelope and the LOW CUT." },
-    { kModTarget, "MODULATION OF",
-      "Stage whose EQ has its bell 1 moved by RATE and DEPTH during the tail." },
+      "the next ones. CLIP: just before the clipper, untouched by the OUT curve and the LOW CUT." },
+    { kModBox, "SETTINGS MOVED BY MOD",
+      "MOD moves as many settings as you like, as a free curve does, but back and forth at RATE, during the tail. Click to "
+      "choose them and their BOTTOM and TOP. A former MOD (bell 1 of a stage) is played as before; a click brings it here." },
     { { kEnvSel.x - 1, kEnvSel.y, kEnvSel.w + 2, kEnvSel.h }, "CURVES",
-      "The curve drawn on the kick: OUT, the volume of the output (before the clipper); 1 to 6, free curves, "
-      "moving settings of the kick (panel above the plot). A dot: it does something; those are drawn thin." },
+      "Movements drawn over LENGTH, the same at every kick. Click one to draw it on the kick. OUT: the volume, before "
+      "the clipper. BODY: the volume of the body alone, before the stages (the SUB follows it); dashed: "
+      "ATTACK, HOLD and DECAY, which it multiplies (set with their knobs); filled: the volume that results. 1 to 6: free curves; each moves as many settings as you like (dry/wet, DRIVE and EQ of the stages, "
+      "body, punch, sweep, sub, MOD, output), chosen with CURVE MOVES above the plot, each between its own BOTTOM and TOP. "
+      "MOD: the same, but a swing at RATE during the tail. A dot: the curve is heard; the others heard are drawn thin." },
     { kClickStereo, "CLICK: STEREO",
       "Two different noises, one on the left, one on the right: a wide click. Off: the same on both. A click into "
       "a stage makes the distortion wide with it." },
@@ -516,10 +521,10 @@ static const Zone kZones[kNumZones] = {
     { kWave, "EQUALIZER",
       "Response of the filters of the stage, before its DRIVE (PRE) or after its shaper (POST). Drag a point: frequency and gain (Shift: fine); "
       "wheel on it: Q of the bell (Shift: fine); right-click: off; double-click: default. Double-click elsewhere: a bell "
-      "that is off comes there. L, H: the cuts, dragged sideways. MOD moves bell 1. The distortion that "
+      "that is off comes there. L, H: the cuts, dragged sideways. Behind, in blue: the spectrum of the tail as it leaves the stage, this EQ included. The distortion that "
       "follows acts more on what is boosted here." },
     { kViewTabs, "VIEW",
-      "What is shown below. KICK: the kick and its envelopes. EQ STAGE 1, 2, 3: the equalizer of a stage (a dot: one "
+      "What is shown below. CURVES: the kick, with the curves that move its settings. EQ STAGE 1, 2, 3: the equalizer of a stage (a dot: one "
       "of its filters is on), also opened by a click on the small one in its frame." },
     { kTargetBox, "SETTINGS MOVED BY THE CURVE",
       "The curve moves any number of settings, the same at every kick: those of the stages (dry/wet, drive, equalizer), "
@@ -681,7 +686,7 @@ protected:
             fDemoPresetDone = true;
             applyPreset(THUMPSTEN_UI_DEMO_PRESET);
 # ifdef THUMPSTEN_UI_DEMO_MOD
-            setOnce(kParamModDepth, THUMPSTEN_UI_DEMO_MOD);   // screenshots: depth of the modulation, octaves
+            setOnce(kParamModAmount, THUMPSTEN_UI_DEMO_MOD);   // screenshots: depth of the modulation, %
 # endif
 # ifdef THUMPSTEN_UI_DEMO_SUB
             setOnce(kParamSubDry, THUMPSTEN_UI_DEMO_SUB);   // screenshots: clean low end, dB
@@ -953,7 +958,13 @@ protected:
                 return true;
             }
         }
-        if (kModTarget.contains(x, y)) { setOnce(kParamModTarget, segmentAt(kModTarget, x, 3)); return true; }
+        if (kModBox.contains(x, y))
+        {
+            bringOldModulation();
+            showCurve(thumpsten::kEnvMod);
+            fTargetOpen = true;
+            return true;
+        }
         if (kClickStereo.contains(x, y)) { toggle(kParamClickStereo); return true; }
         if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
         if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
@@ -981,7 +992,7 @@ protected:
         if (kExport.contains(x, y)) { browseExport(); return true; }
         if (fEqStage < 0 && kEnvSel.contains(x, y))
         {
-            for (int e = 0; e < thumpsten::kEnvCount; ++e)
+            for (int e = 0; e <= thumpsten::kEnvMod; ++e)
                 if (envSelRow(e).contains(x, y))
                     showCurve(e);
             return true;
@@ -1509,7 +1520,8 @@ private:
     // the bottom, like an automation lane; the length of the kick across)
 
     // the envelope edited: the one chosen by the selector (kEnvSel)
-    const thumpsten::UserEnvelope& cur() const { return fEnvs.e[fEnvSel]; }
+    // (MOD: nothing drawn)
+    const thumpsten::UserEnvelope& cur() const { return fEnvSel == thumpsten::kEnvMod ? fNoEnvelope : fEnvs.e[fEnvSel]; }
 
     void setEnvelopes(thumpsten::KickEnvelopes e)
     {
@@ -1525,6 +1537,8 @@ private:
     // the envelope edited replaced
     void setEnvelope(const thumpsten::UserEnvelope& e)
     {
+        if (fEnvSel == thumpsten::kEnvMod)
+            return;
         thumpsten::KickEnvelopes all = fEnvs;
         all.e[fEnvSel] = e;
         setEnvelopes(all);
@@ -1536,6 +1550,8 @@ private:
     {
         if (k == thumpsten::kEnvOutput)
             return true;
+        if (k == thumpsten::kEnvBody)
+            return !fListen.removed(thumpsten::kElementBody) || (!isOff(kParamSubDry) && !fListen.removed(thumpsten::kElementSub));
         for (int i = 0; i < kTargetSlots; ++i)
             if (fEnvs.link[i].curve == k && linkHeard(i))
                 return true;
@@ -1558,8 +1574,11 @@ private:
         return gain < 0 || gain == t || attached(gain) || std::fabs(fValues[gain]) > 1e-3f;
     }
 
+    // OUT, BODY: a volume, not a curve that moves settings
+    static bool isVolume(const int k) { return k == thumpsten::kEnvOutput || k == thumpsten::kEnvBody; }
+
     // a volume drawn, or a curve attached
-    bool curveOn(const int k) const { return k == thumpsten::kEnvOutput ? !fEnvs.e[k].flat() : fEnvs.linked(k); }
+    bool curveOn(const int k) const { return isVolume(k) ? !fEnvs.e[k].flat() : fEnvs.linked(k); }
 
     bool subOn() const { return !isOff(kParamSubDry) || attached(kParamSubWet) || std::fabs(fValues[kParamSubWet]) > 1e-3f; }
 
@@ -1571,10 +1590,55 @@ private:
         case kParamPunchTone: return !isOff(kParamPunchLevel);
         case kParamSweepEnd: case kParamSweepQ: return !isOff(kParamSweepGain);
         case kParamSubSplit: return subOn();
-        case kParamModRate: return !isOff(kParamModDepth);
+        case kParamModRate: return modulating() && !isOff(kParamModAmount);
+        case kParamModAmount: return fEnvs.linked(thumpsten::kEnvMod);
         case kParamWidthAbove: return !isOff(kParamWidth);
         default: return true;
         }
+    }
+
+    // ---- MOD: a swing instead of a curve drawn; that of the projects made until 1.3.0 is played by the engine as it was
+
+    bool oldModulation() const { return fValues[kParamModDepth] > 1e-3f; }
+    bool modulating() const { return oldModulation() || fEnvs.linked(thumpsten::kEnvMod); }
+
+    // the former one, attached to MOD: the same movement
+    void bringOldModulation()
+    {
+        if (!oldModulation())
+            return;
+        float p[kParamCount];
+        std::copy(fValues, fValues + kParamCount, p);
+        thumpsten::KickEnvelopes all = fEnvs;
+        thumpsten::convertOldModulation(p, all);
+        setEnvelopes(all);
+        setOnce(kParamModDepth, p[kParamModDepth]);
+        setOnce(kParamModTarget, p[kParamModTarget]);
+    }
+
+    // position of MOD at the position u of the kick shown (KickVoice::oscillate)
+    double modPosition(const double u) const
+    {
+        const double t = u * fEnvLength - fTailStart / sampleRate();
+        if (t <= 0.0)
+            return 0.5;
+        double cycles = 0.0;
+        const int steps = attached(kParamModRate) ? 48 : 1;
+        for (int i = 0; i < steps; ++i)
+            cycles += valueAt(kParamModRate, u - t / fEnvLength * (i + 0.5) / steps) * t / steps;
+        return 0.5 + 0.005 * valueAt(kParamModAmount, u) * std::sin(2.0 * M_PI * cycles);
+    }
+
+    // position of a curve, or of MOD, at the position u of the kick
+    double positionAt(const int k, const double u) const { return k == thumpsten::kEnvMod ? modPosition(u) : fEnvs.e[k].at(u); }
+
+    static std::string sourceName(const int k) { return k == thumpsten::kEnvMod ? std::string("MOD") : "curve " + std::to_string(k); }
+
+    // a setting that the curve edited can take: free, or its own
+    bool canAttach(const int slot) const
+    {
+        const int owner = fEnvs.link[slot].curve;
+        return (owner < 0 || owner == fEnvSel) && thumpsten::KickEnvelopes::attachable(slot, fEnvSel);
     }
 
     // gain of the bell a parameter belongs to, -1: not of a bell
@@ -1591,13 +1655,17 @@ private:
         return -1;
     }
 
-    // OUT on the first row, the free curves two by two
+    // OUT and BODY on the first rows, the free curves two by two, MOD on the last one
     static Rect envSelRow(const int k)
     {
         if (k == thumpsten::kEnvOutput)
             return { kEnvSel.x, kEnvSel.y, kEnvSel.w, 14.0f };
+        if (k == thumpsten::kEnvMod)
+            return { kEnvSel.x, kEnvSel.y + 75.0f, kEnvSel.w, 14.0f };
+        if (k == thumpsten::kEnvBody)
+            return { kEnvSel.x, kEnvSel.y + 15.0f, kEnvSel.w, 14.0f };
         const int i = k - thumpsten::kEnvCurve1;
-        return { kEnvSel.x + 25.0f * (i % 2), kEnvSel.y + 15.0f * (1 + i / 2), 23.0f, 14.0f };
+        return { kEnvSel.x + 25.0f * (i % 2), kEnvSel.y + 15.0f * (2 + i / 2), 23.0f, 14.0f };
     }
 
     // ---- free curves: what they are attached to
@@ -1611,13 +1679,13 @@ private:
         if (!attached(p))
             return fValues[p];
         const thumpsten::CurveLink& l = fEnvs.link[thumpstenTargetSlot(p)];
-        return thumpstenCurveValue(p, fEnvs.e[l.curve].at(u), l.low, l.high);
+        return thumpstenCurveValue(p, positionAt(l.curve, u), l.low, l.high);
     }
 
     void showCurve(const int k)
     {
         fEnvSel = k;
-        fTargetOpen = fTargetOpen && k != thumpsten::kEnvOutput;
+        fTargetOpen = fTargetOpen && !isVolume(k);
         showEq(-1);
     }
 
@@ -1631,12 +1699,35 @@ private:
         if (thumpstenTargetIsWet(t))
             return l;
         const float lo = thumpstenTargetMin(t), hi = thumpstenTargetMax(t);
+        if (fEnvSel == thumpsten::kEnvMod)
+        {
+            swingAround(t, l);
+            return l;
+        }
         l.high = fValues[t];
         if (gainOf(t) == t)
             l.low = std::fabs(l.high) > 1e-3f ? 0.0f : lo;
         else
             l.low = rangeToNorm(t, l.high) > 0.02f ? lo : hi;
         return l;
+    }
+
+    // MOD: as far each way from the value of the knob (an octave, or 15 % of the range), which stays the middle; a knob
+    // too close to an end: from there inwards
+    void swingAround(const int target, thumpsten::CurveLink& l) const
+    {
+        const double lo = thumpstenTargetMin(target), hi = thumpstenTargetMax(target), v = fValues[target];
+        if (lo > 0.0 && hi / lo >= 20.0)   // in ratios, as thumpstenCurveValue
+        {
+            const double down = std::log2(v / lo), up = std::log2(hi / v), d = std::min(1.0, std::min(down, up));
+            l.low = static_cast<float>(d < 0.2 && down < up ? v : v * std::exp2(-(d < 0.2 ? 1.0 : d)));
+            l.high = static_cast<float>(d < 0.2 && down >= up ? v : v * std::exp2(d < 0.2 ? 1.0 : d));
+            return;
+        }
+        const double most = 0.15 * (hi - lo), d = std::min(most, std::min(v - lo, hi - v));
+        const bool end = d < 0.2 * most;
+        l.low = static_cast<float>(end && v - lo < hi - v ? v : v - (end ? most : d));
+        l.high = static_cast<float>(end && v - lo >= hi - v ? v : v + (end ? most : d));
     }
 
     // a setting attached to the curve edited, or given back to its knob
@@ -1656,7 +1747,7 @@ private:
         setEnvelopes(all);
     }
 
-    // slots of the settings moved by the curve edited
+    // slots of the settings moved by the curve edited, or by MOD
     std::vector<int> links() const
     {
         std::vector<int> v;
@@ -1734,7 +1825,7 @@ private:
             std::snprintf(buf, size, std::strcmp(unit, "dB") != 0 ? "Q %.2f" : kThumpstenParams[target].min < 0.0f ? "%+.1f dB" : "%.1f dB", v);
     }
 
-    bool targetBoxShown() const { return fEqStage < 0 && fEnvSel != thumpsten::kEnvOutput; }
+    bool targetBoxShown() const { return fEqStage < 0 && !isVolume(fEnvSel); }
 
     // panel, left: a row to detach all, then a column per stage and one for the rest of the kick; right: a row per setting attached, its bottom, its
     // top, a cross
@@ -1838,7 +1929,7 @@ private:
         const int slot = slotAt(x, y);
         if (slot == kDetachAll)
             detachAll();
-        else if (slot != kNoHover && (fEnvs.link[slot].curve < 0 || fEnvs.link[slot].curve == fEnvSel))
+        else if (slot != kNoHover && canAttach(slot))
             toggleLink(slot);
         return true;
     }
@@ -1857,7 +1948,7 @@ private:
         strokeWidth(1.0f);
         strokeColor(fTargetOpen || v.empty() ? fT->gold : fHover == hoverOf(r) ? fT->hoverEdge : fT->panelEdge);
         stroke();
-        const std::string text = "CURVE " + std::to_string(fEnvSel) + " MOVES   "
+        const std::string text = (fEnvSel == thumpsten::kEnvMod ? std::string("MOD") : "CURVE " + std::to_string(fEnvSel)) + " MOVES   "
                                + (v.empty() ? std::string("nothing: choose") : v.size() == 1 ? slotText(v[0])
                                                                              : std::to_string(v.size()) + " settings");
         label(r.x + 10, cy, 8.5f, v.empty() ? fT->gold : fT->text, ALIGN_LEFT | ALIGN_MIDDLE, text.c_str(), 0.5f);
@@ -1909,7 +2000,7 @@ private:
             menuHighlight(all);
         const std::vector<int> v = links();
         label(all.x + 18, all.y + all.h * 0.5f, 9.5f, v.empty() ? fT->faint : fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
-              "DETACH ALL (the shape of the curve is kept)", 0.5f);
+              fEnvSel == thumpsten::kEnvMod ? "DETACH ALL" : "DETACH ALL (the shape of the curve is kept)", 0.5f);
         for (int s = 0; s <= kStageCount; ++s)
         {
             const Rect head = targetCell(s, -1);
@@ -1920,7 +2011,7 @@ private:
         {
             const Rect c = targetCell(i / kStageTargets, i % kStageTargets);
             const int owner = fEnvs.link[i].curve;
-            const bool mine = owner == fEnvSel, taken = owner >= 0 && !mine;
+            const bool mine = owner == fEnvSel, taken = !canAttach(i);
             if (i == fTargetHover && !taken)
                 menuHighlight(c);
             const float cy = c.y + c.h * 0.5f;
@@ -1939,15 +2030,15 @@ private:
             }
             label(c.x + 18, cy, 9.5f, taken ? fT->faint : mine ? fT->gold : fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
                   targetLabel(i), 0.5f);
-            if (taken)
-                label(c.x + c.w - 10, cy, 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, ("curve " + std::to_string(owner)).c_str(), 0.3f);
+            if (owner >= 0 && !mine)
+                label(c.x + c.w - 10, cy, 8, fT->faint, ALIGN_RIGHT | ALIGN_MIDDLE, sourceName(owner).c_str(), 0.3f);
         }
 
         // right: what is moved, from what to what
         const Rect top = linkRow(-1);
         const float ty = top.y + top.h * 0.5f;
         label(top.x + 6, all.y + all.h * 0.5f, 9.5f, fT->text, ALIGN_LEFT | ALIGN_MIDDLE,
-              ("MOVED BY CURVE " + std::to_string(fEnvSel)).c_str(), 0.5f);
+              fEnvSel == thumpsten::kEnvMod ? "MOVED BY MOD" : ("MOVED BY CURVE " + std::to_string(fEnvSel)).c_str(), 0.5f);
         if (v.empty())
         {
             label(top.x + 6, ty, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "Click settings on the left: as many as you like.", 0.3f);
@@ -2011,7 +2102,7 @@ private:
     int envelopeHit(const float x, const float y, int& index) const
     {
         index = -1;
-        if (!envelopeShown())
+        if (!envelopeShown() || fEnvSel == thumpsten::kEnvMod)
             return kEnvNone;
         float best = 8.0f * 8.0f;
         int kind = kEnvNone;
@@ -2050,7 +2141,7 @@ private:
     // a click on the view of the kick: true if handled
     bool envelopeMouse(const float x, const float y, const MouseEvent& ev)
     {
-        if (!envelopeShown())
+        if (!envelopeShown() || fEnvSel == thumpsten::kEnvMod)
             return false;
         int index;
         const int kind = envelopeHit(x, y, index);
@@ -2124,6 +2215,60 @@ private:
         setEnvelope(e);
     }
 
+    // amplitude of the body made by ATTACK, HOLD and DECAY at u (0 to 1), as in KickVoice::internalSample
+    double bodyAmplitude(const double u) const
+    {
+        const double t = u * fEnvLength, attack = 1e-3 * fValues[kParamAttack];
+        if (t < attack)
+            return 0.5 - 0.5 * std::cos(M_PI * t / attack);
+        return t <= fHoldEnd ? 1.0 : std::pow(10.0, -3.0 * (t - fHoldEnd) / (1e-3 * fValues[kParamDecay]));
+    }
+
+    // behind the curve of the body: that amplitude, dashed (it is not edited here), and its product with the curve, the
+    // volume the body really has, filled
+    void drawBodyAmplitude()
+    {
+        const float x0 = envX(0.0), x1 = envX(1.0), bottom = envY(0.0);
+        const auto at = [&](const float x) { return static_cast<double>(std::fmin(1.0f, (x - x0) / (x1 - x0))); };
+        beginPath();
+        moveTo(x0, bottom);
+        for (float x = x0; x <= x1; x += 1.0f)
+            lineTo(x, envY(bodyAmplitude(at(x)) * cur().at(at(x))));
+        lineTo(x1, bottom);
+        closePath();
+        fillColor(Color(fT->gold, transparent(fT->gold), 0.78f));
+        fill();
+
+        beginPath();
+        float px = x0, py = envY(bodyAmplitude(0.0)), along = 0.0f;
+        moveTo(px, py);
+        for (float x = x0 + 0.5f; x <= x1; x += 0.5f)
+        {
+            const float y = envY(bodyAmplitude(at(x)));
+            along += std::sqrt((x - px) * (x - px) + (y - py) * (y - py));
+            if (std::fmod(along, 10.0f) < 6.0f)
+                lineTo(x, y);
+            else
+                moveTo(x, y);
+            px = x;
+            py = y;
+        }
+        strokeWidth(1.5f);
+        strokeColor(fT->text);
+        stroke();
+        // its name, where it has lost half
+        const double u = (fHoldEnd + 1e-4 * fValues[kParamDecay]) / fEnvLength;
+        if (u < 0.85)
+        {
+            const float x = envX(u) + 8.0f, y = envY(0.5);
+            beginPath();
+            roundedRect(x - 5.0f, y - 8.0f, 116.0f, 16.0f, 3);
+            fillColor(fT->tipBg);
+            fill();
+            label(x, y, 8.5f, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "ATTACK, HOLD, DECAY", 0.5f);
+        }
+    }
+
     void drawEnvelope()
     {
         if (!envelopeShown())
@@ -2132,18 +2277,18 @@ private:
         const float x0 = envX(0.0), x1 = envX(1.0);
         save();
         scissor(r.x - 8, r.y - 8, r.w + 16, r.h + 16);
-        const auto curve = [&](const thumpsten::UserEnvelope& e) {
+        const auto curve = [&](const int k) {
             std::vector<float> c;
             for (float x = x0; x <= x1 + 0.5f; x += 1.0f)
-                c.push_back(envY(e.at(std::fmin(1.0, (x - x0) / (x1 - x0)))));
+                c.push_back(envY(positionAt(k, std::fmin(1.0, (x - x0) / (x1 - x0)))));
             return c;
         };
         // the other envelopes that do something, thin and faint
-        for (int k = 0; k < thumpsten::kEnvCount; ++k)
+        for (int k = 0; k <= thumpsten::kEnvMod; ++k)
         {
             if (k == fEnvSel || !curveOn(k))
                 continue;
-            const std::vector<float> c = curve(fEnvs.e[k]);
+            const std::vector<float> c = curve(k);
             beginPath();
             moveTo(x0, c[0]);
             for (size_t i = 1; i < c.size(); ++i)
@@ -2152,10 +2297,12 @@ private:
             strokeColor(Color(fT->gold, transparent(fT->gold), envelopeActive(k) ? 0.6f : 0.8f));
             stroke();
         }
+        if (fEnvSel == thumpsten::kEnvBody)
+            drawBodyAmplitude();
         // the envelope edited; above it, what it takes off (shaded); dim on a stage that is off
         const Color line = envelopeActive(fEnvSel) ? fT->gold : fT->faint;
         const float top = envY(1.0);
-        const std::vector<float> ys = curve(cur());
+        const std::vector<float> ys = curve(fEnvSel);
         if (!cur().flat() && fEnvSel == thumpsten::kEnvOutput)
         {
             beginPath();
@@ -2195,7 +2342,7 @@ private:
             strokeColor(line);
             stroke();
         }
-        for (int i = 0; i < cur().count; ++i)
+        for (int i = 0; i < cur().count && fEnvSel != thumpsten::kEnvMod; ++i)
         {
             const bool on = (fEnvDragKind == kEnvPoint && fEnvDragIndex == i)
                          || (fEnvDragKind == kEnvNone && fEnvHoverKind == kEnvPoint && fEnvHoverIndex == i);
@@ -2213,7 +2360,7 @@ private:
             char b[160];
             const double g = cur().g[i];
             const double ms = cur().u[i] * fEnvLength * 1000.0;
-            if (fEnvSel != thumpsten::kEnvOutput)
+            if (!isVolume(fEnvSel))
             {
                 // the values there of the settings moved, three at most
                 const std::vector<int> moved = links();
@@ -2310,6 +2457,7 @@ private:
     // stage: 0 to 2; -1: the kick again
     void showEq(const int stage)
     {
+        fKickDirty = fKickDirty || (stage >= 0 && stage != fEqStage);   // its spectrum
         fEqStage = stage;
         fTargetOpen = fTargetOpen && stage < 0;
         fEqHover = -1;
@@ -2539,6 +2687,7 @@ private:
             label(r.x + r.w + 13, eqY(db), 8, fT->faint, ALIGN_LEFT | ALIGN_MIDDLE, b);
         }
 
+        drawStageSpectrum();
         const bool heard = eqHeard(fEqStage);
         const Color line = heard ? fT->gold : fT->faint;
         drawResponse(r, fEqStage, 1, 1.8f);
@@ -2572,7 +2721,7 @@ private:
                 if (attached(p + j))
                 {
                     const size_t n = std::strlen(t);
-                    std::snprintf(t + n, sizeof(t) - n, "%s curve %d", j > 0 && std::strstr(t, "moved") ? "," : "   (start of the kick) moved by", fEnvs.curveOf(p + j));
+                    std::snprintf(t + n, sizeof(t) - n, "%s %s", j > 0 && std::strstr(t, "moved") ? "," : "   (start of the kick) moved by", sourceName(fEnvs.curveOf(p + j)).c_str());
                 }
         }
         else
@@ -2692,6 +2841,7 @@ private:
         thumpsten::KickEnvelopes env;
         if (const char* const e = std::strstr(value, "env="))
             env.fromString(std::string(e + 4, std::strcspn(e + 4, ";")).c_str());
+        thumpsten::convertOldModulation(values, env);
         fSlot = slot[5] - '0';
         Slot& s = fSlots[1 - fSlot];
         for (int i = 0; i < kParamCount; ++i)
@@ -2727,8 +2877,8 @@ private:
             const ThumpstenParamInfo& q = kThumpstenParams[i];
             if (!thumpstenIsPresetParam(i) || i == kParamClipper)
                 values[i] = fValues[i];
-            else if (i >= kParamBells && i <= kParamEqPre3)
-                values[i] = q.def;   // the bells added to PEAK: off, the EQs after the shapers
+            else if ((i >= kParamBells && i <= kParamModAmount) || i == kParamModTarget || i == kParamModDepth)
+                values[i] = q.def;   // the bells added to PEAK: off, the EQs after the shapers, no former modulation
             else if (q.integer)
             {
                 // no sample loaded: the punch is not the sample
@@ -3088,7 +3238,7 @@ private:
         case kParamHighCut1: case kParamHighCut2: case kParamHighCut3:
             return v >= kThumpstenParams[p].max - 1e-3f;
         case kParamPeakGain1: case kParamPeakGain2: case kParamPeakGain3: return std::fabs(v) <= 1e-3f;
-        case kParamSweepGain: case kParamModDepth: case kParamWidth: return v <= 1e-3f;
+        case kParamSweepGain: case kParamModAmount: case kParamWidth: return v <= 1e-3f;
         default: return false;
         }
     }
@@ -3100,7 +3250,7 @@ private:
         const char* const unit = kThumpstenParams[p].unit;
         if (attached(p))
         {
-            std::snprintf(buf, size, detail ? "moved by curve %d" : "curve %d", fEnvs.curveOf(p));
+            std::snprintf(buf, size, detail ? "moved by %s" : "%s", sourceName(fEnvs.curveOf(p)).c_str());
             return;
         }
         if (isOff(p))
@@ -3140,9 +3290,9 @@ private:
                 std::snprintf(buf, size, "%+.1f st", v);
             return;
         }
-        if (p == kParamPunchShift || p == kParamModRate || p == kParamModDepth)
+        if (p == kParamPunchShift || p == kParamModRate)
         {
-            std::snprintf(buf, size, p == kParamPunchShift ? "%+.1f ms" : p == kParamModRate ? "%.1f Hz" : "%.1f oct", v);
+            std::snprintf(buf, size, p == kParamPunchShift ? "%+.1f ms" : "%.1f Hz", v);
             return;
         }
         if (p == kParamPitchCurve && detail)
@@ -3719,20 +3869,23 @@ private:
 
     void drawModulation()
     {
-        static const char* const stages[3] = { "S1", "S2", "S3" };
-        const int target = static_cast<int>(std::lround(fValues[kParamModTarget]));
-        const bool on = !isOff(kParamModDepth);
+        const bool on = modulating();
         sectionTitle(kSecMod, "~", "MOD", "tail");
-        if (!on)
-            globalAlpha(0.35f);
-        segmented(kModTarget, stages, 3, target, 9);
-        if (!on)
-            globalAlpha(1.0f);
-        drawKnobs(kParamModRate, kParamModDepth);
+        // what it moves: a click opens the panel
+        std::vector<int> v;
+        for (int i = 0; i < kTargetSlots; ++i)
+            if (fEnvs.link[i].curve == thumpsten::kEnvMod)
+                v.push_back(i);
+        std::string text = v.empty() ? "MOVES..." : v.size() == 1 ? slotText(v[0]) : std::to_string(v.size()) + " SETTINGS";
+        if (oldModulation())
+            text = "S" + std::to_string(std::lround(fValues[kParamModTarget]) + 1) + " BELL 1 FREQ";
+        button(kModBox, fEqStage < 0 && fEnvSel == thumpsten::kEnvMod, text.c_str(), 8.5f);
+        drawKnobs(kParamModRate, kParamModRate);
+        drawKnobs(kParamModAmount, kParamModAmount);
         // why nothing is heard
-        const int shape = kShapeParam[target];
-        const char* const why = !on ? "" : fValues[shape] < 0.5f ? "this stage is off" : isOff(shape + 4) ? "its EQ bell 1 is off" : "bell 1 of its EQ";
-        label(kSecMod.x + kSecMod.w * 0.5f, kModTarget.y + kModTarget.h + 11, 9.5f, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, why, 0.3f);
+        const char* const why = oldModulation() ? "former MOD: click" : !on ? "moves nothing yet"
+                              : envelopeActive(thumpsten::kEnvMod) ? "" : "stage or bell off";
+        label(kSecMod.x + kSecMod.w * 0.5f, kModBox.y + kModBox.h + 11, 9.5f, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, why, 0.3f);
     }
 
     void drawPlaySection()
@@ -3985,7 +4138,8 @@ private:
         fPeak = 0.0f;
         for (const float v : fKick)
             fPeak = std::fmax(fPeak, std::fabs(v));
-        computeSpectrum(fs);
+        spectrum(fKick, fTailStart, fs, false, fSpecDb, fSpecBin);
+        computeStageSpectrum();
         fKickDirty = false;
         fKickValid = true;
     }
@@ -4020,12 +4174,13 @@ private:
         }
     }
 
-    // spectrum of the tail: 200 ms from its start (Hann), dB below the highest point
-    void computeSpectrum(const double fs)
+    // spectrum of 200 ms (Hann) from the sample a on, in dB: below its highest point, or (fullScale) 0 dB for a sine at
+    // full scale; empty if too short
+    static void spectrum(const std::vector<float>& s, const long a, const double fs, const bool fullScale, std::vector<float>& db,
+                         double& bin)
     {
-        fSpecDb.clear();
-        const long a = fTailStart;
-        const long n = std::min<long>(static_cast<long>(0.2 * fs), static_cast<long>(fKick.size()) - a);
+        db.clear();
+        const long n = std::min<long>(static_cast<long>(0.2 * fs), static_cast<long>(s.size()) - a);
         if (n < 256)
             return;
         size_t size = 1;
@@ -4033,15 +4188,121 @@ private:
             size <<= 1;
         std::vector<std::complex<double>> x(size);
         for (long i = 0; i < n; ++i)
-            x[i] = fKick[a + i] * (0.5 - 0.5 * std::cos(2.0 * M_PI * i / (n - 1)));
+            x[i] = s[a + i] * (0.5 - 0.5 * std::cos(2.0 * M_PI * i / (n - 1)));
         fft(x);
-        fSpecBin = fs / size;
-        fSpecDb.resize(size / 2);
-        double top = 1e-30;
-        for (size_t k = 0; k < size / 2; ++k)
+        bin = fs / size;
+        db.resize(size / 2);
+        double top = fullScale ? std::pow(0.25 * n, 2.0) : 1e-30;
+        for (size_t k = 0; k < size / 2 && !fullScale; ++k)
             top = std::fmax(top, std::norm(x[k]));
         for (size_t k = 0; k < size / 2; ++k)
-            fSpecDb[k] = static_cast<float>(10.0 * std::log10(std::fmax(std::norm(x[k]) / top, 1e-12)));
+            db[k] = static_cast<float>(10.0 * std::log10(std::fmax(std::norm(x[k]) / top, 1e-12)));
+    }
+
+    // highest value between two frequencies (the harmonics stay visible); less than a bin apart: interpolated
+    static float spectrumAt(const std::vector<float>& db, const double bin, const double f0, const double f1)
+    {
+        const size_t k0 = static_cast<size_t>(std::ceil(f0 / bin)), k1 = static_cast<size_t>(std::ceil(f1 / bin));
+        if (k1 <= k0)
+        {
+            const double u = 0.5 * (f0 + f1) / bin;
+            const size_t k = static_cast<size_t>(u);
+            return k + 1 < db.size() ? db[k] + static_cast<float>(u - k) * (db[k + 1] - db[k]) : -120.0f;
+        }
+        float top = -120.0f;
+        for (size_t k = k0; k < k1 && k < db.size(); ++k)
+            top = std::fmax(top, db[k]);
+        return top;
+    }
+
+    // tail of the kick as it leaves the stage shown in the view of the equalizers, its equalizer included: without what
+    // comes after it (sweep, stages, sub, punch and click added later, output)
+    void computeStageSpectrum()
+    {
+        fStageDb.clear();
+        if (fEqStage < 0)
+            return;
+        const double fs = sampleRate();
+        float p[kParamCount];
+        std::copy(fValues, fValues + kParamCount, p);
+        thumpsten::KickEnvelopes env = fEnvs;
+        unsigned muted = fListen.mask();
+        const auto fix = [&](const int param, const float value) {
+            p[param] = value;
+            const int slot = thumpstenTargetSlot(param);
+            if (slot >= 0)
+                env.link[slot] = thumpsten::CurveLink();
+        };
+        const auto stageOf = [&](const int route) {   // the one a punch or a click enters; 3: after them
+            const long r = std::lround(fValues[route]);
+            return r == kIntoStage1 ? 0 : r == kIntoStage2 ? 1 : r == kIntoStage3 ? 2 : 3;
+        };
+        for (int s = fEqStage + 1; s < kStageCount; ++s)
+            p[kShapeParam[s]] = kShapeOff;
+        if (fEqStage == 0)
+            muted |= 1u << thumpsten::kElementSweep;
+        if (stageOf(kParamPunchRoute) > fEqStage)
+            fix(kParamPunchLevel, kThumpstenParams[kParamPunchLevel].min);
+        if (stageOf(kParamClickRoute) > fEqStage)
+            fix(kParamClickLevel, kThumpstenParams[kParamClickLevel].min);
+        fix(kParamSubDry, kThumpstenParams[kParamSubDry].min);
+        fix(kParamSubWet, 0.0f);
+        fix(kParamOutLowCut, kThumpstenParams[kParamOutLowCut].min);
+        fix(kParamOutput, 0.0f);
+        fix(kParamWidth, 0.0f);
+        env.e[thumpsten::kEnvOutput] = thumpsten::UserEnvelope();
+        p[kParamClipper] = kClipperOff;
+        p[kParamMode] = kModeRendered;
+        thumpsten::KickVoice v;
+        v.setPunchSample(fPunch.get());
+        v.setMuted(muted);
+        v.setEnvelopes(env);
+        const double hz = thumpsten::midiToHz(fNote);
+        v.start(p, hz, fs);
+        const long tail = thumpsten::KickVoice::tailStartSamples(p, hz, fs) + v.latency();
+        const long end = std::min(thumpsten::KickVoice::lengthSamples(p, fs, v.factor()) + v.latency(), tail + static_cast<long>(0.2 * fs) + 1);
+        std::vector<float> x(static_cast<size_t>(std::max(0L, end)));
+        v.process(x.data(), static_cast<long>(x.size()));
+        spectrum(x, tail, fs, true, fStageDb, fStageBin);
+    }
+
+    // behind the response: that spectrum, on the same frequencies, from -84 dBFS (bottom) to +24 dBFS (top)
+    void drawStageSpectrum()
+    {
+        if (fStageDb.empty())
+            return;
+        const Rect& r = kWave;
+        const double most = 0.5 * sampleRate();
+        std::vector<float> ys;
+        for (float x = 0.0f; x < r.w; x += 1.0f)
+        {
+            const double f0 = 10.0 * std::exp2(x / r.w * eqOctaves()), f1 = 10.0 * std::exp2((x + 1.0f) / r.w * eqOctaves());
+            if (f1 >= most)
+                break;
+            const float db = spectrumAt(fStageDb, fStageBin, f0, f1);
+            ys.push_back(r.y + r.h * std::fmin(std::fmax((24.0f - db) / 108.0f, 0.0f), 1.0f));
+        }
+        if (ys.size() < 2)
+            return;
+        save();
+        scissor(r.x, r.y, r.w, r.h);
+        beginPath();
+        moveTo(r.x, r.y + r.h);
+        for (size_t i = 0; i < ys.size(); ++i)
+            lineTo(r.x + i, ys[i]);
+        lineTo(r.x + ys.size() - 1, r.y + r.h);
+        closePath();
+        fillColor(Color(fT->pitch, transparent(fT->pitch), 0.82f));
+        fill();
+        beginPath();
+        moveTo(r.x, ys[0]);
+        for (size_t i = 1; i < ys.size(); ++i)
+            lineTo(r.x + i, ys[i]);
+        lineJoin(ROUND);
+        strokeWidth(1.0f);
+        strokeColor(Color(fT->pitch, transparent(fT->pitch), 0.45f));
+        stroke();
+        restore();
     }
 
     // left column and plot: the equalizer of a stage
@@ -4051,6 +4312,8 @@ private:
         label(kBottom.x + 12, kBottom.y + 18, 10, fT->text, ALIGN_LEFT | ALIGN_MIDDLE, "EQ", 1);
         label(kBottom.x + 6, kBottom.y + 34, 9, fT->gold, ALIGN_LEFT | ALIGN_MIDDLE, stages[fEqStage], 0.3f);
         label(kBottom.x + 6, kBottom.y + 50, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, fValues[kParamEqPre1 + fEqStage] > 0.5f ? "PRE" : "POST", 0.3f);
+        legend(kBottom.y + 80, fT->gold, "EQ");
+        legend(kBottom.y + 96, fT->pitch, "sound");
         drawEq();
     }
 
@@ -4066,8 +4329,8 @@ private:
         legend(kBottom.y + 80, fT->waveLine, "wave");
         legend(kBottom.y + 96, fT->pitch, "pitch");
         legend(kBottom.y + 112, fT->gold, "curve");
-        static const char* const names[thumpsten::kEnvCount] = { "OUT", "1", "2", "3", "4", "5", "6" };
-        for (int k = 0; k < thumpsten::kEnvCount; ++k)
+        static const char* const names[thumpsten::kEnvMod + 1] = { "OUT", "1", "2", "3", "4", "5", "6", "BODY", "MOD" };
+        for (int k = 0; k <= thumpsten::kEnvMod; ++k)
         {
             button(envSelRow(k), k == fEnvSel, names[k], 8.5f);
             if (curveOn(k))   // this curve does something
@@ -4080,7 +4343,7 @@ private:
     // the tabs above the plot, the same in both views
     void drawViewTabs()
     {
-        static const char* const names[1 + kStageCount] = { "KICK", "EQ STAGE 1", "EQ STAGE 2", "EQ STAGE 3" };
+        static const char* const names[1 + kStageCount] = { "CURVES", "EQ STAGE 1", "EQ STAGE 2", "EQ STAGE 3" };
         segmented(kViewTabs, names, 1 + kStageCount, fEqStage + 1, 8.5f);
         const float w = kViewTabs.w / (1 + kStageCount);
         for (int s = 0; s < kStageCount; ++s)
@@ -4347,11 +4610,7 @@ private:
             const double f1 = 20.0 * std::pow(1000.0, static_cast<double>(c + 1) / cols);
             if (f0 > fmax)
                 break;
-            size_t k0 = static_cast<size_t>(f0 / fSpecBin), k1 = static_cast<size_t>(f1 / fSpecBin);
-            k1 = std::max(k1, k0 + 1);
-            float db = -120.0f;
-            for (size_t k = k0; k < k1 && k < fSpecDb.size(); ++k)
-                db = std::fmax(db, fSpecDb[k]);
+            const float db = spectrumAt(fSpecDb, fSpecBin, f0, f1);
             if (!started)
             {
                 moveTo(r.x + c, dy(db));
@@ -4781,6 +5040,7 @@ private:
     // volume envelope of the output, its value when the preset was loaded (for the "*"), editing
     thumpsten::KickEnvelopes fEnvs, fPresetEnvs;
     int fEnvSel = thumpsten::kEnvOutput;   // the envelope edited
+    const thumpsten::UserEnvelope fNoEnvelope;   // that of MOD
     // sample of the punch (none: nullptr), its value when the preset was loaded
     thumpsten::PunchSamplePtr fPunch, fPresetPunch;
     thumpsten::Listening fListen;   // elements muted, solo or bypassed
@@ -4806,6 +5066,8 @@ private:
     float fPeak = 0.0f;
     std::vector<float> fSpecDb;
     double fSpecBin = 1.0;
+    std::vector<float> fStageDb;   // of the stage shown in the view of the equalizers
+    double fStageBin = 1.0;
     bool fKickDirty = true, fKickValid = false;
     std::chrono::steady_clock::time_point fLastRender;
     bool fKeysShown = false;  // on-screen keyboard (a preference of the user)

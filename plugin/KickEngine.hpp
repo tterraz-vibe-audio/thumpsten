@@ -34,7 +34,7 @@
  *     computed every 8 internal samples (21 us) and interpolated linearly in between;
  *     amplitude (te): raised cosine over Attack, 1 during Hold (and the sustain; Attack + Hold
  *     ends at the latest where the fade-out of Length starts, holdSamples), then
- *     exponential, -60 dB after Decay
+ *     exponential, -60 dB after Decay; times the curve of the body (the sub takes it too)
  *   punch (t), if Punch level is above its minimum: Punch source oscillator, Punch wave (waveSample; the
  *     triangle naive: its harmonics above fi / 2 fold back, < -60 dB in the band kept for a 10 kHz triangle), its frequency
  *     Punch end * (Punch start / Punch end)^exp(-t / Punch time) (capped at 0.45 fi), times
@@ -53,7 +53,9 @@
  *   sweep (t): peak of Sweep gain at end * (start / end)^exp(-t / Sweep time)
  *   stage 2, stage 3: as stage 1
  *     modulation of the tail (t, from tailStartSamples): the frequency of the peak of one stage times
- *     2^(Mod depth * sin(2 pi Mod rate t)), every 8 internal samples
+ *     2^(Mod depth * sin(2 pi Mod rate t)), every 8 internal samples (until 1.3.0; kept for the projects of then)
+ *     the settings attached to MOD: as those of a free curve, at the position 1/2 + Mod amount / 2 * sin(2 pi Mod
+ *     rate t) between their bottom and their top (in the middle before the tail), sustain or not
  *   stereo: two voices (setChannel) when stereo() says so, with another click noise on the right
  *     (Click stereo), their channel of a stereo punch, and Width, just before the clipper (widen)
  *   sub, unless Sub dry is off and Sub wet at 0 dB: the output of stage 3 above Sub split; below it, Sub wet *
@@ -436,7 +438,7 @@ static const int kLiveParams[] = {
     kParamBells + 6,  kParamBells + 7,  kParamBells + 8,  kParamBells + 9,  kParamBells + 10, kParamBells + 11,
     kParamBells + 12, kParamBells + 13, kParamBells + 14, kParamBells + 15, kParamBells + 16, kParamBells + 17,
     kParamBells + 18, kParamBells + 19, kParamBells + 20, kParamBells + 21, kParamBells + 22, kParamBells + 23,
-    kParamBells + 24, kParamBells + 25, kParamBellsLast };
+    kParamBells + 24, kParamBells + 25, kParamBellsLast, kParamModAmount };
 
 class KickVoice
 {
@@ -604,7 +606,7 @@ public:
         fBendK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
         fNoteCur = fNoteTarget = fNoteStep = fShift = 0.0;
         fLiveChanged = false;
-        fModOn = highest(kParamModDepth) > 0.0f;
+        fModOn = fP[kParamModDepth] > 0.0f;
         fLiveMoving = fModOn;
         fLiveK = 1.0 - std::exp(-8.0 / (0.005 * fFi));
         for (const int k : kLiveParams)
@@ -616,7 +618,8 @@ public:
         fGate = true;
         fTailOut = 0;
         setupEnvelopes();
-        fLiveMoving = fLiveMoving || fLinks > 0;
+        setupOscillator(noteHz, fs, factor);
+        fLiveMoving = fLiveMoving || fLinks > 0 || fOscOn;
         fActive = true;
     }
 
@@ -864,14 +867,49 @@ private:
     // other kicks keep their rounding)
     THUMPSTEN_NOINLINE void liveStep()
     {
+        if (fOscOn)
+            oscillate();
         if (fLinks > 0)
             curveStep();
         if (fLiveChanged)
             smoothStep();
-        const bool mod = fLive[kParamModDepth] > 0.0 || (fModOn && fAttached[kParamModDepth]);
+        const bool mod = fLive[kParamModDepth] > 0.0;
         if (mod && fI >= fModStart)
             modulate();
-        fLiveMoving = fLiveChanged || mod || fLinks > 0;
+        fLiveMoving = fLiveChanged || mod || fLinks > 0 || fOscOn;
+    }
+
+    // MOD: what is attached to it, the dry/wet of the stages included (their runner is a constant, set by oscillate())
+    THUMPSTEN_NOINLINE void setupOscillator(const double noteHz, const double fs, const unsigned factor)
+    {
+        fOsc = 0.5;
+        fOscPhase = 0.0;
+        fOscOn = false;
+        for (int i = 0; i < fLinks; ++i)
+            fOscOn = fOscOn || fEnvs.link[fLinkSlot[i]].curve == kEnvMod;
+        for (int s = 0; s < kStageCount; ++s)
+        {
+            fOscWet[s] = fEnvs.link[s * kStageTargets].curve == kEnvMod && !silent(s * kStageTargets);
+            fOscOn = fOscOn || fOscWet[s];
+        }
+        fOscStart = fOscOn ? tailStartSamples(fP, noteHz, fs, factor) * static_cast<long>(factor) : 0;
+    }
+
+    // position of MOD for the next 8 internal samples
+    THUMPSTEN_NOINLINE void oscillate()
+    {
+        if (fI >= fOscStart)
+        {
+            fOsc = 0.5 + 0.005 * fLive[kParamModAmount] * std::sin(2.0 * M_PI * fOscPhase);
+            fOscPhase += std::exp2(fLive[kParamModRate]) * 8.0 / fFi;
+            fOscPhase -= std::floor(fOscPhase);
+        }
+        for (int s = 0; s < kStageCount; ++s)
+            if (fOscWet[s])
+            {
+                const CurveLink& l = fEnvs.link[s * kStageTargets];
+                fRun[1 + s].hold(l.low + (static_cast<double>(l.high) - l.low) * fOsc);
+            }
     }
 
     // the settings moved by the free curves, at their value at the start of the kick (before the stages are set
@@ -887,7 +925,7 @@ private:
             if (l.curve < 0 || thumpstenTargetIsWet(t) || silent(i))
                 continue;
             fAttached[t] = true;
-            fP[t] = thumpstenCurveValue(t, fEnvs.e[l.curve].g[0], l.low, l.high);
+            fP[t] = thumpstenCurveValue(t, fEnvs.startOf(l.curve), l.low, l.high);
             fLinkSlot[fLinks++] = i;
         }
     }
@@ -923,9 +961,10 @@ private:
     THUMPSTEN_NOINLINE void curveStep()
     {
         bool stage[3] = { false, false, false }, bells[3] = { false, false, false };
-        double g[kEnvCount];
+        double g[kEnvMod + 1];
+        g[kEnvMod] = fOsc;
         const double x = envelopePosition();
-        for (int k = kEnvCurve1; k < kEnvCount; ++k)
+        for (int k = kEnvCurve1; k < kEnvCurveEnd; ++k)
             if (fCurveUsed[k])
                 g[k] = fCurveRun[k].gain(x, fTe);
         for (int i = 0; i < fLinks; ++i)
@@ -1291,9 +1330,10 @@ private:
         fEnvScale = (1.0 - x) / static_cast<double>(fLength - fTe);
         for (EnvelopeRunner& r : fRun)
             r.steps(fEnvScale);
-        for (int k = kEnvCurve1; k < kEnvCount; ++k)
+        for (int k = kEnvCurve1; k < kEnvCurveEnd; ++k)
             if (fCurveUsed[k])
                 fCurveRun[k].steps(fEnvScale);
+        fBodyRun.steps(fEnvScale);
     }
 
     void setupEnvelopes()
@@ -1306,13 +1346,18 @@ private:
         for (int k = 0; k < 1 + kStageCount; ++k)
         {
             const CurveLink l = k == 0 ? CurveLink() : fEnvs.link[(k - 1) * kStageTargets];   // the wet of the stage
-            fRun[k].setup(k == 0 ? fEnvs.e[kEnvOutput] : l.curve < 0 ? none : fEnvs.e[l.curve], fEnvScale, l.low, l.high);
+            fRun[k].setup(k == 0 ? fEnvs.e[kEnvOutput] : l.curve < 0 || l.curve == kEnvMod ? none : fEnvs.e[l.curve], fEnvScale, l.low, l.high);
+            if (l.curve == kEnvMod)
+                fRun[k].hold(l.low + (static_cast<double>(l.high) - l.low) * 0.5);
             fEnvOn = fEnvOn || fRun[k].on;
         }
+        fBodyRun.setup(fEnvs.e[kEnvBody], fEnvScale);
         std::fill(fCurveUsed, fCurveUsed + kEnvCount, false);
         for (int i = 0; i < fLinks; ++i)
         {
             const int k = fEnvs.link[fLinkSlot[i]].curve;
+            if (k == kEnvMod)
+                continue;
             if (!fCurveUsed[k])
                 fCurveRun[k].setup(fEnvs.e[k], fEnvScale);
             fCurveUsed[k] = true;
@@ -1375,6 +1420,9 @@ private:
             a = fDecay;
             fDecay *= fDDecay;
         }
+
+        if (fBodyRun.on)
+            a *= fBodyRun.gain(envelopePosition(), fTe);
 
         double x = a * std::sin(fPhase);
         const double body = x;   // the sub takes the sine, whatever the wave
@@ -1475,9 +1523,12 @@ private:
     double fLiveK = 0;
     bool fLiveMoving = false, fLiveChanged = false;   // liveStep() to call; parameters still smoothed
     int fModStage = 0;
-    bool fModOn = false;   // Mod depth above 0 at some time (its curve included)
+    bool fModOn = false;   // Mod depth above 0
     long fModStart = 0;
     double fModPhase = 0;   // cycles
+    bool fOscOn = false, fOscWet[kStageCount] = {};   // settings attached to MOD
+    long fOscStart = 0;
+    double fOscPhase = 0.0, fOsc = 0.5;
     long fAttack = 0, fHold = 0, fLength = 0, fFade = 1;
     double fDDecay = 0;
     bool fSweep = false;
@@ -1527,6 +1578,7 @@ private:
     KickEnvelopes fEnvs;
     EnvelopeRunner fRun[1 + kStageCount];   // volume of the output, dry/wet of the stages
     bool fEnvOn = false;   // one of them is not flat
+    EnvelopeRunner fBodyRun;   // volume of the body
     int fLinks = 0;        // parameters moved by the free curves: their slots (thumpstenTarget)
     int fLinkSlot[kTargetSlots] = {};
     EnvelopeRunner fCurveRun[kEnvCount];   // of the curves that move one

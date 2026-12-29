@@ -81,7 +81,9 @@ int main()
 
     // volume envelope: saved when not flat, read back to the bit; absent: flat
     {
+        a[kParamModDepth] = a[kParamModTarget] = 0.0f;   // the former modulation is converted, tested below
         thumpsten::KickEnvelopes e, back;
+        e.e[thumpsten::kEnvBody].insert(0.6f, 0.75f);
         e.e[thumpsten::kEnvOutput].insert(0.3f, 0.25f);
         e.e[thumpsten::kEnvOutput].t[0] = -0.4f;
         e.e[thumpsten::kEnvOutput].g[2] = 0.0f;
@@ -119,6 +121,19 @@ int main()
             thumpstenApplyPreset(i, p);
             check(p[kParamClipper] >= kClipperSoft, "factory preset: clipper on");
         }
+    }
+    {
+        // until 1.3.0, MOD moved bell 1 of a stage: read as this frequency attached to MOD
+        float old[kParamCount];
+        thumpstenApplyPreset(2, old);
+        old[kParamModDepth] = 1.0f;
+        old[kParamModTarget] = 1.0f;
+        old[kParamPeakFreq2] = 500.0f;
+        thumpsten::KickEnvelopes back;
+        check(save("Old", old) && load("Old", r, &back) && r[kParamModDepth] == 0.0f && r[kParamModAmount] == 100.0f, "former MOD read");
+        const thumpsten::CurveLink& l = back.link[thumpstenTargetSlot(kParamPeakFreq2)];
+        check(l.curve == thumpsten::kEnvMod && std::fabs(l.low - 250.0f) < 0.01f && std::fabs(l.high - 1000.0f) < 0.01f, "former MOD attached");
+        check(erase("Old"), "delete");
     }
     check(!erase("Calm"), "delete a missing preset fails");
 

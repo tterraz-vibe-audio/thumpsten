@@ -156,11 +156,14 @@ boutons sans effet avec les autres réglages sont grisés.
 
 \subsection{Le bas de la fenêtre}
 \begin{itemize}
-\item \textbf{KICK} : le kick à \ctl{NOTE}, calculé par le moteur à la fréquence de l'hôte :
+\item \textbf{CURVES} : le kick à \ctl{NOTE}, calculé par le moteur à la fréquence de l'hôte :
   forme d'onde (orange) et hauteur de l'oscillateur (bleu, échelle de droite en Hz). Pointillés :
   fin de \ctl{HOLD} ; tirets : début de la queue en direct (mode Live).
 \item \textbf{Enveloppes} (courbe dorée sur le kick), choisies à gauche : \ctl{OUT} est le volume de la
-  sortie, appliqué avant l'écrêteur ; \ctl{1} à \ctl{6} sont des courbes libres (section~\ref{sec:courbes}).
+  sortie, appliqué avant l'écrêteur ; \ctl{BODY} est le volume du corps seul, avant les étages : il dose ce qui est
+  saturé, et le \ctl{SUB} le suit, mais ni le punch ni le clic (en tirets, l'enveloppe d'\ctl{ATTACK}, \ctl{HOLD} et \ctl{DECAY},
+  qu'elle multiplie et qui se règle à leurs boutons ; en aplat, le volume obtenu) ; \ctl{1} à \ctl{6} sont des courbes libres
+  (section~\ref{sec:courbes}) ; \ctl{MOD} montre l'oscillation de la section \ctl{MOD}, qui ne se dessine pas.
   Elles vont du début à la fin du kick ; les autres courbes actives sont tracées en fin, un point
   marque leur bouton. Glissez un point (\textsf{Maj} : fin ; les deux bouts ne bougent qu'en hauteur) ;
   glissez le petit losange d'un segment pour le courber (vers le haut : il se bombe vers le haut) ;
@@ -374,16 +377,19 @@ jouée (fa~1 : 44\,Hz). Avec les deux, le grave grossit : si l'écrêteur travai
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Bouton & Plage & Défaut & Rôle \\ \midrule
-\ctl{S1 | S2 | S3} & & S1 & étage visé \\
+\ctl{MOVES...} & & rien & réglages que \ctl{MOD} fait bouger \\
 \ctl{RATE} & 0,1 -- 20\,Hz & 2\,Hz & vitesse \\
-\ctl{DEPTH} & 0 -- 3 octaves & 0 & profondeur ; 0 : coupée \\ \bottomrule
+\ctl{DEPTH} & 0 -- 100\,\% & 100\,\% & part de la course ; 0 : immobile au milieu \\ \bottomrule
 \end{tabularx}
 
 \medskip
-Pendant la queue, la cloche 1 de l'\ctl{EQ} de l'étage choisi monte et descend de
-\ctl{DEPTH} octaves : une queue longue ou tenue (\ctl{SUSTAIN}) reste vivante. Il faut un
-gain à cette cloche (par exemple $+12$\dB), et de préférence un étage actif après lui. Elle part
-du même point à chaque note, dans les deux modes. Avec \ctl{WET} coupé dans \ctl{SUB}, le grave ne bouge pas.
+\ctl{MOD} déplace autant de réglages que l'on veut, comme une courbe libre, mais en va-et-vient pendant la queue : une
+queue longue ou tenue (\ctl{SUSTAIN}, où les courbes se figent) reste vivante. Un clic sur \ctl{MOVES...} ouvre le
+panneau des courbes (section~\ref{sec:courbes}) : choisissez les réglages, puis leurs valeurs \ctl{BOTTOM} et
+\ctl{TOP} ; au départ, elles entourent la valeur du bouton. Avant la queue, chaque réglage est au milieu ;
+l'oscillation part de là à chaque note, dans les deux modes. Une courbe libre peut déplacer \ctl{DEPTH} : l'oscillation
+arrive alors peu à peu. Pour l'effet de la version 1.3.0, attachez \ctl{BELL 1 FREQ} d'un étage ; ses préréglages sont
+convertis, et ses projets jouent comme avant (un clic sur le bouton les convertit). Avec \ctl{WET} coupé dans \ctl{SUB}, le grave ne bouge pas.
 
 \subsection{5, 7, 8 STAGE 1, 2, 3 : la distorsion}
 
@@ -410,15 +416,17 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 
 \medskip
 \textbf{Égaliseur.} À côté de \ctl{DRIVE}, le graphique \ctl{EQ} montre la réponse de ses filtres ; un clic
-l'ouvre en grand, à la place du kick : le coupe-bas (\ctl{L}), quatre cloches et le coupe-haut (\ctl{H}). \ctl{MOD}
-fait bouger la cloche 1 ; l'hôte la nomme \emph{Peak}. Sous \ctl{DRIVE}, \ctl{PRE | POST} place tout l'égaliseur de
+l'ouvre en grand, à la place du kick : le coupe-bas (\ctl{L}), quatre cloches et le coupe-haut (\ctl{H}). L'hôte
+nomme la cloche 1 \emph{Peak}. Sous \ctl{DRIVE}, \ctl{PRE | POST} place tout l'égaliseur de
 l'étage : \ctl{POST} (par défaut), après la saturation, il façonne le résultat et ce que l'étage suivant saturera ;
 \ctl{PRE}, avant \ctl{DRIVE}, il façonne ce que l'étage lui-même sature : une bosse y distord davantage, et un
 coupe-haut n'enlève plus les harmoniques créées par l'étage. Le changement s'entend au kick suivant.
 Glissez un point pour régler fréquence et gain (Maj : fin) ; molette sur un point : Q ; clic droit : coupé ;
 double-clic : valeur par défaut ; double-clic ailleurs : une cloche encore coupée vient à cet endroit. Les
-onglets au-dessus du graphique passent du kick (\ctl{KICK}) à l'égaliseur d'un étage (\ctl{EQ STAGE 1} à
-\ctl{3}) et retour. Un point sur l'onglet signale qu'un filtre de l'étage agit. Un étage sur \ctl{OFF} est contourné, égaliseur compris.
+onglets au-dessus du graphique passent du kick et de ses courbes (\ctl{CURVES}) à l'égaliseur d'un étage (\ctl{EQ STAGE 1} à
+\ctl{3}) et retour. Un point sur l'onglet signale qu'un filtre de l'étage agit.
+Derrière la réponse, en bleu, le spectre de la queue à la sortie de l'étage, son égaliseur compris, sans ce qui vient après ; il
+montre où sont la fondamentale et les harmoniques. Son échelle va de $-84$\dBFS{} en bas à $+24$\dBFS{} en haut. Un étage sur \ctl{OFF} est contourné, égaliseur compris.
 
 \medskip
 Formes par défaut : SOFT, OFF, OFF. Les filtres d'un étage décident de ce que l'étage suivant

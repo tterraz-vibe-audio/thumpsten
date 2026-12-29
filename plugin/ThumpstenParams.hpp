@@ -96,9 +96,9 @@ enum ThumpstenParam {
     kParamClickRoute,      // where the click is added (ThumpstenRoute)
     // modulation of the tail: the peak frequency of a stage moves up and down (a sine, from its centre at
     // the start of the tail); without effect if the stage is off or its peak gain 0
-    kParamModTarget,       // stage, 0-2
-    kParamModRate,         // Hz
-    kParamModDepth,        // octaves, each way (0 = off)
+    kParamModTarget,       // until 1.3.0, still played: stage (0-2) whose bell 1 is modulated by Mod depth
+    kParamModRate,         // Hz, of the settings attached to MOD (KickEnvelopes) and of Mod depth
+    kParamModDepth,        // until 1.3.0, still played: octaves, each way (0 = off); no knob any more
     // stereo, before the clipper: the sound above Width above is spread, the lows stay in the centre
     kParamWidth,           // % (0 = off)
     kParamWidthAbove,      // Hz
@@ -110,6 +110,7 @@ enum ThumpstenParam {
     kParamBellsLast = kParamBells + 26,
     // equalizer of a stage (cuts and bells): 0 after its shaper, 1 before its drive
     kParamEqPre1, kParamEqPre2, kParamEqPre3,
+    kParamModAmount,       // %, part of the way from the middle to the bottom and the top of each setting attached to MOD
     kParamCount
 };
 
@@ -270,9 +271,9 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "sub_dry",      "Sub dry",      "dB", -60.0f,    12.0f,   -60.0f, false },
     { "sub_split",    "Sub split",    "Hz", 30.0f,    600.0f,   120.0f, false },
     { "click_route",  "Click route",  "",     0.0f,     4.0f,     1.0f, true  },
-    { "mod_target",   "Mod target",   "",     0.0f,     2.0f,     0.0f, true  },
+    { "mod_target",   "Mod target (old)", "",     0.0f,     2.0f,     0.0f, true  },
     { "mod_rate",     "Mod rate",     "Hz",   0.1f,    20.0f,     2.0f, false },
-    { "mod_depth",    "Mod depth",    "oct",  0.0f,     3.0f,     0.0f, false },
+    { "mod_depth",    "Mod depth (old)", "oct",  0.0f,     3.0f,     0.0f, false },
     { "width",        "Width",        "%",    0.0f,   100.0f,     0.0f, false },
     { "width_above",  "Width above",  "Hz", 100.0f,  2000.0f,   300.0f, false },
     { "click_stereo", "Click stereo", "",     0.0f,     1.0f,     0.0f, true  },
@@ -281,6 +282,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "eq1_pre",      "EQ 1 position", "",    0.0f,     1.0f,     0.0f, true  },
     { "eq2_pre",      "EQ 2 position", "",    0.0f,     1.0f,     0.0f, true  },
     { "eq3_pre",      "EQ 3 position", "",    0.0f,     1.0f,     0.0f, true  },
+    { "mod_amount",   "Mod depth",    "%",    0.0f,   100.0f,   100.0f, false },
     // not of the kick
     { "level",        "Output level", "dB", -60.0f,     6.0f,   -60.0f, false },
     { "tempo",        "Tempo",        "BPM", 40.0f,   400.0f,   150.0f, false },
@@ -322,7 +324,7 @@ static inline int thumpstenTarget(const int slot)
     static const int drive[kStageCount] = { kParamDrive1, kParamDrive2, kParamDrive3 };
     static const int others[kOtherTargetCount] = {
         kParamWave, kParamTune, kParamPunchLevel, kParamPunchTone, kParamSweepGain, kParamSweepEnd, kParamSweepQ,
-        kParamSubDry, kParamSubWet, kParamSubSplit, kParamModDepth, kParamModRate,
+        kParamSubDry, kParamSubWet, kParamSubSplit, kParamModAmount, kParamModRate,
         kParamOutLowCut, kParamOutput, kParamWidth, kParamWidthAbove };
     if (slot >= kStageSlots)
         return others[slot - kStageSlots];

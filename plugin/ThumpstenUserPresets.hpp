@@ -279,6 +279,8 @@ static inline bool load(const std::string& name, float values[kParamCount],
         values[kParamPunchSource] = static_cast<float>(kPunchSample);
         values[kParamPunchWave] = static_cast<float>(kWaveSine);
     }
+    if (envelope != nullptr)
+        thumpsten::convertOldModulation(values, *envelope);
     return true;
 }
 

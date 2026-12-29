@@ -1760,6 +1760,170 @@ int main()
         check(before < 2e-3 && after > 0.02, fmt("modulation turned up while held: %g before, %g after", before, after));
     }
 
+    // MOD: settings attached to it
+    {
+        const auto joined = [](const float* const q, const KickEnvelopes& k, std::vector<float>& out) {
+            RenderedKick r;
+            renderKickAndTail(q, 50.0, 48000, r, 0, &k);
+            out.assign(r.samples.begin(), r.samples.begin() + r.tailStart);
+            out.resize(r.samples.size());
+            KickVoice v = r.tail;
+            v.release();
+            v.process(out.data() + r.tailStart, static_cast<long>(out.size()) - r.tailStart);
+        };
+        const auto largest = [](const std::vector<float>& x, const std::vector<float>& y) {
+            double g = x.size() == y.size() ? 0.0 : 1e9;
+            for (size_t i = 0; i < std::min(x.size(), y.size()); ++i)
+                g = std::max(g, std::fabs(static_cast<double>(x[i]) - y[i]));
+            return g;
+        };
+        std::vector<float> a, b, c;
+        // the former modulation, converted: the same movement
+        for (int st = 0; st < kStageCount; ++st)
+        {
+            thumpstenApplyPreset(2, p);
+            const int peak = st == 0 ? kParamPeakFreq1 : st == 1 ? kParamPeakFreq2 : kParamPeakFreq3;
+            p[peak] = 600.0f; p[peak + 1] = 12.0f; p[peak + 2] = 2.0f;
+            renderKick(p, 50.0, 48000, c, false);
+            p[kParamModTarget] = static_cast<float>(st); p[kParamModDepth] = 1.5f; p[kParamModRate] = 7.0f;
+            renderKick(p, 50.0, 48000, a, false);
+            KickEnvelopes k;
+            convertOldModulation(p, k);
+            check(p[kParamModDepth] == 0.0f && k.curveOf(peak) == kEnvMod, "former modulation attached to MOD");
+            renderKick(p, 50.0, 48000, b, false, 0, &k);
+            const double gap = largest(a, b), heard = largest(a, c);
+            check(gap < 1e-3 && heard > 0.05, fmt("former modulation == attached to MOD: gap %g, heard %g", gap, heard));
+        }
+        // any setting, the dry/wet too: heard, within 0 dBFS, rendered == head + tail (bit); depth 0: the middle
+        thumpstenApplyPreset(2, p);
+        p[kParamModRate] = 9.0f;
+        for (const int t : { static_cast<int>(kTargetWet), kTargetWet + 2, static_cast<int>(kParamDrive1), static_cast<int>(kParamHighCut2),
+                             static_cast<int>(kParamOutput), static_cast<int>(kParamTune), static_cast<int>(kParamSweepEnd) })
+        {
+            KickEnvelopes k, middle;
+            const float lo = thumpstenTargetMin(t), hi = thumpstenTargetMax(t);
+            const float low = thumpstenCurveValue(t, 0.4, lo, hi), high = thumpstenCurveValue(t, 0.7, lo, hi);
+            k.attach(thumpstenTargetSlot(t), kEnvMod, low, high);
+            middle.attach(thumpstenTargetSlot(t), kEnvCurve1, low, high);
+            middle.e[kEnvCurve1].g[0] = middle.e[kEnvCurve1].g[1] = 0.5f;
+            const std::string name = thumpstenTargetSymbol(t);
+            renderKick(p, 50.0, 48000, a, false, 0, &k);
+            joined(p, k, b);
+            check(a == b, "MOD, rendered == head + tail (bit): " + name);
+            renderKick(p, 50.0, 48000, b, false, 0, &middle);
+            const long tail = KickVoice::tailStartSamples(p, 50.0, 48000);
+            double before = 0.0;
+            for (long i = 0; i < tail; ++i)
+                before = std::max(before, std::fabs(static_cast<double>(a[i]) - b[i]));
+            bool good = largest(a, b) > 0.003 && before < 1e-5;
+            for (const float y : a)
+                good = good && std::isfinite(y) && std::fabs(y) <= 1.0f;
+            check(good, "MOD, from the middle, from the tail on: " + name + fmt(" (gap %g, before %g)", largest(a, b), before));
+            p[kParamModAmount] = 0.0f;
+            renderKick(p, 50.0, 48000, c, false, 0, &k);
+            check(largest(b, c) < 1e-5, "MOD, depth 0: the middle: " + name + fmt(" (gap %g)", largest(b, c)));
+            p[kParamModAmount] = 100.0f;
+        }
+        // held: goes on, the same after a period (5 Hz: 10 of the note)
+        thumpstenApplyPreset(1, p);
+        p[kParamGlide] = 0.0f; p[kParamMode] = 1.0f; p[kParamSustain] = 1.0f; p[kParamModRate] = 5.0f;
+        KickEnvelopes k;
+        k.attach(thumpstenTargetSlot(kParamDrive1), kEnvMod, 3.0f, 24.0f);
+        k.attach(thumpstenTargetSlot(kParamHighCut2), kEnvMod, 9000.0f, 500.0f);
+        std::vector<float> x(96000);
+        KickVoice v;
+        v.setEnvelopes(k);
+        v.start(p, 50.0, 48000);
+        v.process(x.data(), 96000);
+        double same = 0.0, other = 0.0;
+        for (long i = 48000; i < 62400; ++i)
+        {
+            same = std::max(same, std::fabs(static_cast<double>(x[i]) - x[i + 9600]));
+            other = std::max(other, std::fabs(static_cast<double>(x[i]) - x[i + 4800]));
+        }
+        check(same < 0.01 && other > 0.05, fmt("MOD while held: gap %g after a period, %g after half", same, other));
+        // nothing heard: a stage off
+        thumpstenApplyPreset(2, p);
+        p[kParamShape3] = kShapeOff;
+        KickEnvelopes off;
+        off.attach(thumpstenTargetSlot(kParamDrive3), kEnvMod, 0.0f, 20.0f);
+        off.attach(thumpstenTargetSlot(kTargetWet + 2), kEnvMod, 0.0f, 1.0f);
+        renderKick(p, 50.0, 48000, a, false, 0, &off);
+        renderKick(p, 50.0, 48000, b, false);
+        check(a == b, "MOD on a stage off: nothing (bit)");
+        // text; not on itself
+        KickEnvelopes back;
+        off.e[kEnvOutput].g[1] = 0.25f;
+        off.attach(thumpstenTargetSlot(kParamModRate), kEnvCurve1, 0.5f, 8.0f);
+        check(back.fromString(off.toString().c_str()) && back == off, "MOD: text read back");
+        off.attach(thumpstenTargetSlot(kParamModAmount), kEnvMod);
+        off.sanitize();
+        check(back == off, "MOD does not move itself");
+        KickEnvelopes only;
+        only.attach(thumpstenTargetSlot(kParamWave), kEnvMod, 0.0f, 3.0f);
+        check(back.fromString(only.toString().c_str()) && back == only && !back.flat(), "MOD alone: text read back");
+    }
+
+    // curve of the body: its volume before the stages, the sub with it
+    {
+        const auto shape = [](UserEnvelope& e) {
+            e.g[1] = 0.2f;
+            e.insert(0.3f, 0.5f);
+            e.t[1] = 0.6f;
+        };
+        std::vector<float> a, b, c;
+        // no stage: the same as the curve of the output (same place in a linear chain, but for the high-pass and the latency)
+        clean(p);
+        p[kParamOutLowCut] = kThumpstenParams[kParamOutLowCut].min;
+        p[kParamHold] = 200.0f; p[kParamDecay] = 1000.0f; p[kParamLength] = 600.0f;
+        KickEnvelopes body, out;
+        shape(body.e[kEnvBody]);
+        shape(out.e[kEnvOutput]);
+        renderKick(p, 50.0, 48000, a, false, 0, &body);
+        renderKick(p, 50.0, 48000, b, false, 0, &out);
+        renderKick(p, 50.0, 48000, c, false);
+        double gap = 0.0, heard = 0.0;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            gap = std::max(gap, std::fabs(static_cast<double>(a[i]) - b[i]));
+            heard = std::max(heard, std::fabs(static_cast<double>(a[i]) - c[i]));
+        }
+        check(gap < 0.02 && heard > 0.2, fmt("body curve, clean kick == output curve: gap %g, heard %g", gap, heard));
+        // the punch keeps its level; at 0, the body and the sub are silent
+        KickEnvelopes none;
+        none.e[kEnvBody].g[0] = none.e[kEnvBody].g[1] = 0.0f;
+        p[kParamSubDry] = 0.0f;
+        renderKick(p, 50.0, 48000, a, false, 0, &none);
+        check(std::all_of(a.begin(), a.end(), [](const float y) { return y == 0.0f; }), "body curve at 0: body and sub silent");
+        p[kParamPunchLevel] = -6.0f;
+        renderKick(p, 50.0, 48000, a, false, 0, &none);
+        check(rms(a, 0, 480) > 0.01, "body curve at 0: the punch is heard");
+        // before the stages: another sound than the output curve; rendered == head + tail (bit); flat: nothing (bit)
+        for (int preset = 0; preset < 3; ++preset)
+        {
+            thumpstenApplyPreset(preset, p);
+            renderKick(p, 50.0, 48000, a, false, 0, &body);
+            renderKick(p, 50.0, 48000, b, false, 0, &out);
+            check(a != b, "body curve: before the stages");
+            RenderedKick r;
+            renderKickAndTail(p, 50.0, 48000, r, 0, &body);
+            b.assign(r.samples.begin(), r.samples.begin() + r.tailStart);
+            b.resize(r.samples.size());
+            KickVoice v = r.tail;
+            v.release();
+            v.process(b.data() + r.tailStart, static_cast<long>(b.size()) - r.tailStart);
+            check(a == b, "body curve: rendered == head + tail (bit)");
+        }
+        KickEnvelopes back, both = body;
+        both.e[kEnvOutput] = out.e[kEnvOutput];
+        both.attach(thumpstenTargetSlot(kParamDrive1), kEnvMod, 3.0f, 9.0f);
+        both.attach(thumpstenTargetSlot(kParamDrive2), kEnvCurveEnd - 1, 3.0f, 9.0f);
+        check(back.fromString(both.toString().c_str()) && back == both && back.fromString(body.toString().c_str()) && back == body, "body curve: text read back");
+        both.attach(thumpstenTargetSlot(kParamDrive1), kEnvBody);
+        both.sanitize();
+        check(both.curveOf(kParamDrive1) == -1, "the body curve moves no setting");
+    }
+
     // stereo: two voices, one for each channel
     {
         float p[kParamCount];
@@ -2276,16 +2440,18 @@ int main()
         p[kParamPunchLevel] = -6.0f;
         p[kParamSubDry] = -9.0f;
         p[kParamSweepGain] = 12.0f;
+        KickEnvelopes swing;   // for the depth of MOD
+        swing.attach(thumpstenTargetSlot(kParamDrive1), kEnvMod, 6.0f, 20.0f);
         for (int i = kStageSlots; i < kTargetSlots; ++i)
         {
             const int t = thumpstenTarget(i);
-            KickEnvelopes k;
+            KickEnvelopes k = swing;
             UserEnvelope& e = attach(k, i % kCurveCount, t);
             e.g[0] = e.g[1] = 0.6f;
             std::memcpy(q, p, sizeof(q));
             q[t] = thumpstenCurveValue(t, 0.6f, kThumpstenParams[t].min, kThumpstenParams[t].max);
             renderKick(p, hz, fs, a, false, 0, &k, nullptr, 0, 1);
-            renderKick(q, hz, fs, b, false, 0, nullptr, nullptr, 0, 1);
+            renderKick(q, hz, fs, b, false, 0, &swing, nullptr, 0, 1);
             check(a == b, std::string("constant curve == knob (bit): ") + thumpstenTargetSymbol(t));
             e.g[1] = 0.1f;
             renderKick(p, hz, fs, b, false, 0, &k, nullptr, 0, 1);
@@ -2297,9 +2463,9 @@ int main()
         // flat at the value of the knob, everything off: nothing (bit); leaving it: heard, in stereo for the width
         thumpstenApplyPreset(2, p);
         p[kParamSubDry] = p[kParamPunchLevel] = kThumpstenParams[kParamSubDry].min;
-        p[kParamSubWet] = p[kParamModDepth] = p[kParamWidth] = p[kParamSweepGain] = p[kParamWave] = 0.0f;
+        p[kParamSubWet] = p[kParamWidth] = p[kParamSweepGain] = p[kParamWave] = 0.0f;
         renderKick(p, hz, fs, b, false, 0, nullptr, nullptr, 0, 1);
-        for (const int t : { kParamSubDry, kParamSubWet, kParamPunchLevel, kParamModDepth, kParamWidth, kParamSweepGain, kParamWave, kParamTune })
+        for (const int t : { kParamSubDry, kParamSubWet, kParamPunchLevel, kParamWidth, kParamSweepGain, kParamWave, kParamTune })
         {
             KickEnvelopes k;
             const bool top = t == kParamSubWet || t == kParamTune;

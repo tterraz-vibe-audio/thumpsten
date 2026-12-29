@@ -153,11 +153,14 @@ the other settings are greyed out.
 
 \subsection{The bottom of the window}
 \begin{itemize}
-\item \textbf{KICK}: the kick at \ctl{NOTE}, computed by the engine at the rate of the host:
+\item \textbf{CURVES}: the kick at \ctl{NOTE}, computed by the engine at the rate of the host:
   waveform (orange) and pitch of the oscillator (blue, right scale in Hz). Dotted: end of
   \ctl{HOLD}; dashed: start of the live tail (Live mode).
 \item \textbf{Envelopes} (gold curve on the kick), chosen at the left: \ctl{OUT} is the volume of the
-  output, applied before the clipper; \ctl{1} to \ctl{6} are free curves (section~\ref{sec:curves}).
+  output, applied before the clipper; \ctl{BODY} is the volume of the body alone, before the stages: it sets how much is
+  saturated, and the \ctl{SUB} follows it, but neither the punch nor the click (dashed, the envelope of \ctl{ATTACK}, \ctl{HOLD} and \ctl{DECAY}, which it
+  multiplies and which is set with their knobs; filled, the volume that results); \ctl{1} to \ctl{6} are free curves
+  (section~\ref{sec:curves}); \ctl{MOD} shows the swing of the \ctl{MOD} section, which is not drawn by hand.
   They run from the start to the end of the kick; the other active curves are drawn thin, a dot marks
   their button. Drag a
   point (\textsf{Shift}: fine; the two ends only move up and down); drag the small diamond of a
@@ -367,16 +370,19 @@ both up, the low end grows: if the clipper works too much, turn \ctl{OUTPUT} dow
 \noindent\begin{tabularx}{\textwidth}{@{}lllL@{}}
 \toprule
 Knob & Range & Default & Role \\ \midrule
-\ctl{S1 | S2 | S3} & & S1 & the stage \\
+\ctl{MOVES...} & & nothing & settings moved by \ctl{MOD} \\
 \ctl{RATE} & 0.1 -- 20\,Hz & 2\,Hz & speed \\
-\ctl{DEPTH} & 0 -- 3 octaves & 0 & depth; 0: off \\ \bottomrule
+\ctl{DEPTH} & 0 -- 100\,\% & 100\,\% & part of the way; 0: still, in the middle \\ \bottomrule
 \end{tabularx}
 
 \medskip
-During the tail, bell 1 of the \ctl{EQ} of the chosen stage goes up and down by
-\ctl{DEPTH} octaves: a long or held tail (\ctl{SUSTAIN}) keeps moving. That bell needs a
-gain ($+12$\dB for instance), and preferably an active stage after it. It starts from the same
-point at every note, in both modes. With \ctl{WET} off in \ctl{SUB}, the low end does not move.
+\ctl{MOD} moves as many settings as you like, as a free curve does, but back and forth during the tail: a long or held
+tail (\ctl{SUSTAIN}, where the curves freeze) keeps moving. A click on \ctl{MOVES...} opens the panel of the curves
+(section~\ref{sec:curves}): choose the settings, then their \ctl{BOTTOM} and \ctl{TOP}; at first they surround the value of
+the knob. Before the tail, each setting is in the middle; the swing starts from there at every note, in both modes. A
+free curve can move \ctl{DEPTH}: the swing then comes in little by little. For the effect of version 1.3.0, attach
+\ctl{BELL 1 FREQ} of a stage; its presets are converted, and its projects play as before (a click on the button converts
+them). With \ctl{WET} off in \ctl{SUB}, the low end does not move.
 
 \subsection{5, 7, 8 STAGE 1, 2, 3: the distortion}
 
@@ -403,15 +409,17 @@ Knob & Range & Default & Role \\ \midrule
 
 \medskip
 \textbf{Equalizer.} Beside \ctl{DRIVE}, the \ctl{EQ} plot shows the response of its filters; a click opens
-it large, in the place of the kick: the low cut (\ctl{L}), four bells and the high cut (\ctl{H}). \ctl{MOD} moves
-bell 1; the host calls it \emph{Peak}. Under \ctl{DRIVE}, \ctl{PRE | POST} places the whole equalizer of the stage:
+it large, in the place of the kick: the low cut (\ctl{L}), four bells and the high cut (\ctl{H}). The host calls bell 1
+\emph{Peak}. Under \ctl{DRIVE}, \ctl{PRE | POST} places the whole equalizer of the stage:
 \ctl{POST} (default), after the saturation, it shapes the result and what the next stage will saturate; \ctl{PRE},
 before \ctl{DRIVE}, it shapes what the stage itself saturates: a bump there distorts more, and a high cut no longer
 removes the harmonics made by the stage. The change is heard from the next kick on. Drag
 a point for its frequency and gain (Shift: fine); wheel on a point: Q; right-click: off; double-click: default;
 double-click elsewhere: a bell that is still off comes there. The tabs above the plot
-go from the kick (\ctl{KICK}) to the equalizer of a stage (\ctl{EQ STAGE 1} to \ctl{3}) and back. A dot on the
-tab tells that a filter of the stage is on. A stage
+go from the kick and its curves (\ctl{CURVES}) to the equalizer of a stage (\ctl{EQ STAGE 1} to \ctl{3}) and back. A dot on the
+tab tells that a filter of the stage is on. Behind the response, in blue, the spectrum of the tail as it leaves the
+stage, its equalizer included, without what comes after; it shows where the fundamental and the harmonics are. Its scale
+goes from $-84$\dBFS{} at the bottom to $+24$\dBFS{} at the top. A stage
 set to \ctl{OFF} is bypassed, its equalizer too.
 
 \medskip
