@@ -109,7 +109,7 @@ protected:
             enumeration(p, kModTargetNames, 3);
             break;
         case kParamClipper:
-            enumeration(p, kClipperNames, kClipperCount);
+            enumeration(p, kClipperNames, kClipperCount - kClipperSoft, kClipperSoft);
             break;
         case kParamSustain:
         case kParamLegato:
@@ -210,7 +210,7 @@ protected:
     void setParameterValue(const uint32_t index, const float value) override
     {
         if (index < static_cast<uint32_t>(kParamCount))
-            fPlayer.setParam(static_cast<int>(index), value);
+            fPlayer.setParam(static_cast<int>(index), index == kParamClipper ? thumpstenAccept(kParamClipper, value) : value);
         else if (index == kParamTempo)
             fTempo = value;
     }
@@ -307,13 +307,13 @@ private:
                          getSampleRate(), frames, phase, fEvents, n, kMaxEvents + kMaxLoopEvents);
     }
 
-    static void enumeration(Parameter& p, const char* const* names, const int count)
+    static void enumeration(Parameter& p, const char* const* names, const int count, const int first = 0)
     {
         p.hints |= kParameterIsInteger;
         ParameterEnumerationValue* const v = new ParameterEnumerationValue[count];
         for (int i = 0; i < count; ++i)
         {
-            v[i].value = static_cast<float>(i);
+            v[i].value = static_cast<float>(first + i);
             v[i].label = names[i];
         }
         p.enumValues.count = static_cast<uint8_t>(count);

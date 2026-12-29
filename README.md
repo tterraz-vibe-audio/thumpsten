@@ -30,7 +30,7 @@ and a noise **click**.
 - **Sub**: below **Split**, one fader for the body without distortion (**Dry**), one for the distorted kick
   (**Wet**), for a clean low end under a hard drive.
 - **Modulation** of the tail: bell 1 of the EQ of a stage goes up and down, for long or held tails.
-- **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard).
+- **Output**: low cut, gain and a clipper to 0 dBFS (soft or hard, always on).
 - **Stereo**: **Width** of the mids and highs (the lows stay centred, and the mono sum too), a stereo click, stereo
   punch samples.
 - **Mute, solo, bypass** of each part of the kick, to listen to it or export it alone.

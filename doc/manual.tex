@@ -451,13 +451,13 @@ Knob & Range & Default & Role \\ \midrule
 \ctl{OUTPUT} & $-24$ -- $+12$\dB & $-1$\dB & gain before the clipper \\
 \ctl{WIDTH} & 0 -- 100\,\% & off & stereo width of the mids and highs; 0: off \\
 \ctl{ABOVE} & 100 -- 2000\,Hz & 300\,Hz & \ctl{WIDTH} acts above this frequency \\
-\ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & clipper to 0\dBFS \\ \bottomrule
+\ctl{CLIPPER} & SOFT | HARD & SOFT & clipper to 0\dBFS, always on \\ \bottomrule
 \end{tabularx}
 
 \medskip
 In \ctl{SOFT}, the clipper is linear up to $-3$\dBFS, then rounds the peaks up to 0\dBFS; in \ctl{HARD},
-it is linear up to 0\dBFS, then flat: louder and harsher. Without it, the level
-may go over 0\dBFS. The volume envelope drawn on the kick acts just before the clipper.
+it is linear up to 0\dBFS, then flat: louder and harsher. The output never
+goes over 0\dBFS; a former project set to \ctl{OFF} opens in \ctl{HARD}. The volume envelope drawn on the kick acts just before the clipper.
 \ctl{LEVEL} shows the peak at the output of the plugin. The MIDI velocity sets
 the level of the kick (127: full level, linear in amplitude).
 

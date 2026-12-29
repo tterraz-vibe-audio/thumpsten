@@ -196,7 +196,7 @@ static const Rect kMode    = { 1172, 104, 134, 26 };     // RENDERED | LIVE
 static const Rect kSustain = { 1312, 104, 82, 26 };
 static const Rect kLegato  = { 1400, 104, 78, 26 };
 static const Rect kModTarget = { 1030, 98, 108, 22 };  // S1 | S2 | S3
-static const Rect kClipper = { 1268, 374, 108, 22 };    // OFF | SOFT | HARD
+static const Rect kClipper = { 1268, 374, 108, 22 };    // SOFT | HARD
 static const float kMeterX = 1388.0f, kMeterY = 388.0f, kMeterW = 62.0f, kMeterH = 9.0f;
 
 static const Rect kPreset  = { 790, 16, 230, 26 };     // drop-down box; the list opens below it
@@ -310,7 +310,7 @@ static const KnobDef kKnobs[] = {
       "High-pass at the output (12 dB/octave): removes the sub rumble and the DC of the asymmetric "
       "shaper." },
     { kParamOutput, 1328.0f, kRow2, 18.0f, "OUTPUT",
-      "Gain before the clipper. With CLIPPER on, the peaks above -3 dBFS are rounded to 0 dBFS." },
+      "Gain before the clipper: higher, louder and more clipped. The output never goes over 0 dBFS." },
     { kParamWidth, 1389.0f, kRow2, 18.0f, "WIDTH",
       "Stereo: spreads the mids and highs between left and right, before the clipper. The lows stay in the "
       "centre; in mono, the kick sounds as without it. 0: off." },
@@ -427,8 +427,8 @@ static const Zone kZones[kNumZones] = {
       "Live mode: a note played while another key is held moves the tail to its pitch (in PORTAMENTO) "
       "instead of starting a new kick; releasing it goes back to the note still held." },
     { kClipper, "CLIPPER",
-      "Clipper at the output. SOFT: linear to -3 dBFS, then a rounded shoulder to 0 dBFS. HARD: linear to "
-      "0 dBFS, then flat, louder and harsher. OFF: the level may go over 0 dBFS." },
+      "Clipper at the output, always on. SOFT: linear to -3 dBFS, then a rounded shoulder to 0 dBFS. HARD: linear to "
+      "0 dBFS, then flat, louder and harsher." },
     { { kMeterX - 6, kMeterY - 16, 108, 26 }, "LEVEL", "Peak level at the output of the plugin, dBFS." },
     { kWave, "KICK",
       "The kick at NOTE, at the sample rate of the host: waveform and pitch of the oscillator (right "
@@ -526,7 +526,7 @@ static const char* const kWaveLabels[kPunchWaveCount] = { "SINE", "TRI", "SAW", 
 // in the order of the chain
 static const char* const kRouteLabels[kRouteCount] = { "S1", "S2", "S3", "OUT", "CLIP" };
 static const int kRouteOrder[kRouteCount] = { kIntoStage1, kIntoStage2, kIntoStage3, kIntoOutput, kIntoClipper };
-static const char* const kClipperLabels[kClipperCount] = { "OFF", "SOFT", "HARD" };
+static const char* const kClipperLabels[kClipperCount - kClipperSoft] = { "SOFT", "HARD" };   // from kClipperSoft
 static const int kShapeParam[3] = { kParamShape1, kParamShape2, kParamShape3 };
 
 // ------------------------------------------------------------------------------------------------
@@ -576,7 +576,7 @@ protected:
         if (thumpstenIsOutputParam(static_cast<int>(index)))
             return;   // keep the level (and the tempo of the host) of the screenshot
 #endif
-        fValues[index] = value;
+        fValues[index] = index == kParamClipper ? thumpstenAccept(kParamClipper, value) : value;
         if (thumpstenIsOutputParam(static_cast<int>(index)))
             fMeterChanged = true;
         else
@@ -938,7 +938,7 @@ protected:
         if (kClickStereo.contains(x, y)) { toggle(kParamClickStereo); return true; }
         if (kSustain.contains(x, y)) { toggle(kParamSustain); return true; }
         if (kLegato.contains(x, y)) { toggle(kParamLegato); return true; }
-        if (kClipper.contains(x, y)) { setOnce(kParamClipper, segmentAt(kClipper, x, kClipperCount)); return true; }
+        if (kClipper.contains(x, y)) { setOnce(kParamClipper, kClipperSoft + segmentAt(kClipper, x, kClipperCount - kClipperSoft)); return true; }
         if (fListen.any() && kAllOn.contains(x, y))
         {
             fListen = thumpsten::Listening();
@@ -1326,8 +1326,7 @@ private:
 
     static float clampValue(const int p, const float v)
     {
-        const ThumpstenParamInfo& q = kThumpstenParams[p];
-        return std::fmin(std::fmax(v, q.min), q.max);
+        return thumpstenAccept(p, v);
     }
 
     static float segmentAt(const Rect& r, const float x, const int count)
@@ -3786,7 +3785,7 @@ private:
         drawKnobs(kParamOutLowCut, kParamOutput);
         drawKnobs(kParamWidth, kParamWidthAbove);
         label(kSecOut.x + 14, kClipper.y + kClipper.h * 0.5f, 9, fT->dim, ALIGN_LEFT | ALIGN_MIDDLE, "CLIP", 1.5f);
-        segmented(kClipper, kClipperLabels, kClipperCount, static_cast<int>(std::lround(fValues[kParamClipper])), 9);
+        segmented(kClipper, kClipperLabels, kClipperCount - kClipperSoft, static_cast<int>(std::lround(fValues[kParamClipper])) - kClipperSoft, 9);
         drawMeter();
     }
 

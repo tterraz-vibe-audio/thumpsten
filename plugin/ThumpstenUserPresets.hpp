@@ -267,7 +267,7 @@ static inline bool load(const std::string& name, float values[kParamCount],
             in >> v;
             if (!in.fail() && (in.eof() || in.peek() == std::char_traits<char>::eof()) && std::isfinite(v))
             {
-                values[i] = std::fmin(std::fmax(v, kThumpstenParams[i].min), kThumpstenParams[i].max);
+                values[i] = thumpstenAccept(i, v);
                 sourceRead = sourceRead || i == kParamPunchSource;
             }
         }

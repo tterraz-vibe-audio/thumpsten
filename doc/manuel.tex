@@ -457,13 +457,13 @@ Bouton & Plage & Défaut & Rôle \\ \midrule
 \ctl{OUTPUT} & $-24$ -- $+12$\dB & $-1$\dB & gain avant l'écrêteur \\
 \ctl{WIDTH} & 0 -- 100\,\% & coupé & largeur stéréo des médiums et des aigus ; 0 : coupée \\
 \ctl{ABOVE} & 100 -- 2000\,Hz & 300\,Hz & \ctl{WIDTH} agit au-dessus de cette fréquence \\
-\ctl{CLIPPER} & OFF | SOFT | HARD & SOFT & écrêteur à 0\dBFS \\ \bottomrule
+\ctl{CLIPPER} & SOFT | HARD & SOFT & écrêteur à 0\dBFS, toujours actif \\ \bottomrule
 \end{tabularx}
 
 \medskip
 En \ctl{SOFT}, l'écrêteur est linéaire jusqu'à $-3$\dBFS puis arrondit les crêtes jusqu'à 0\dBFS ; en
-\ctl{HARD}, il est linéaire jusqu'à 0\dBFS puis plat : plus fort et plus dur. Sans lui, le
-niveau peut dépasser 0\dBFS. L'enveloppe de volume dessinée sur le kick agit juste avant
+\ctl{HARD}, il est linéaire jusqu'à 0\dBFS puis plat : plus fort et plus dur. La sortie ne
+dépasse jamais 0\dBFS ; un ancien projet réglé sur \ctl{OFF} s'ouvre sur \ctl{HARD}. L'enveloppe de volume dessinée sur le kick agit juste avant
 l'écrêteur. \ctl{LEVEL} montre la crête de la sortie du greffon. La vélocité MIDI
 règle le niveau du kick (127 : plein niveau, linéaire en amplitude).
 

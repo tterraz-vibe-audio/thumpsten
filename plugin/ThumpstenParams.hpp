@@ -53,7 +53,7 @@ enum ThumpstenParam {
     // output
     kParamOutLowCut,       // final high-pass (removes the DC of the asymmetric shaper), Hz
     kParamOutput,          // gain before the clipper, dB
-    kParamClipper,         // to 0 dBFS: 0 off, 1 soft, 2 hard
+    kParamClipper,         // to 0 dBFS, always on: 1 soft, 2 hard (0, off: the engine alone, for the measurements)
     // punch: a second oscillator, independent of the note (no Tune, legato, glide nor bend), its
     // pitch falling fast from Punch start to Punch end; added at one of five points (Punch route)
     kParamPunchLevel,      // level of its envelope at the start, dB (minimum = off; its peak if Punch
@@ -182,7 +182,7 @@ static const char* const kModTargetNames[3] = { "Stage 1", "Stage 2", "Stage 3" 
 
 enum ThumpstenClipper { kClipperOff = 0, kClipperSoft, kClipperHard, kClipperCount };
 
-static const char* const kClipperNames[kClipperCount] = { "Off", "Soft", "Hard" };
+static const char* const kClipperNames[kClipperCount - kClipperSoft] = { "Soft", "Hard" };   // from kClipperSoft
 
 enum ThumpstenShape { kShapeOff = 0, kShapeSoft, kShapeHard, kShapeFold, kShapeAsym, kShapeCount };
 
@@ -244,7 +244,7 @@ static const ThumpstenParamInfo kThumpstenParams[kParamTotal] = {
     { "high_cut3",    "High cut 3",   "Hz", 500.0f, 20000.0f, 20000.0f, false },
     { "out_low_cut",  "Out low cut",  "Hz",  10.0f,   200.0f,    25.0f, false },
     { "output",       "Output",       "dB", -24.0f,    12.0f,     0.0f, false },
-    { "clipper",      "Clipper",      "",     0.0f,     2.0f,     1.0f, true  },
+    { "clipper",      "Clipper",      "",     1.0f,     2.0f,     1.0f, true  },
     { "punch_level",  "Punch level",  "dB", -60.0f,     6.0f,   -60.0f, false },
     { "punch_source", "Punch source", "",     0.0f,     1.0f,     0.0f, true  },
     { "punch_wave",   "Punch wave",   "",     0.0f,     4.0f,     0.0f, true  },
@@ -288,6 +288,16 @@ enum ThumpstenMode { kModeRendered = 0, kModeLive };
 
 // ------------------------------------------------------------------------------------------------
 // Targets of the free curves drawn on the kick (UserEnvelope.hpp): the dry/wet of a stage (no knob of its
+// a value read from a project or a preset, within the range of its parameter.  Until 1.3.0 the clipper had an OFF (0):
+// read as HARD, the same samples as long as the kick stays within 0 dBFS
+static inline float thumpstenAccept(const int i, const float v)
+{
+    if (i == kParamClipper && v < 0.5f)
+        return static_cast<float>(kClipperHard);
+    const ThumpstenParamInfo& q = kThumpstenParams[i];
+    return v < q.min ? q.min : v > q.max ? q.max : v;
+}
+
 // own), a parameter of a stage (its drive and all its equalizer), or one of kOtherTargets: the settings of the rest
 // of the kick that make sense while it plays (not the times, the selectors, nor the click, over in a few ms)
 enum { kTargetNone = -1, kTargetWet = kParamTotal };   // kTargetWet + stage

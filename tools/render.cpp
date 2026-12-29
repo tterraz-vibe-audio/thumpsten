@@ -218,7 +218,9 @@ int main(int argc, char** argv)
             }
             const ThumpstenParamInfo& q = kThumpstenParams[id];
             const float v = std::strtof(a.c_str() + eq + 1, nullptr);
-            overrides.push_back({ id, std::max(q.min, std::min(q.max, v)) });
+            // clipper=0: off, for the measurements only (doc/figures.py); the plugin has no such value
+            const float low = id == kParamClipper ? static_cast<float>(kClipperOff) : q.min;
+            overrides.push_back({ id, std::max(low, std::min(q.max, v)) });
             continue;
         }
         outPath = argv[i];

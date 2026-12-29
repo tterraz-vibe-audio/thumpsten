@@ -102,6 +102,24 @@ int main()
         check(load("bright", r, nullptr, &back) && back.empty(), "no sample saved: none");
         check(erase("Sampled"), "delete the preset with a sample");
     }
+    {
+        // the clipper is always on: OFF (until 1.3.0) is read as HARD, SOFT and HARD as they are
+        float old[kParamCount];
+        std::copy(a, a + kParamCount, old);
+        bool good = true;
+        for (const int c : { kClipperOff, kClipperSoft, kClipperHard })
+        {
+            old[kParamClipper] = static_cast<float>(c);
+            good = good && save("Old", old) && load("Old", r) && r[kParamClipper] == (c == kClipperSoft ? 1.0f : 2.0f);
+        }
+        check(good && erase("Old"), "clipper: OFF read as HARD");
+        float p[kParamCount];
+        for (int i = 0; i < kThumpstenPresetCount; ++i)
+        {
+            thumpstenApplyPreset(i, p);
+            check(p[kParamClipper] >= kClipperSoft, "factory preset: clipper on");
+        }
+    }
     check(!erase("Calm"), "delete a missing preset fails");
 
     // hand-written file: missing keys take the default, unknown lines are ignored, values are
