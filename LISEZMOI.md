@@ -369,6 +369,9 @@ dépôt, commun aux quatre greffons ; PNG par `inkscape logo.svg -o logo_512.png
   d'onde du punch. START et END sont alors ceux entendus en F1 (`kPunchTrackNote`), multipliés par note / F1 ; ni TUNE, ni glide, ni legato, ni bend ;
   sans effet sur NOISE et WAV (hauteur du sample : écartée). Coupé : kicks identiques au bit (84 rendus, 14 préréglages, 3 notes, 2 fréquences).
   Allumé dans Raw reverse, inchangé en F1. RANDOM le tire.
+- **Repère du sustain** (même jour, même demande) : la ligne pointillée de la fin de HOLD, sur le graphique CURVES, prend la couleur
+  des courbes et se nomme « sustain » en Live avec SUSTAIN ; sinon elle reste sans nom (« hold » retiré à sa demande). « tail » a le même trait et le même nom sur fond (`marker`). Vu dans les deux thèmes (Xephyr) ; bouton NOTE essayé à la souris.
+  Après un nouveau paramètre : recompiler `build/clap_host` avant `check_plugin.py` (`build.sh` le fait).
 - **RANDOM avec les réglages de la 1.4.0** (2026-12-29, demande de l'utilisateur ; **après la 1.4.0, non publié**) :
   tire aussi les cloches 2 à 4, PRE | POST et DEPTH de MOD ; OUTPUT reste toujours à sa valeur par défaut (celle du
   double-clic, −1 dB : `thumpstenStartValue`). Clipper, façon de jouer, courbes et réglages attachés à MOD gardés : une

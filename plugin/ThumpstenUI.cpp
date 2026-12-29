@@ -4542,14 +4542,17 @@ private:
             stroke();
         }
 
-        // end of Hold (dotted) and start of the live tail (dashed)
-        const double ah = fHoldEnd;   // Hold shortened if Length ends before (holdSamples)
-        dashedLine(r.x + r.w * static_cast<float>(ah / total), r, 2.0f, 4.0f);
+        // end of Hold (dotted); in Live, the start of the tail and, there, where Sustain holds the sound
+        const float hx = r.x + r.w * static_cast<float>(fHoldEnd / total);   // Hold shortened if Length ends before (holdSamples)
+        const bool held = liveMode() && fValues[kParamSustain] > 0.5f;
+        if (!held)
+            dashedLine(hx, r, 2.0f, 4.0f);
         if (liveMode())
         {
-            dashedLine(r.x + r.w * static_cast<float>(fTailStart / fs / total), r, 6.0f, 4.0f);
-            label(r.x + r.w * static_cast<float>(fTailStart / fs / total) + 4, r.y + 9, 8, fT->dim,
-                  ALIGN_LEFT | ALIGN_MIDDLE, "tail", 0.5f);
+            const float tx = r.x + r.w * static_cast<float>(fTailStart / fs / total);
+            if (held)
+                marker(hx, r, "sustain", 46.0f, std::fabs(hx - tx) < 52.0f ? 1 : 0);   // names too close: one under the other
+            marker(tx, r, "tail", 28.0f, 0);
         }
 
         // pitch: 20 Hz .. 10 kHz, log
@@ -4589,7 +4592,21 @@ private:
         drawEnvelope();
     }
 
-    void dashedLine(const float x, const Rect& r, const float dash, const float gap)
+    // a moment of the kick: a line and its name on a plate w wide, to be read over the waveform
+    void marker(const float x, const Rect& r, const char* const name, const float w, const int row)
+    {
+        dashedLine(x, r, 4.0f, 3.0f, true);
+        const float px = x > r.x + r.w - w - 6.0f ? x - w - 2 : x + 3, py = r.y + 16 + 15 * row;
+        Color plate(fT->plot);
+        plate.alpha = 0.85f;
+        beginPath();
+        roundedRect(px, py, w, 14, 3);
+        fillColor(plate);
+        fill();
+        label(px + w * 0.5f, py + 7, 9, fT->gold, ALIGN_CENTER | ALIGN_MIDDLE, name, 0.5f);
+    }
+
+    void dashedLine(const float x, const Rect& r, const float dash, const float gap, const bool marked = false)
     {
         beginPath();
         for (float y = r.y; y < r.y + r.h; y += dash + gap)
@@ -4597,8 +4614,8 @@ private:
             moveTo(x + 0.5f, y);
             lineTo(x + 0.5f, std::fmin(y + dash, r.y + r.h));
         }
-        strokeWidth(1.0f);
-        strokeColor(Color(fT->text, transparent(fT->text), 0.45f));
+        strokeWidth(marked ? 1.5f : 1.0f);
+        strokeColor(marked ? fT->gold : Color(fT->text, transparent(fT->text), 0.45f));
         stroke();
     }
 
